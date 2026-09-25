@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { Platform, View } from 'react-native';
 import { errorMessage } from '../data/errors';
 import { formatLongDate } from '../data/format';
-import type { PrivacyLevel, ThemePref } from '../data/prefs';
+import type { LockTimeout, PrivacyLevel, ThemePref } from '../data/prefs';
 import { useData, useReady } from '../data/session';
 import { authenticate, lockAvailable } from '../features/lock';
 import { AccountPicker } from '../features/pickers';
@@ -69,7 +69,7 @@ export default function Settings() {
           <View style={{ flex: 1 }}>
             <Text>Iniciar sesión con Face ID / huella</Text>
             <Text variant="caption" tone="muted">
-              {Platform.OS === 'web' ? 'Disponible en la app para iPhone y Android.' : bio === false ? 'Configura un código, Face ID o huella en tu teléfono.' : 'Se pide al abrir Siena y tras 30 s en segundo plano. También puedes usar el código del teléfono.'}
+              {Platform.OS === 'web' ? 'Disponible en la app para iPhone y Android.' : bio === false ? 'Configura un código, Face ID o huella en tu teléfono.' : 'Se pide al abrir Siena. También puedes usar el código del teléfono.'}
             </Text>
           </View>
           <Toggle
@@ -82,6 +82,19 @@ export default function Settings() {
             }}
           />
         </Row>
+        {session.prefs.lockEnabled ? (
+          <>
+            <Text variant="label" tone="muted">Volver a pedirlo al regresar a Siena</Text>
+            <Segmented<LockTimeout>
+              options={[{ value: '0', label: 'Siempre' }, { value: '1', label: '1 min' }, { value: '5', label: '5 min' }, { value: '15', label: '15 min' }, { value: 'launch', label: 'Al abrir' }]}
+              value={session.prefs.lockTimeout}
+              onChange={(v) => session.setPref('lockTimeout', v)}
+            />
+            <Text variant="caption" tone="muted">
+              Tiempo fuera de Siena antes de pedir Face ID otra vez. «Al abrir» solo lo pide cuando la app se inicia. Al volver sigues en la misma pantalla.
+            </Text>
+          </>
+        ) : null}
       </Card>
 
       <SectionTitle title="Seguro para gastar" />

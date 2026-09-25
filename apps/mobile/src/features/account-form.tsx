@@ -1,6 +1,6 @@
 import type { Account, AccountType } from '@siena/domain';
 import { ACCOUNT_TYPE_LABELS, ACCOUNT_TYPES, formatMinor, isLiquidByDefault } from '@siena/domain';
-import { router } from 'expo-router';
+import { goBack } from './navigation';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { errorMessage } from '../data/errors';
@@ -54,7 +54,7 @@ export function AccountForm({ existing, initialType }: { existing?: Account; ini
       hapticSuccess();
       toast({ message: existing ? 'Cuenta actualizada' : 'Cuenta creada' });
       session.refresh();
-      router.back();
+      goBack();
     } catch (e) {
       setError(errorMessage(e));
     } finally {

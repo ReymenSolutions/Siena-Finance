@@ -1,6 +1,7 @@
 import { formatMinor, TRANSACTION_SOURCE_LABELS } from '@siena/domain';
 import type { TransactionId } from '@siena/domain';
 import { router, useLocalSearchParams } from 'expo-router';
+import { goBack } from '../../features/navigation';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { errorMessage } from '../../data/errors';
@@ -45,7 +46,7 @@ export default function TransactionDetail() {
       await session.services.transactions.deleteTransaction(session.ctx, tx.id as TransactionId);
       toast({ message: 'Movimiento eliminado', action: { label: 'Deshacer', onPress: () => void session.services.transactions.restoreTransaction(session.ctx, tx.id).then(session.refresh) } });
       session.refresh();
-      router.back();
+      goBack();
     } catch (e) {
       setError(errorMessage(e));
     }

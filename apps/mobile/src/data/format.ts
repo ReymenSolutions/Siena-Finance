@@ -112,3 +112,9 @@ export function formatTimeAgo(iso: string, now: Date = new Date()): string {
   const time = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
   return `${formatDay(toLocalDate(at), toLocalDate(now))} ${time}`;
 }
+
+/** "15 sep" — compact axis label. */
+export function formatDayMonth(date: LocalDate): string {
+  const { day, month } = parts(date);
+  return `${day} ${MONTHS[month - 1]}`;
+}

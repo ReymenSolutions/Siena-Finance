@@ -109,8 +109,10 @@ export interface FrequentTemplate {
 }
 
 /**
- * "Frecuentes" (spec §38): movements repeated with the same amount, merchant
- * or category, and account in the last `windowDays` days.
+ * "Frecuentes" (spec §38): what you buy again. Repeats are grouped by
+ * merchant (or category when there is no merchant) and account — not by exact
+ * amount, since the same coffee can cost $45 one day and $50 the next. The
+ * suggested amount is the most recent one.
  */
 export function frequentTemplates(
   transactions: readonly Transaction[],
@@ -118,28 +120,33 @@ export function frequentTemplates(
   { windowDays = 120, minCount = 2, limit = 8 } = {},
 ): FrequentTemplate[] {
   const since = addDays(today, -windowDays);
-  const groups = new Map<string, FrequentTemplate>();
+  const groups = new Map<string, FrequentTemplate & { lastAt: string }>();
   for (const tx of transactions) {
-    if (tx.deletedAt !== null || tx.occurredOn < since || (tx.type !== 'EXPENSE' && tx.type !== 'INCOME')) continue;
+    if (tx.deletedAt !== null || tx.occurredOn < since || tx.occurredOn > today || (tx.type !== 'EXPENSE' && tx.type !== 'INCOME')) continue;
     const who = tx.merchantName ? normalizeMerchant(tx.merchantName) : `cat:${tx.categoryId ?? '-'}`;
-    const key = `${tx.type}|${tx.amountMinor}|${tx.accountId}|${who}`;
+    if (who === 'cat:-') continue; // nothing to recognise it by
+    const key = `${tx.type}|${tx.accountId}|${who}`;
     const g = groups.get(key);
+    const newer = !g || tx.occurredAt > g.lastAt;
     groups.set(key, {
       key,
       type: tx.type,
-      amountMinor: tx.amountMinor,
+      // Amount, category and name follow the most recent occurrence.
+      amountMinor: newer ? tx.amountMinor : g.amountMinor,
       currency: tx.currency,
       accountId: tx.accountId,
-      categoryId: tx.categoryId ?? g?.categoryId ?? null,
-      merchantName: tx.merchantName ?? g?.merchantName ?? null,
+      categoryId: newer ? tx.categoryId ?? g?.categoryId ?? null : g.categoryId ?? tx.categoryId,
+      merchantName: newer ? tx.merchantName ?? g?.merchantName ?? null : g.merchantName ?? tx.merchantName,
       count: (g?.count ?? 0) + 1,
       lastOn: g && g.lastOn > tx.occurredOn ? g.lastOn : tx.occurredOn,
+      lastAt: newer ? tx.occurredAt : g.lastAt,
     });
   }
   return [...groups.values()]
     .filter((g) => g.count >= minCount)
     .sort((a, b) => b.count - a.count || b.lastOn.localeCompare(a.lastOn))
-    .slice(0, limit);
+    .slice(0, limit)
+    .map(({ lastAt: _lastAt, ...template }) => template);
 }
 
 /** Merchant memory (spec §24): the category most recently used with this merchant. */

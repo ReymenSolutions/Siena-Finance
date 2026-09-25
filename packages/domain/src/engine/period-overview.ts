@@ -73,10 +73,25 @@ export interface PeriodOverview {
   /** Only for the current month: the future cannot be spent yet and the past is closed. */
   readonly safeToSpend: SafeToSpend | null;
   readonly projection: PeriodProjection | null;
+  /**
+   * Day-by-day liquid balance for the chart «Balance futuro»: registered
+   * balance up to today (the whole month when it is past) and, for the
+   * current month, the projection from today to month end. The last
+   * projected point equals `projection.projectedEndMinor`.
+   */
+  readonly trajectory: readonly BalancePoint[];
   /** Movements or accounts left out for lack of an exchange rate. */
   readonly unconvertedCount: number;
   readonly earliestMonth: LocalDate;
   readonly latestMonth: LocalDate;
+}
+
+export interface BalancePoint {
+  readonly date: LocalDate;
+  /** Registered liquid balance at the end of the day; null after today. */
+  readonly actualMinor: bigint | null;
+  /** Projected balance; only from today on in the current month (today has both). */
+  readonly projectedMinor: bigint | null;
 }
 
 export interface PeriodOverviewInput {
@@ -120,6 +135,8 @@ export function calculatePeriodOverview(input: PeriodOverviewInput): PeriodOverv
   const unconvertedValuations = input.valuationsAsOf(range.end).filter((v) => v.account.includeInLiquidity && v.baseTotalMinor === null).length;
   const bounds = periodBounds(input.accounts, input.transactions, input.today);
 
+  const projection = status === 'current' ? project(input, range, balanceMinor) : null;
+
   return {
     range,
     status,
@@ -132,7 +149,8 @@ export function calculatePeriodOverview(input: PeriodOverviewInput): PeriodOverv
     otherMinor: balanceMinor - (openingMinor + incomeMinor - expenseMinor),
     availableRatio: available === null ? null : Math.min(1, Math.max(0, available)),
     safeToSpend: status === 'current' ? input.safeToSpend : null,
-    projection: status === 'current' ? project(input, range, balanceMinor) : null,
+    projection,
+    trajectory: status === 'future' ? [] : trajectory(input, range, liquid, projection),
     unconvertedCount: input.summary.unconvertedCount + unconvertedValuations,
     earliestMonth: bounds.earliest,
     latestMonth: bounds.latest,
@@ -175,4 +193,47 @@ function project(input: PeriodOverviewInput, range: DateRange, registeredBalance
     lowConfidence: elapsed < 5,
     budgetOverrun: overrun && input.globalBudget ? { name: input.globalBudget.budget.name, on: overrun } : null,
   };
+}
+
+function trajectory(
+  input: PeriodOverviewInput,
+  range: DateRange,
+  liquid: (asOf: LocalDate) => bigint,
+  projection: PeriodProjection | null,
+): BalancePoint[] {
+  const { today } = input;
+  const lastActual = today < range.end ? today : range.end;
+  const points: BalancePoint[] = [];
+  for (let d = range.start; d <= lastActual; d = addDays(d, 1)) {
+    points.push({ date: d, actualMinor: liquid(d), projectedMinor: null });
+  }
+  if (!projection || points.length === 0) return points;
+
+  // Same terms as `project`, placed on their dates: registered future-dated
+  // movements, pending recurring income and payments (overdue ones land
+  // tomorrow) and the daily variable pace.
+  const liquidIds = new Set<AccountId>(input.accounts.filter((a) => a.includeInLiquidity && a.deletedAt === null && a.archivedAt === null).map((a) => a.id));
+  const tomorrow = addDays(today, 1);
+  const byDay = new Map<LocalDate, bigint>();
+  const add = (date: LocalDate, v: bigint) => byDay.set(date, (byDay.get(date) ?? 0n) + v);
+  for (const occ of input.pending) {
+    if (occ.date <= today || occ.date > range.end || occ.rule.type !== 'INCOME' || !liquidIds.has(occ.rule.accountId)) continue;
+    add(occ.date, toBase(input.fx, occ.rule.amountMinor, occ.rule.currency) ?? 0n);
+  }
+  for (const line of [...input.safeToSpend.paymentLines, ...input.safeToSpend.savingsLines]) {
+    add(line.date && line.date > today ? line.date : tomorrow, -line.amountMinor);
+  }
+
+  const lastPoint = points[points.length - 1]!;
+  // On the last day of the month nothing is left to place: overdue items still count.
+  points[points.length - 1] = { ...lastPoint, projectedMinor: today >= range.end ? projection.projectedEndMinor : lastPoint.actualMinor };
+  let running = lastPoint.actualMinor ?? 0n;
+  let previousLiquid = running;
+  for (let d = tomorrow; d <= range.end; d = addDays(d, 1)) {
+    const registered = liquid(d);
+    running += registered - previousLiquid + (byDay.get(d) ?? 0n) - projection.dailyVariableMinor;
+    previousLiquid = registered;
+    points.push({ date: d, actualMinor: null, projectedMinor: running });
+  }
+  return points;
 }

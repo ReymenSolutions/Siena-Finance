@@ -1,13 +1,14 @@
 import type { DateRange } from '@siena/domain';
-import { addMonths, endOfWeek, monthRange, quarterRange, startOfWeek } from '@siena/domain';
+import { addDays, addMonths, endOfWeek, monthRange, quarterRange, rangeLength, startOfWeek } from '@siena/domain';
 import { useState } from 'react';
 import { View } from 'react-native';
-import { formatMonth, formatPercent, formatShortDate } from '../data/format';
+import { formatDayMonth, formatMoney, formatMonth, formatPercent, formatShortDate } from '../data/format';
 import { useData, useReady } from '../data/session';
 import { today } from '../features/lookups';
 import { Amount } from '../ui/money';
-import { Card, Chip, Loading, ProgressBar, Row, Screen, Segmented, SectionTitle, Text } from '../ui/primitives';
-import { radius, space, usePalette } from '../ui/theme';
+import { BarList, ChartCard, chartColors, ColumnChart, LineChart } from '../ui/charts';
+import { Card, Chip, Loading, Row, Screen, Segmented, SectionTitle, Text } from '../ui/primitives';
+import { usePalette } from '../ui/theme';
 
 type Period = 'week' | 'month' | 'quarter' | 'year';
 
@@ -27,7 +28,6 @@ function rangeFor(period: Period, anchor: string): DateRange {
 /** Statistics (spec §42–§44, §89): real numbers from the financial engine. */
 export default function Stats() {
   const session = useReady();
-  const p = usePalette();
   const day = today();
   const [period, setPeriod] = useState<Period>('month');
   const [offset, setOffset] = useState(0);
@@ -84,21 +84,7 @@ export default function Stats() {
             {data.summary.unconvertedCount > 0 ? <Text variant="caption" tone="warning">{data.summary.unconvertedCount} movimiento(s) en otra moneda sin tipo de cambio no se incluyen.</Text> : null}
           </Card>
 
-          <SectionTitle title="Por categoría" />
-          <Card>
-            {data.summary.byCategory.length === 0 ? <Text tone="muted">Sin gastos en este periodo.</Text> : null}
-            {data.summary.byCategory.map((c) => (
-              <View key={c.key} style={{ gap: 4 }}>
-                <Row style={{ justifyContent: 'space-between' }}>
-                  <Text>{c.label}</Text>
-                  <Text tone="muted">
-                    <Amount minor={c.amountMinor} currency={base} /> · {formatPercent(c.ratio, false)}
-                  </Text>
-                </Row>
-                <ProgressBar value={c.ratio ?? 0} />
-              </View>
-            ))}
-          </Card>
+          <StatsCharts range={range} day={day} period={period} data={data} currency={base} />
 
           {data.summary.byMerchant.length > 0 ? (
             <>
@@ -113,25 +99,6 @@ export default function Stats() {
               </Card>
             </>
           ) : null}
-
-          <SectionTitle title="Últimos 6 meses" />
-          <Card>
-            <Row style={{ alignItems: 'flex-end', height: 140, justifyContent: 'space-between' }} gap={space.xs}>
-              {(() => {
-                const max = data.series.reduce((m, s) => [m, s.expenseMinor, s.incomeMinor].reduce((a, b) => (b > a ? b : a)), 1n);
-                return data.series.map((s) => (
-                  <View key={s.month} style={{ flex: 1, alignItems: 'center', gap: 4 }} accessibilityLabel={`${formatMonth(s.month)}`}>
-                    <Row gap={2} style={{ alignItems: 'flex-end', height: 110 }}>
-                      <View style={{ width: 10, height: Math.max(2, Math.min(1, Number(s.incomeMinor) / Number(max)) * 110), backgroundColor: p.positive, borderRadius: radius.sm, opacity: 0.7 }} />
-                      <View style={{ width: 10, height: Math.max(2, Math.min(1, Math.max(0, Number(s.expenseMinor)) / Number(max)) * 110), backgroundColor: p.accentInk, borderRadius: radius.sm }} />
-                    </Row>
-                    <Text variant="caption" tone="muted">{formatMonth(s.month).slice(0, 3)}</Text>
-                  </View>
-                ));
-              })()}
-            </Row>
-            <Text variant="caption" tone="muted">Verde: ingresos · Acento: gastos</Text>
-          </Card>
 
           {data.contributions.size > 0 || data.previousContributions.size > 0 ? (
             <>
@@ -151,5 +118,124 @@ export default function Stats() {
         </>
       )}
     </Screen>
+  );
+}
+
+type Statistics = Awaited<ReturnType<ReturnType<typeof useReady>['services']['finance']['statistics']>>;
+
+const MONTHS_SHORT = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+/**
+ * The four charts: Balance futuro (month view), Tendencia de gastos,
+ * Ingresos vs gastos and Gastos por categoría. Every value is also in the
+ * «Ver datos» table under each chart.
+ */
+function StatsCharts({ range, day, period, data, currency }: { range: DateRange; day: string; period: Period; data: Statistics; currency: string }) {
+  const p = usePalette();
+  const c = chartColors(p);
+  const money = (m: bigint) => formatMoney(m, currency);
+  const month = period === 'month';
+  const { data: overview } = useData((s) => (month ? s.services.finance.periodOverview(s.ctx, range.start, day) : Promise.resolve(null)), [month, range.start, day]);
+
+  // Balance futuro.
+  const traj = overview?.trajectory ?? [];
+  const current = overview?.status === 'current';
+  const balanceSeries = [
+    { label: 'Registrado', color: c.main, values: traj.map((t) => t.actualMinor) },
+    ...(current ? [{ label: 'Proyección', color: c.main, dashed: true, values: traj.map((t) => t.projectedMinor) }] : []),
+  ];
+  const end = overview?.projection?.projectedEndMinor ?? null;
+
+  // Tendencia de gastos: running total vs the previous period, by day number.
+  const days = rangeLength(range);
+  const dayLabels = Array.from({ length: days }, (_, i) => formatDayMonth(addDays(range.start, i)));
+  const trendCurrent = Array.from({ length: days }, (_, i) => data.trend.current[i] ?? null);
+  const trendPrevious = Array.from({ length: days }, (_, i) => data.trend.previous[i] ?? data.trend.previous[data.trend.previous.length - 1] ?? null);
+  const hasTrend = data.trend.current.some((v) => v !== 0n) || data.trend.previous.some((v) => v !== 0n);
+
+  // Ingresos vs gastos, last 6 months.
+  const groups = data.series.map((s) => ({
+    label: MONTHS_SHORT[Number(s.month.slice(5, 7)) - 1] ?? s.month,
+    long: formatMonth(s.month),
+    values: [s.incomeMinor, s.expenseMinor > 0n ? s.expenseMinor : 0n],
+  }));
+
+  // Gastos por categoría: top 6 + «Otras».
+  const cats = data.summary.byCategory.filter((b) => b.amountMinor > 0n);
+  const top = cats.slice(0, 6);
+  const rest = cats.slice(6);
+  const restTotal = rest.reduce((sum, b) => sum + b.amountMinor, 0n);
+  const bars = [
+    ...top.map((b) => ({ key: b.key, label: b.label, amountMinor: b.amountMinor, share: formatPercent(b.ratio, false) })),
+    ...(restTotal > 0n
+      ? [{ key: 'other', label: `Otras (${rest.length})`, amountMinor: restTotal, share: formatPercent(data.summary.expenseMinor > 0n ? Number(restTotal) / Number(data.summary.expenseMinor) : null, false) }]
+      : []),
+  ];
+
+  return (
+    <>
+      {month && overview && overview.status !== 'future' ? (
+        <ChartCard
+          title="Balance futuro"
+          subtitle={
+            current && end !== null
+              ? `Dinero disponible día a día. Si sigues a este ritmo, cierras el mes con ${money(end)}.`
+              : 'Dinero disponible al final de cada día del mes.'
+          }
+          table={{
+            head: ['Día', 'Registrado', ...(current ? ['Proyección'] : [])],
+            rows: traj.map((t) => [formatDayMonth(t.date), t.actualMinor === null ? '—' : money(t.actualMinor), ...(current ? [t.projectedMinor === null ? '—' : money(t.projectedMinor)] : [])]),
+          }}
+        >
+          <LineChart series={balanceSeries} labels={traj.map((t) => formatDayMonth(t.date))} currency={currency} accessibilityLabel="Gráfica de balance futuro. Toca y desliza para ver cada día." />
+          {current && overview.projection?.lowConfidence ? <Text variant="caption" tone="muted">Aún hay pocos días de datos: la proyección puede cambiar.</Text> : null}
+        </ChartCard>
+      ) : null}
+
+      <ChartCard
+        title="Tendencia de gastos"
+        subtitle="Gasto acumulado en el periodo contra el periodo anterior."
+        empty={hasTrend ? null : 'Sin gastos en este periodo ni en el anterior.'}
+        table={{
+          head: ['Día', 'Este periodo', 'Anterior'],
+          rows: dayLabels.map((l, i) => [l, trendCurrent[i] === null ? '—' : money(trendCurrent[i]!), trendPrevious[i] === null ? '—' : money(trendPrevious[i]!)]),
+        }}
+      >
+        <LineChart
+          zeroBased
+          series={[
+            { label: 'Este periodo', color: c.main, values: trendCurrent },
+            { label: 'Periodo anterior', color: c.muted, values: trendPrevious },
+          ]}
+          labels={dayLabels}
+          currency={currency}
+          accessibilityLabel="Gráfica de tendencia de gastos. Toca y desliza para ver cada día."
+        />
+      </ChartCard>
+
+      <ChartCard
+        title="Ingresos vs gastos"
+        subtitle="Últimos 6 meses. Toca un mes para ver sus cifras."
+        table={{ head: ['Mes', 'Ingresos', 'Gastos'], rows: data.series.map((s) => [formatMonth(s.month), money(s.incomeMinor), money(s.expenseMinor)]) }}
+      >
+        <ColumnChart
+          groups={groups}
+          series={[
+            { label: 'Ingresos', color: c.income },
+            { label: 'Gastos', color: c.expense },
+          ]}
+          currency={currency}
+          accessibilityLabel="Gráfica de ingresos contra gastos de los últimos 6 meses."
+        />
+      </ChartCard>
+
+      <ChartCard
+        title="Gastos por categoría"
+        subtitle={cats.length ? `${money(data.summary.expenseMinor)} en total en el periodo.` : undefined}
+        empty={bars.length ? null : 'Sin gastos en este periodo.'}
+      >
+        <BarList items={bars} currency={currency} color={c.main} />
+      </ChartCard>
+    </>
   );
 }

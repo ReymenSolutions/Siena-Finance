@@ -196,11 +196,11 @@ describe('relay: transport and hygiene', () => {
     const r = await start();
     const device = await r.pair();
     const { id, raw } = await r.connect(device);
-    await r.purchase(`Bearer ${raw}`, { eventId: 'evt-000000017', amount: 99, merchant: 'Secret Shop' });
+    await r.purchase(`Bearer ${raw}`, { eventId: 'evt-000000017', amount: 4321.87, merchant: 'Secret Shop' });
     const row = r.store.integrationByTokenHash((await import('../src/security')).hashSecret(raw))!;
     expect(row.id).toBe(id);
     expect(row.token_hash).not.toContain(raw);
-    expect(JSON.stringify(r.store.auditTrail())).not.toMatch(/Secret Shop|sst_|sdk_|99/);
+    expect(JSON.stringify(r.store.auditTrail())).not.toMatch(/Secret Shop|sst_|sdk_|4321/);
     expect(r.store.auditTrail().map((a) => a.action)).toEqual(['DEVICE_PAIRED', 'SHORTCUT_CONNECTED', 'SHORTCUT_TOKEN_CREATED', 'SHORTCUT_TRANSACTION_RECEIVED']);
   });
 

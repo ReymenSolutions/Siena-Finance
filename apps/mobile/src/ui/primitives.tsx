@@ -5,6 +5,7 @@ import { ActivityIndicator, Pressable, ScrollView, Switch, Text as RNText, TextI
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { IconName } from './Icon';
 import { Icon } from './Icon';
+import { cardShadow } from './premium';
 import { radius, space, usePalette } from './theme';
 
 type Variant = 'display' | 'title' | 'heading' | 'body' | 'label' | 'caption' | 'mono';
@@ -96,7 +97,15 @@ export function Screen({
 
 export function Card({ children, style, onPress, accessibilityLabel }: { children: ReactNode; style?: StyleProp<ViewStyle>; onPress?: () => void; accessibilityLabel?: string }) {
   const p = usePalette();
-  const base: ViewStyle = { backgroundColor: p.surface, borderRadius: radius.lg, padding: space.lg, borderWidth: 1, borderColor: p.border, gap: space.sm };
+  const base: ViewStyle = {
+    backgroundColor: p.surface,
+    borderRadius: radius.lg,
+    padding: space.lg,
+    borderWidth: 1,
+    borderColor: p.scheme === 'dark' ? 'rgba(255,255,255,0.07)' : p.border,
+    gap: space.sm,
+    ...cardShadow(p),
+  };
   if (!onPress) return <View style={[base, style]}>{children}</View>;
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} onPress={onPress} style={({ pressed }) => [base, style, pressed && { opacity: 0.85 }]}>
@@ -263,15 +272,26 @@ export function Segmented<T extends string>({ options, value, onChange }: { opti
   );
 }
 
-export function ProgressBar({ value, tone = 'accent' }: { value: number; tone?: 'accent' | 'warning' | 'negative' }) {
+export function ProgressBar({
+  value,
+  tone = 'accent',
+  trackColor,
+  fillColor,
+}: {
+  value: number;
+  tone?: 'accent' | 'warning' | 'negative';
+  /** For bars drawn on a colored surface (e.g. the accent hero card). */
+  trackColor?: string;
+  fillColor?: string;
+}) {
   const p = usePalette();
-  const color = { accent: p.accent, warning: p.warning, negative: p.negative }[tone];
+  const color = fillColor ?? { accent: p.accent, warning: p.warning, negative: p.negative }[tone];
   const pct = Math.max(0, Math.min(1, value));
   return (
     <View
       accessibilityRole="progressbar"
       accessibilityValue={{ min: 0, max: 100, now: Math.round(value * 100) }}
-      style={{ height: 8, borderRadius: radius.pill, backgroundColor: p.surface2, overflow: 'hidden' }}
+      style={{ height: 8, borderRadius: radius.pill, backgroundColor: trackColor ?? p.surface2, overflow: 'hidden' }}
     >
       <View style={{ width: `${pct * 100}%`, height: '100%', backgroundColor: color, borderRadius: radius.pill }} />
     </View>

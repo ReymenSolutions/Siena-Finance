@@ -1,6 +1,6 @@
 import type { Budget, BudgetPeriod } from '@siena/domain';
 import { BUDGET_PERIOD_LABELS, BUDGET_PERIODS, formatMinor } from '@siena/domain';
-import { router } from 'expo-router';
+import { goBack } from './navigation';
 import { useState } from 'react';
 import { errorMessage } from '../data/errors';
 import { useData, useReady } from '../data/session';
@@ -49,7 +49,7 @@ export function BudgetForm({ existing }: { existing?: Budget }) {
       hapticSuccess();
       toast({ message: existing ? 'Presupuesto actualizado' : 'Presupuesto creado' });
       session.refresh();
-      router.back();
+      goBack();
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -103,7 +103,7 @@ export function BudgetForm({ existing }: { existing?: Budget }) {
           setConfirm(false);
           await session.services.budgets.deleteBudget(session.ctx, existing!.id);
           session.refresh();
-          router.back();
+          goBack();
         }}
       />
     </Screen>

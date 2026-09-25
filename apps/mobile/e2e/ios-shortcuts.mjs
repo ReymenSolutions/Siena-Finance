@@ -55,7 +55,7 @@ export default async function ({ page, shot, base }) {
   if (!popup.includes('Siena detectó un gasto de')) throw new Error(`sin popup de compra: «${popup}»`);
   await shot('s4-home-popup');
   const home = await body();
-  if (!home.includes('Por revisar (1)') || !home.includes('Tacos El Guero')) throw new Error('falta «Por revisar» con Tacos El Guero');
+  if (!home.includes('1 compra por revisar') || !home.includes('Tacos El Guero')) throw new Error('falta «Por revisar» con Tacos El Guero');
 
   // Quick review: pick a category and confirm in one tap.
   await page.getByText('Tacos El Guero', { exact: true }).first().click();
@@ -66,7 +66,7 @@ export default async function ({ page, shot, base }) {
   await page.waitForTimeout(400);
   await page.getByRole('button', { name: /Restaurantes/ }).first().click();
   await click('Confirmar', { exact: true, wait: 1200 });
-  if ((await body()).includes('Por revisar (')) throw new Error('siguió pendiente tras confirmar');
+  if ((await body()).includes('por revisar')) throw new Error('siguió pendiente tras confirmar');
 
   // Learned: the next purchase at the same place is auto-confirmed.
   await post(token, { eventId: 'e2e-evt-0000005', amount: 210, merchant: 'TACOS EL GUERO' });
@@ -77,7 +77,7 @@ export default async function ({ page, shot, base }) {
   if ((await page.getByText('Tacos El Guero', { exact: true }).count()) !== 2) throw new Error('faltan las compras en Tacos El Guero');
   if ((await page.getByText(/^Restaurantes/).count()) !== 3) throw new Error('las tres compras deberían quedar en Restaurantes');
   await go('/');
-  if ((await body()).includes('Por revisar (')) throw new Error('la regla aprendida no auto-confirmó');
+  if ((await body()).includes('por revisar')) throw new Error('la regla aprendida no auto-confirmó');
 
   // Status panel: test, rotate, disconnect.
   await go('/integrations/ios-shortcuts');

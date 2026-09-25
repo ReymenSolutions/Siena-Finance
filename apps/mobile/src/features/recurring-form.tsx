@@ -1,6 +1,6 @@
 import type { RecurrenceFrequency, RecurringRule, Transaction } from '@siena/domain';
 import { FREQUENCY_LABELS, formatMinor } from '@siena/domain';
-import { router } from 'expo-router';
+import { goBack } from './navigation';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { errorMessage } from '../data/errors';
@@ -68,7 +68,7 @@ export function RecurringForm({ existing, fromTransaction }: { existing?: Recurr
       hapticSuccess();
       toast({ message: existing ? 'Recurrente actualizado' : src ? 'Recurrente creado a partir del movimiento' : 'Recurrente creado' });
       session.refresh();
-      router.back();
+      goBack();
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -149,7 +149,7 @@ export function RecurringForm({ existing, fromTransaction }: { existing?: Recurr
           setConfirm(false);
           await session.services.recurring.deleteRule(session.ctx, existing!.id);
           session.refresh();
-          router.back();
+          goBack();
         }}
       />
     </Screen>

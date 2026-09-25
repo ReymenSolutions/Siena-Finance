@@ -1,6 +1,7 @@
 import type { ParsedEntry } from '@siena/domain';
 import { LocalRuleProvider, rememberedCategory } from '@siena/domain';
 import { router } from 'expo-router';
+import { goBack } from '../features/navigation';
 import { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { errorMessage } from '../data/errors';
@@ -75,7 +76,7 @@ export default function QuickEntry() {
         action: { label: 'Deshacer', onPress: () => void Promise.all(ids.map((id) => session.services.transactions.deleteTransaction(session.ctx, id as never))).then(session.refresh) },
       });
       session.refresh();
-      router.back();
+      goBack();
     } catch (e) {
       setError(errorMessage(e));
     } finally {
