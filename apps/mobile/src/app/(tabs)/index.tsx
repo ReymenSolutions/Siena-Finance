@@ -1,8 +1,7 @@
 import { startOfMonth } from '@siena/domain';
 import { useState } from 'react';
 import { router } from 'expo-router';
-import { Image, View } from 'react-native';
-import sienaIcon from '../../../assets/brand/siena-icon.png';
+import { View } from 'react-native';
 import { formatRelative, greeting } from '../../data/format';
 import type { PrivacyLevel } from '../../data/prefs';
 import { useData, useReady } from '../../data/session';
@@ -13,6 +12,7 @@ import { NotificationBell } from '../../features/notifications';
 import { TransactionRow } from '../../features/rows';
 import type { IconName } from '../../ui/Icon';
 import { Icon } from '../../ui/Icon';
+import { SienaLogo } from '../../ui/Logo';
 import { Amount } from '../../ui/money';
 import { Banner, Card, Divider, EmptyState, IconButton, ListItem, Loading, Row, Screen, SectionTitle, Text } from '../../ui/primitives';
 import { space, usePalette } from '../../ui/theme';
@@ -66,7 +66,7 @@ export default function Home() {
     <Screen>
       <Row style={{ justifyContent: 'space-between', paddingTop: space.sm }}>
         <Row gap={space.md} style={{ flex: 1 }}>
-          <Image source={sienaIcon} style={{ width: 44, height: 44, borderRadius: 12 }} accessibilityLabel="Siena" accessibilityIgnoresInvertColors />
+          <SienaLogo size={44} />
           <View style={{ flex: 1 }}>
             <Text variant="caption" tone="muted">{greeting(new Date())}</Text>
             <Text variant="title" numberOfLines={1}>{session.user?.displayName ?? 'Siena'}</Text>

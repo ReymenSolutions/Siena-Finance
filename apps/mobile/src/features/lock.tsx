@@ -1,14 +1,14 @@
 import * as LocalAuthentication from 'expo-local-authentication';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Image, Platform, StyleSheet, View } from 'react-native';
+import { AppState, Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import sienaMark from '../../assets/brand/siena-mark.png';
 import { lockTimeoutMs } from '../data/prefs';
 import { useSession } from '../data/session';
 import type { IconName } from '../ui/Icon';
 import { Icon } from '../ui/Icon';
 import { Button, Text } from '../ui/primitives';
+import { SienaLogo } from '../ui/Logo';
 import { SienaLoader } from '../ui/SienaLoader';
 import { space, usePalette } from '../ui/theme';
 
@@ -201,7 +201,7 @@ function LoginScreen({
   return (
     <View style={{ flex: 1, backgroundColor: p.bg, paddingHorizontal: space.xl, paddingTop: insets.top + space.xl, paddingBottom: insets.bottom + space.xl }}>
       <View style={{ alignItems: 'center', gap: 6 }}>
-        <Image source={sienaMark} style={{ width: 44, height: 44 }} accessibilityIgnoresInvertColors />
+        <SienaLogo variant="main" size={56} />
         <Text variant="caption" tone="accent" style={{ letterSpacing: 3, fontWeight: '800', textAlign: 'center' }}>SIENA</Text>
       </View>
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.md }}>
