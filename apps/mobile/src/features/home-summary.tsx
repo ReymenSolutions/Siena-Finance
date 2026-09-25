@@ -8,7 +8,9 @@ import { useReady } from '../data/session';
 import { Sheet } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
 import { Amount } from '../ui/money';
-import { Card, Divider, IconButton, ProgressBar, Row, Text } from '../ui/primitives';
+import { Card, Divider, IconButton, Row, Text } from '../ui/primitives';
+import { heroInk, moneyPositive } from '../ui/premium';
+import { GlassPanel, HeroProgress, HeroSurface, PremiumCard } from '../ui/surfaces';
 import { radius, space, usePalette } from '../ui/theme';
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -58,70 +60,62 @@ function Line({ label, minor, currency, strong, sub, plain }: { label: string; m
 
 /** Balance disponible, saldo anterior, disponible %, ingresos y gastos of the selected month. */
 export function BalanceCard({ o }: { o: PeriodOverview }) {
-  const p = usePalette();
   const [explain, setExplain] = useState(false);
   const c = o.baseCurrency;
   const up = o.changeMinor >= 0n;
-  // Ink on the accent: accentText (#1D2022) on lime is ~13:1; softened tones stay above 4.5:1.
-  const ink = p.accentText;
-  const inkSoft = 'rgba(29,32,34,0.72)';
-  const inkTrack = 'rgba(29,32,34,0.16)';
-  const tile = 'rgba(29,32,34,0.08)';
+  const ink = heroInk.strong;
+  const soft = heroInk.soft;
   return (
     <>
-      {/* The hero card wears the accent: dark ink on lime in both themes (same pairing as the primary button). */}
-      <Card
-        onPress={() => setExplain(true)}
-        accessibilityLabel="Balance disponible. Ver cómo se calculó"
-        style={{ gap: space.md, backgroundColor: p.accent, borderColor: p.accent }}
-      >
+      {/* Hero: Siena gradient with glass finish; charcoal ink keeps every figure legible. */}
+      <HeroSurface onPress={() => setExplain(true)} accessibilityLabel="Balance disponible. Ver cómo se calculó">
         <Row style={{ justifyContent: 'space-between' }}>
-          <Eyebrow color={inkSoft}>Balance disponible</Eyebrow>
-          <Icon name="chevron" size={16} color={inkSoft} />
+          <Eyebrow color={ink}>Balance disponible</Eyebrow>
+          <Icon name="chevron" size={16} color={soft} />
         </Row>
-        <Amount minor={o.balanceMinor} currency={c} variant="display" style={{ color: ink }} />
+        <Amount minor={o.balanceMinor} currency={c} variant="display" style={{ color: ink, fontSize: 40, fontWeight: '800', letterSpacing: -1.2 }} />
         <Row style={{ justifyContent: 'space-between' }}>
-          <Text variant="caption" style={{ color: inkSoft }}>
-            Saldo anterior <Amount minor={o.openingMinor} currency={c} variant="caption" style={{ color: inkSoft }} />
+          <Text variant="caption" style={{ color: soft }}>
+            Saldo anterior <Amount minor={o.openingMinor} currency={c} variant="caption" style={{ color: soft }} />
           </Text>
           {o.changeMinor !== 0n ? (
-            <Text variant="caption" style={{ color: ink, fontWeight: '700' }}>
-              {up ? '▲ ' : '▼ '}
+            <Row gap={4} style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.28)' }}>
+              <Text variant="caption" style={{ color: ink, fontSize: 10 }}>{up ? '▲' : '▼'}</Text>
               <Amount minor={o.changeMinor} currency={c} variant="caption" style={{ color: ink, fontWeight: '700' }} signed />
-            </Text>
+            </Row>
           ) : null}
         </Row>
         {o.availableRatio !== null ? (
-          <View style={{ gap: 6 }}>
+          <View style={{ gap: 8 }}>
             <Row style={{ justifyContent: 'space-between' }}>
-              <Eyebrow color={inkSoft}>Disponible</Eyebrow>
-              <Text variant="label" style={{ color: ink }}>{Math.round(o.availableRatio * 100)}%</Text>
+              <Eyebrow color={soft}>Disponible</Eyebrow>
+              <Text variant="label" style={{ color: ink, fontWeight: '800' }}>{Math.round(o.availableRatio * 100)}%</Text>
             </Row>
-            <ProgressBar value={o.availableRatio} trackColor={inkTrack} fillColor={ink} />
+            <HeroProgress value={o.availableRatio} label={`Disponible ${Math.round(o.availableRatio * 100)}%`} />
           </View>
         ) : null}
-        <Row gap={space.sm} style={{ alignItems: 'stretch' }}>
-          <View style={{ flex: 1, backgroundColor: tile, borderRadius: radius.md, padding: space.md, gap: 4 }}>
+        <Row gap={space.sm} style={{ alignItems: 'stretch', marginTop: 2 }}>
+          <GlassPanel>
             <Row gap={6}>
-              <Icon name="trend" size={14} color={ink} />
-              <Eyebrow color={inkSoft}>Ingresos</Eyebrow>
+              <Icon name="trend" size={14} color={heroInk.up} />
+              <Eyebrow color={soft}>Ingresos</Eyebrow>
             </Row>
-            <Amount minor={o.incomeMinor} currency={c} variant="heading" style={{ color: ink }} signed />
-          </View>
-          <View style={{ flex: 1, backgroundColor: tile, borderRadius: radius.md, padding: space.md, gap: 4 }}>
+            <Amount minor={o.incomeMinor} currency={c} variant="heading" style={{ color: ink, fontWeight: '800' }} signed />
+          </GlassPanel>
+          <GlassPanel>
             <Row gap={6}>
               <View style={{ transform: [{ scaleY: -1 }] }}>
-                <Icon name="trend" size={14} color={ink} />
+                <Icon name="trend" size={14} color={heroInk.down} />
               </View>
-              <Eyebrow color={inkSoft}>Gastos</Eyebrow>
+              <Eyebrow color={soft}>Gastos</Eyebrow>
             </Row>
-            <Amount minor={-o.expenseMinor} currency={c} variant="heading" style={{ color: ink }} signed />
-          </View>
+            <Amount minor={-o.expenseMinor} currency={c} variant="heading" style={{ color: ink, fontWeight: '800' }} signed />
+          </GlassPanel>
         </Row>
         {o.unconvertedCount > 0 ? (
           <Text variant="caption" style={{ color: ink }}>{o.unconvertedCount} movimiento(s) o cuenta(s) en otra moneda sin tipo de cambio no se incluyen.</Text>
         ) : null}
-      </Card>
+      </HeroSurface>
       <Sheet visible={explain} onClose={() => setExplain(false)} title="¿Cómo se calculó?">
         <Line label="Saldo anterior" minor={o.openingMinor} currency={c} plain sub="Dinero líquido al cierre del mes anterior" />
         <Line label="Ingresos" minor={o.incomeMinor} currency={c} />
@@ -147,25 +141,26 @@ export function SafeToSpendCard({ o }: { o: PeriodOverview }) {
   const s = o.safeToSpend;
   if (!s) {
     return (
-      <Card>
+      <PremiumCard>
         <Eyebrow>Seguro para gastar</Eyebrow>
         <Text tone="muted">
           {o.status === 'past'
             ? 'Este periodo ya cerró. Seguro para gastar se calcula durante el mes en curso.'
             : 'Este periodo aún no empieza. Seguro para gastar se calcula durante el mes en curso.'}
         </Text>
-      </Card>
+      </PremiumCard>
     );
   }
   const proj = o.projection;
   return (
     <>
-      <Card onPress={() => router.push('/safe-to-spend')} accessibilityLabel="Seguro para gastar. Ver cálculo" style={{ gap: space.sm }}>
+      <PremiumCard onPress={() => router.push('/safe-to-spend')} accessibilityLabel="Seguro para gastar. Ver cálculo">
         <Row style={{ justifyContent: 'space-between' }}>
           <Eyebrow>Seguro para gastar</Eyebrow>
           <Text variant="caption" tone="accent">¿Cómo se calculó?</Text>
         </Row>
-        <Amount minor={s.monthMinor} currency={c} variant="title" tone="accent" />
+        {/* Money green (mint-teal), apart from the lime used for interaction. */}
+        <Amount minor={s.monthMinor} currency={c} variant="title" style={{ color: moneyPositive(p), fontSize: 30, fontWeight: '800', letterSpacing: -0.6 }} />
         <Row style={{ justifyContent: 'space-between' }}>
           <Text variant="caption" tone="muted" style={{ flex: 1 }}>
             <Amount minor={s.todayMinor} currency={c} variant="caption" tone="muted" /> / día · {s.daysLeftInMonth} {s.daysLeftInMonth === 1 ? 'día restante' : 'días restantes'}
@@ -176,7 +171,17 @@ export function SafeToSpendCard({ o }: { o: PeriodOverview }) {
               accessibilityLabel="Ver proyección del fin de mes"
               hitSlop={8}
               onPress={() => setShowProjection(true)}
-              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: pressed ? p.border : p.surface2 })}
+              style={({ pressed }) => ({
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 6,
+                paddingHorizontal: space.md,
+                paddingVertical: 7,
+                borderRadius: radius.pill,
+                borderWidth: 1,
+                borderColor: p.scheme === 'dark' ? 'rgba(255,255,255,0.08)' : p.border,
+                backgroundColor: pressed ? p.border : p.scheme === 'dark' ? 'rgba(255,255,255,0.05)' : p.surface2,
+              })}
             >
               <Icon name="chart" size={14} color={p.textMuted} />
               <Text variant="caption" tone="muted">Proyección</Text>
@@ -188,7 +193,7 @@ export function SafeToSpendCard({ o }: { o: PeriodOverview }) {
         ) : s.monthMinor === 0n ? (
           <Text variant="caption" tone="warning">Tus compromisos del mes ya cubren todo tu dinero líquido.</Text>
         ) : null}
-      </Card>
+      </PremiumCard>
       {proj ? (
         <Sheet visible={showProjection} onClose={() => setShowProjection(false)} title="Proyección al fin de mes">
           <Text variant="caption" tone="warning">Estimación, no un resultado seguro: supone que sigues gastando a tu ritmo actual.</Text>
