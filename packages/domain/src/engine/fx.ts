@@ -40,3 +40,21 @@ export function toBase(fx: FxTable, amountMinor: bigint, currency: CurrencyCode,
   const rate = findRate(fx, currency, on);
   return rate ? convertMinor(amountMinor, currency, fx.baseCurrency, rate.rate) : null;
 }
+
+/**
+ * Converts between any two currencies through the base currency (e.g. MXN →
+ * USD with a USD rate). Null when a needed rate is unknown.
+ */
+export function convertBetween(fx: FxTable, amountMinor: bigint, from: CurrencyCode, to: CurrencyCode, on?: LocalDate): bigint | null {
+  if (from === to) return amountMinor;
+  const base = toBase(fx, amountMinor, from, on);
+  if (base === null) return null;
+  if (to === fx.baseCurrency) return base;
+  const rate = findRate(fx, to, on);
+  if (!rate) return null;
+  const rate8 = parseFixed8(rate.rate, 'Tipo de cambio');
+  if (rate8 === 0n) return null;
+  const scaleBase = 10n ** BigInt(minorUnitExponent(fx.baseCurrency));
+  const scaleTo = 10n ** BigInt(minorUnitExponent(to));
+  return roundHalfEven(base * DECIMAL_FACTOR * scaleTo, rate8 * scaleBase);
+}

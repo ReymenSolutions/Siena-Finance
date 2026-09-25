@@ -63,6 +63,23 @@ describe('investment engine — spec §129 test case', () => {
     expect(p.realizedGainMinor).toBe(880n);
   });
 
+  it('corrects a sale: the new operation replaces the old one atomically', async () => {
+    const env = await createTestEnv();
+    const ib = await broker(env);
+    const inv = env.services.investments;
+    await inv.recordBuy(env.ctx, { accountId: ib.id, symbol: 'META', quantity: '2', unitPrice: '750' });
+    const wrong = await inv.recordSell(env.ctx, { accountId: ib.id, symbol: 'META', quantity: '2', unitPrice: '950' });
+    await inv.recordSell(env.ctx, { accountId: ib.id, symbol: 'META', quantity: '1', unitPrice: '950', replacesId: wrong.id });
+    const p = [...(await inv.positions(env.ctx)).values()][0]!;
+    expect(p.quantity).toBe(parseFixed8('1'));
+    const live = (await inv.listTransactions(env.ctx)).filter((t) => t.deletedAt === null);
+    expect(live.map((t) => t.type).sort()).toEqual(['BUY', 'SELL']);
+    // A correction that would leave a later sale uncovered is refused and changes nothing.
+    const buy = live.find((t) => t.type === 'BUY')!;
+    await expect(inv.recordBuy(env.ctx, { accountId: ib.id, symbol: 'META', quantity: '0.5', unitPrice: '750', replacesId: buy.id })).rejects.toThrow(/venta posterior/);
+    expect((await inv.listTransactions(env.ctx)).filter((t) => t.deletedAt === null)).toHaveLength(2);
+  });
+
   it('supports fractional shares, partial sales and buying by amount', async () => {
     const env = await createTestEnv();
     const ib = await broker(env);

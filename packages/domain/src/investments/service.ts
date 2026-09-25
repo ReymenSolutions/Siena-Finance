@@ -55,6 +55,8 @@ const tradeInput = z.object({
   assetName: z.string().trim().max(120).optional(),
   assetType: z.enum(ASSET_TYPES).optional(),
   exchangeRate: z.string().optional(),
+  /** Correcting an operation: the new one replaces this id atomically. */
+  replacesId: z.string().optional(),
 });
 
 const dividendInput = z.object({
@@ -333,9 +335,17 @@ export class InvestmentService {
       exchangeRate: data.exchangeRate,
     });
 
-    const history = await repos.investmentTransactions.list();
+    const all = await repos.investmentTransactions.list();
+    const replaced = data.replacesId ? all.find((t) => t.id === data.replacesId && t.deletedAt === null) ?? null : null;
+    if (data.replacesId && (!replaced || replaced.type !== type)) throw new DomainError('NOT_FOUND', 'Operación a corregir no encontrada');
+    const history = replaced ? all.filter((t) => t.id !== replaced.id) : all;
     // Validates the whole timeline, including sales dated before later buys.
-    replayPositions([...history, candidate]);
+    try {
+      replayPositions([...history, candidate]);
+    } catch (e) {
+      if (replaced) throw new DomainError('CONFLICT', 'Con esta corrección, una venta posterior quedaría sin acciones suficientes');
+      throw e;
+    }
 
     if (type === 'BUY' && !data.allowNegativeCash) {
       const ledger = await repos.transactions.query({ accountId: account.id });
@@ -347,8 +357,14 @@ export class InvestmentService {
       }
     }
 
-    await repos.investmentTransactions.save(candidate);
-    await recordAudit(this.deps, ctx, repos, 'CREATE', 'investment_transaction', candidate.id);
+    await this.deps.store.atomically(async () => {
+      if (replaced) {
+        await repos.investmentTransactions.save(touch(replaced, this.deps.clock, { deletedAt: this.deps.clock.now().toISOString() }));
+        await recordAudit(this.deps, ctx, repos, 'DELETE', 'investment_transaction', replaced.id);
+      }
+      await repos.investmentTransactions.save(candidate);
+      await recordAudit(this.deps, ctx, repos, 'CREATE', 'investment_transaction', candidate.id);
+    });
     return candidate;
   }
 

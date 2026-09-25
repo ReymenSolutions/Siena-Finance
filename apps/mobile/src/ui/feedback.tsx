@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics';
 import type { ReactNode } from 'react';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { Modal, Platform, Pressable, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Text } from './primitives';
 import { radius, space, usePalette } from './theme';
@@ -78,22 +78,28 @@ export function Sheet({ visible, onClose, title, children }: { visible: boolean;
   const insets = useSafeAreaInsets();
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable accessibilityLabel="Cerrar" style={{ flex: 1, backgroundColor: p.overlay }} onPress={onClose} />
-      <View
-        style={{
-          backgroundColor: p.bg,
-          borderTopLeftRadius: radius.lg,
-          borderTopRightRadius: radius.lg,
-          padding: space.lg,
-          paddingBottom: insets.bottom + space.lg,
-          gap: space.md,
-          maxHeight: '85%',
-        }}
-      >
-        <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: p.border }} />
-        {title ? <Text variant="heading">{title}</Text> : null}
-        {children}
-      </View>
+      {/* The sheet rises with the keyboard, so inputs and their buttons stay reachable. */}
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+        <Pressable accessibilityLabel="Cerrar" style={{ flex: 1, backgroundColor: p.overlay }} onPress={onClose} />
+        <View
+          style={{
+            backgroundColor: p.bg,
+            borderTopLeftRadius: radius.lg,
+            borderTopRightRadius: radius.lg,
+            paddingTop: space.lg,
+            maxHeight: '85%',
+          }}
+        >
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: insets.bottom + space.lg, gap: space.md }}
+          >
+            <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: p.border }} />
+            {title ? <Text variant="heading">{title}</Text> : null}
+            {children}
+          </ScrollView>
+        </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
