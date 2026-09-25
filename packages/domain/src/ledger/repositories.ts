@@ -78,4 +78,9 @@ export interface WorkspaceRepositories {
  */
 export interface LedgerStore {
   forWorkspace(ctx: AccessContext): WorkspaceRepositories;
+  /**
+   * Runs `work` so that either all of its writes persist or none do.
+   * Used for multi-row operations such as restoring a backup.
+   */
+  atomically<T>(work: () => Promise<T>): Promise<T>;
 }

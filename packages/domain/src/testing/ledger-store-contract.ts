@@ -12,6 +12,7 @@ import type { LedgerStore } from '../ledger/repositories';
 import { TransactionService } from '../ledger/transaction-service';
 import { isDomainError } from '../shared/errors';
 import { createTestEnv } from './env';
+import { parseBackup, serializeBackup } from '../backup/format';
 import type { ApiTokenId, TransactionId, UserId } from '../shared/ids';
 import { uuidv7Generator } from '../shared/ids';
 import type { Clock } from '../shared/sync';
@@ -240,6 +241,110 @@ export function runLedgerStoreContract(name: string, makeHarness: () => Promise<
       expect(await harness.store.forWorkspace(envB.ctx).audit.list(100)).toSatisfy((events: { workspaceId: string }[]) =>
         events.every((e) => e.workspaceId === envB.workspace.id),
       );
+    });
+  });
+
+  describe(`${name}: backup and restore`, () => {
+    async function richEnv(harness: StoreHarness) {
+      const env = await createTestEnv({ harness, now: '2026-09-15T18:00:00.000Z' });
+      const s = env.services;
+      await s.categories.seedDefaults(env.ctx);
+      const cats = await s.categories.listCategories(env.ctx);
+      const food = cats.find((c) => c.name === 'Restaurantes')!;
+      const bank = await s.accounts.createAccount(env.ctx, { name: 'BBVA', type: 'DEBIT', currency: 'MXN', openingBalance: '30500', last4: '4321' });
+      const card = await s.accounts.createAccount(env.ctx, { name: 'Amex', type: 'CREDIT_CARD', currency: 'MXN', creditLimit: '30000' });
+      const ib = await s.accounts.createAccount(env.ctx, { name: 'IBKR', type: 'BROKERAGE', currency: 'USD', openingBalance: '1000' });
+      await s.settings.addRate(env.ctx, { currency: 'USD', rate: '18.25', effectiveOn: '2026-09-01' });
+      await s.settings.updateSettings(env.ctx, { protectedReserve: '5000', defaultAccountId: bank.id });
+      const tx = await s.transactions.recordExpense(env.ctx, { accountId: bank.id, amount: '245.50', categoryId: food.id, merchantName: 'Tacos', tags: ['ViajeCancun'] });
+      await s.transactions.recordExpense(env.ctx, { accountId: card.id, amount: '1300' });
+      await s.transactions.recordTransfer(env.ctx, { fromAccountId: bank.id, toAccountId: card.id, amount: '500' });
+      const rule = await s.recurring.createRule(env.ctx, { name: 'Netflix', type: 'EXPENSE', amount: '299', accountId: bank.id, frequency: 'MONTHLY', startOn: '2026-09-10', isSubscription: true });
+      await s.transactions.recordOccurrence(env.ctx, rule, '2026-09-10');
+      await s.budgets.createBudget(env.ctx, { name: 'Comida', scope: 'CATEGORIES', categoryIds: [food.id], amount: '4000', period: 'MONTHLY' });
+      await s.investments.recordBuy(env.ctx, { accountId: ib.id, symbol: 'NBIS', quantity: '1.63519', unitPrice: '195', occurredOn: '2026-09-01' });
+      await s.investments.recordSell(env.ctx, { accountId: ib.id, symbol: 'NBIS', quantity: '0.5', unitPrice: '247', occurredOn: '2026-09-05' });
+      await s.investments.setPrice(env.ctx, 'NBIS', '239.123456');
+      const deleted = await s.transactions.recordExpense(env.ctx, { accountId: bank.id, amount: '1' });
+      await s.transactions.deleteTransaction(env.ctx, deleted.id);
+      return { env, tx, deleted, bank };
+    }
+
+    it('round-trips every entity so derived figures are identical', async () => {
+      const a = await richEnv(await makeHarness());
+      const file = serializeBackup(await a.env.services.backup.createBackup(a.env.ctx));
+      const backup = parseBackup(file);
+
+      const b = await createTestEnv({ harness: await makeHarness(), now: '2026-09-15T19:00:00.000Z' });
+      const summary = await b.services.backup.restoreBackup(b.ctx, backup);
+      expect(summary.tables.transactions.inserted).toBe(5); // 4 active + 1 soft-deleted
+      expect(summary.tables.accounts.inserted).toBe(3);
+
+      const [oa, ob] = await Promise.all([a.env.services.finance.overview(a.env.ctx, '2026-09-15'), b.services.finance.overview(b.ctx, '2026-09-15')]);
+      expect(ob.netWorth.netWorthMinor).toBe(oa.netWorth.netWorthMinor);
+      expect(ob.safeToSpend.monthMinor).toBe(oa.safeToSpend.monthMinor);
+      expect(ob.month.expenseMinor).toBe(oa.month.expenseMinor);
+      expect(ob.investments.marketValueBaseMinor).toBe(oa.investments.marketValueBaseMinor);
+      const [sa, sb] = await Promise.all([a.env.services.finance.snapshot(a.env.ctx), b.services.finance.snapshot(b.ctx)]);
+      const strip = <T extends { id?: string; workspaceId?: string; createdBy?: string }>(rows: readonly T[]) =>
+        [...rows].sort((x, y) => String(x.id).localeCompare(String(y.id))).map(({ workspaceId: _w, createdBy: _c, ...rest }) => rest);
+      for (const key of ['accounts', 'categories', 'tags', 'transactions', 'investmentTransactions', 'assets', 'snapshots', 'rules', 'budgets'] as const) {
+        expect(strip(sb[key] as never[])).toEqual(strip(sa[key] as never[]));
+      }
+      expect([...sb.positions.values()]).toEqual([...sa.positions.values()]);
+      expect(sb.settings).toMatchObject({ protectedReserveMinor: 500000n, defaultAccountId: a.bank.id });
+      // Soft-deleted rows travel too (so deletions propagate between devices).
+      expect((await b.services.transactions.listTransactions(b.ctx, { includeDeleted: true })).some((t) => t.id === a.deleted.id && t.deletedAt !== null)).toBe(true);
+    });
+
+    it('never duplicates and keeps the newer side of each row', async () => {
+      const a = await richEnv(await makeHarness());
+      const backup = await a.env.services.backup.createBackup(a.env.ctx);
+      const b = await createTestEnv({ harness: await makeHarness(), now: '2026-09-15T19:00:00.000Z' });
+      await b.services.backup.restoreBackup(b.ctx, backup);
+      const again = await b.services.backup.restoreBackup(b.ctx, backup);
+      expect(again.totalWritten).toBe(0);
+      expect(Object.values(again.tables).every((t) => t.keptNewer === 0 && t.inserted === 0 && t.updated === 0)).toBe(true);
+      expect(again.tables.transactions.unchanged).toBe(5);
+      expect(await b.services.transactions.listTransactions(b.ctx)).toHaveLength(4);
+
+      // Edited on B after the backup: B's version wins.
+      b.clock.set('2026-09-16T10:00:00.000Z');
+      await b.services.transactions.updateTransaction(b.ctx, a.tx.id, { amount: '300' });
+      const third = await b.services.backup.restoreBackup(b.ctx, backup);
+      expect(third.tables.transactions.keptNewer).toBe(1);
+      expect((await b.services.transactions.getTransaction(b.ctx, a.tx.id))!.amountMinor).toBe(30000n);
+
+      // Edited on A later still: A's newer version wins on the next restore.
+      a.env.clock.set('2026-09-17T10:00:00.000Z');
+      await a.env.services.transactions.updateTransaction(a.env.ctx, a.tx.id, { amount: '310' });
+      const fresh = await a.env.services.backup.createBackup(a.env.ctx);
+      const fourth = await b.services.backup.restoreBackup(b.ctx, fresh);
+      expect(fourth.tables.transactions.updated).toBe(1);
+      expect((await b.services.transactions.getTransaction(b.ctx, a.tx.id))!.amountMinor).toBe(31000n);
+    });
+
+    it('rejects incomplete backups and other currencies without writing anything', async () => {
+      const a = await richEnv(await makeHarness());
+      const backup = await a.env.services.backup.createBackup(a.env.ctx);
+      const b = await createTestEnv({ harness: await makeHarness() });
+      const broken = { ...backup, data: { ...backup.data, accounts: backup.data.accounts.filter((x) => x.type !== 'BROKERAGE') } };
+      await expectCode(b.services.backup.restoreBackup(b.ctx, broken), 'VALIDATION_FAILED');
+      expect(await b.services.accounts.listAccounts(b.ctx)).toHaveLength(0);
+      const usd = await createTestEnv({ harness: await makeHarness(), baseCurrency: 'USD' });
+      await expectCode(usd.services.backup.restoreBackup(usd.ctx, backup), 'CURRENCY_MISMATCH');
+    });
+
+    it('makes multi-row writes atomic', async () => {
+      const harness = await makeHarness();
+      const env = await createTestEnv({ harness });
+      await expect(
+        harness.store.atomically(async () => {
+          await env.services.accounts.createAccount(env.ctx, { name: 'Temporal', type: 'CASH', currency: 'MXN' });
+          throw new Error('boom');
+        }),
+      ).rejects.toThrow('boom');
+      expect(await env.services.accounts.listAccounts(env.ctx)).toHaveLength(0);
     });
   });
 

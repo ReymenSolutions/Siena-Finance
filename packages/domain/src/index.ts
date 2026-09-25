@@ -43,4 +43,6 @@ export * from './engine/finance-service';
 export * from './quick-entry/ai-provider';
 export * from './quick-entry/local-parser';
 export * from './export/csv';
+export * from './backup/format';
+export * from './backup/service';
 export * from './services';

@@ -13,9 +13,11 @@ export interface DevicePrefs {
   theme: ThemePref;
   privacy: PrivacyLevel;
   lockEnabled: boolean;
+  /** ISO time of the last JSON backup exported from this device. */
+  lastBackupAt: string | null;
 }
 
-export const DEFAULT_PREFS: DevicePrefs = { userId: null, workspaceId: null, theme: 'system', privacy: 'normal', lockEnabled: false };
+export const DEFAULT_PREFS: DevicePrefs = { userId: null, workspaceId: null, theme: 'system', privacy: 'normal', lockEnabled: false, lastBackupAt: null };
 
 const KEYS = {
   userId: 'siena.userId',
@@ -23,6 +25,7 @@ const KEYS = {
   theme: 'siena.theme',
   privacy: 'siena.privacy',
   lockEnabled: 'siena.lockEnabled',
+  lastBackupAt: 'siena.lastBackupAt',
 } as const;
 
 export function readPrefs(): DevicePrefs {
@@ -39,6 +42,7 @@ export function readPrefs(): DevicePrefs {
     theme: (get(KEYS.theme) as ThemePref | null) ?? 'system',
     privacy: (get(KEYS.privacy) as PrivacyLevel | null) ?? 'normal',
     lockEnabled: get(KEYS.lockEnabled) === '1',
+    lastBackupAt: get(KEYS.lastBackupAt),
   };
 }
 

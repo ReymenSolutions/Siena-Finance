@@ -1,0 +1,257 @@
+import { z } from 'zod';
+import { ACCOUNT_TYPES, TRANSACTION_SOURCES, TRANSACTION_TYPES } from '../ledger/model';
+import type { Account, Category, Tag, Transaction } from '../ledger/model';
+import type { Budget } from '../budgets/model';
+import { BUDGET_PERIODS } from '../budgets/model';
+import type { RecurringRule } from '../recurring/model';
+import type { ExchangeRate, WorkspaceSettings } from '../settings/model';
+import type { Asset, InvestmentTransaction, PriceSnapshot } from '../investments/model';
+import { ASSET_TYPES, INVESTMENT_TRANSACTION_TYPES } from '../investments/model';
+import { isLocalDate } from '../shared/dates';
+import { DomainError } from '../shared/errors';
+import { isSupportedCurrency } from '../shared/money';
+
+/**
+ * Siena backup file (spec §56). Plain JSON, versioned, human-inspectable.
+ * bigint values (money, quantities) are written as {"$bigint": "123"} so they
+ * survive JSON exactly.
+ */
+export const BACKUP_FORMAT = 'siena-backup';
+export const BACKUP_FORMAT_VERSION = 1;
+
+export interface BackupData {
+  readonly accounts: Account[];
+  readonly categories: Category[];
+  readonly tags: Tag[];
+  readonly transactions: Transaction[];
+  readonly budgets: Budget[];
+  readonly recurringRules: RecurringRule[];
+  readonly exchangeRates: ExchangeRate[];
+  readonly assets: Asset[];
+  readonly investmentTransactions: InvestmentTransaction[];
+  readonly priceSnapshots: PriceSnapshot[];
+  readonly settings: WorkspaceSettings | null;
+}
+
+export interface Backup {
+  readonly format: typeof BACKUP_FORMAT;
+  readonly formatVersion: number;
+  /** Local SQLite schema version when the backup was taken (informative). */
+  readonly schemaVersion: number;
+  readonly exportedAt: string;
+  readonly app: string;
+  readonly source: { readonly workspaceId: string; readonly workspaceName: string; readonly displayName: string };
+  readonly baseCurrency: string;
+  readonly data: BackupData;
+}
+
+export function serializeBackup(backup: Backup): string {
+  return JSON.stringify(backup, (_key, value) => (typeof value === 'bigint' ? { $bigint: value.toString() } : value), 2);
+}
+
+// ---------------------------------------------------------------- validation
+
+const id = z.string().min(1).max(64);
+const nullableId = id.nullable();
+const iso = z.string().min(10).max(40);
+const localDate = z.string().refine(isLocalDate, 'Fecha inválida');
+const currency = z.string().refine(isSupportedCurrency, 'Moneda no soportada');
+const big = z.bigint();
+const text = (max: number) => z.string().max(max).nullable();
+
+const sync = {
+  createdAt: iso,
+  updatedAt: iso,
+  version: z.number().int().min(1),
+  deletedAt: iso.nullable(),
+  originDeviceId: nullableId,
+};
+const owned = { id, workspaceId: id, createdBy: id, ...sync };
+
+const accountSchema = z.object({
+  ...owned,
+  name: z.string().min(1).max(80),
+  type: z.enum(ACCOUNT_TYPES),
+  currency,
+  openingBalanceMinor: big,
+  includeInLiquidity: z.boolean(),
+  institution: text(80),
+  last4: z.string().regex(/^\d{4}$/).nullable(),
+  creditLimitMinor: big.nullable(),
+  statementDay: z.number().int().min(1).max(31).nullable(),
+  paymentDueDay: z.number().int().min(1).max(31).nullable(),
+  notes: text(500),
+  archivedAt: iso.nullable(),
+});
+const categorySchema = z.object({
+  ...owned,
+  name: z.string().min(1).max(60),
+  kind: z.enum(['EXPENSE', 'INCOME']),
+  parentId: nullableId,
+  icon: z.string().min(1).max(16),
+  color: z.string().regex(/^#[0-9A-Fa-f]{6}$/),
+  sortOrder: z.number().int(),
+});
+const tagSchema = z.object({ ...owned, name: z.string().min(1).max(40), color: z.string().nullable() });
+const transactionSchema = z.object({
+  ...owned,
+  type: z.enum(TRANSACTION_TYPES),
+  amountMinor: big.refine((v) => v > 0n, 'Monto inválido'),
+  currency,
+  accountId: id,
+  destinationAccountId: nullableId,
+  destinationAmountMinor: big.nullable(),
+  categoryId: nullableId,
+  tagIds: z.array(id).max(20),
+  adjustmentDirection: z.enum(['INCREASE', 'DECREASE']).nullable(),
+  merchantName: text(120),
+  note: text(500),
+  occurredAt: iso,
+  occurredOn: localDate,
+  source: z.enum(TRANSACTION_SOURCES),
+  exchangeRate: z.string().nullable(),
+  baseAmountMinor: big.nullable(),
+  recurringRuleId: nullableId,
+  recurrenceOn: localDate.nullable(),
+});
+const budgetSchema = z.object({
+  ...owned,
+  name: z.string().min(1).max(60),
+  scope: z.enum(['GLOBAL', 'CATEGORIES']),
+  categoryIds: z.array(id),
+  amountMinor: big,
+  period: z.enum(BUDGET_PERIODS),
+  customStart: localDate.nullable(),
+  customEnd: localDate.nullable(),
+  alertThresholds: z.array(z.number().int().min(1).max(200)),
+});
+const ruleSchema = z.object({
+  ...owned,
+  name: z.string().min(1).max(80),
+  type: z.enum(['EXPENSE', 'INCOME', 'TRANSFER']),
+  amountMinor: big,
+  currency,
+  accountId: id,
+  destinationAccountId: nullableId,
+  categoryId: nullableId,
+  merchantName: text(120),
+  frequency: z.enum(['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY', 'SEMI_MONTHLY']),
+  interval: z.number().int().min(1),
+  startOn: localDate,
+  endOn: localDate.nullable(),
+  dayOfMonth: z.union([z.number().int().min(1).max(31), z.literal('LAST')]).nullable(),
+  isSubscription: z.boolean(),
+  isActive: z.boolean(),
+});
+const rateSchema = z.object({
+  ...owned,
+  currency,
+  rate: z.string().regex(/^\d+(\.\d{1,8})?$/),
+  effectiveOn: localDate,
+  source: z.literal('MANUAL'),
+});
+const assetSchema = z.object({
+  ...owned,
+  symbol: z.string().min(1).max(12),
+  name: z.string().min(1).max(120),
+  assetType: z.enum(ASSET_TYPES),
+  currency,
+  exchange: text(20),
+  isin: text(20),
+  isFavorite: z.boolean(),
+});
+const investmentSchema = z.object({
+  ...owned,
+  type: z.enum(INVESTMENT_TRANSACTION_TYPES),
+  accountId: id,
+  assetId: nullableId,
+  quantity: big.nullable(),
+  unitPrice: big.nullable(),
+  grossAmountMinor: big,
+  feesMinor: big,
+  splitNumerator: z.number().int().positive().nullable(),
+  splitDenominator: z.number().int().positive().nullable(),
+  currency,
+  occurredAt: iso,
+  occurredOn: localDate,
+  note: text(500),
+  source: z.enum(['MANUAL', 'QUICK_ENTRY', 'AI_TEXT', 'AI_VOICE', 'SHORTCUT', 'IMPORT']),
+  exchangeRate: z.string().nullable(),
+  baseAmountMinor: big.nullable(),
+});
+const snapshotSchema = z.object({
+  ...owned,
+  assetId: id,
+  unitPrice: big,
+  currency,
+  asOf: iso,
+  source: z.enum(['MANUAL', 'PROVIDER']),
+});
+const settingsSchema = z.object({
+  workspaceId: id,
+  protectedReserveMinor: big,
+  defaultAccountId: nullableId,
+  ...sync,
+});
+
+const backupSchema = z.object({
+  format: z.literal(BACKUP_FORMAT),
+  formatVersion: z.number().int().min(1),
+  schemaVersion: z.number().int().min(1),
+  exportedAt: iso,
+  app: z.string(),
+  source: z.object({ workspaceId: id, workspaceName: z.string(), displayName: z.string() }),
+  baseCurrency: currency,
+  data: z.object({
+    accounts: z.array(accountSchema),
+    categories: z.array(categorySchema),
+    tags: z.array(tagSchema),
+    transactions: z.array(transactionSchema),
+    budgets: z.array(budgetSchema),
+    recurringRules: z.array(ruleSchema),
+    exchangeRates: z.array(rateSchema),
+    assets: z.array(assetSchema),
+    investmentTransactions: z.array(investmentSchema),
+    priceSnapshots: z.array(snapshotSchema),
+    settings: settingsSchema.nullable(),
+  }),
+});
+
+/**
+ * Parses and validates a backup file. Throws VALIDATION_FAILED with a
+ * user-facing message; never returns partially valid data.
+ */
+export function parseBackup(json: string): Backup {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(json, (_key, value: unknown) => {
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        const keys = Object.keys(value);
+        if (keys.length === 1 && keys[0] === '$bigint') {
+          const v = (value as { $bigint: unknown }).$bigint;
+          if (typeof v !== 'string' || !/^-?\d+$/.test(v)) throw new Error('bigint');
+          return BigInt(v);
+        }
+      }
+      return value;
+    });
+  } catch {
+    throw new DomainError('VALIDATION_FAILED', 'El archivo no es un backup de Siena válido.');
+  }
+  if (!raw || typeof raw !== 'object' || (raw as { format?: unknown }).format !== BACKUP_FORMAT) {
+    throw new DomainError('VALIDATION_FAILED', 'El archivo no es un backup de Siena.');
+  }
+  const version = (raw as { formatVersion?: unknown }).formatVersion;
+  if (typeof version === 'number' && version > BACKUP_FORMAT_VERSION) {
+    throw new DomainError('VALIDATION_FAILED', 'Este backup se creó con una versión más nueva de Siena. Actualiza la app para restaurarlo.');
+  }
+  const result = backupSchema.safeParse(raw);
+  if (!result.success) {
+    const issue = result.error.issues[0];
+    throw new DomainError('VALIDATION_FAILED', 'El backup está dañado o incompleto.', {
+      issues: result.error.issues.slice(0, 5).map((i) => ({ path: i.path.join('.'), message: i.message })),
+      firstPath: issue?.path.join('.') ?? '',
+    });
+  }
+  return result.data as unknown as Backup;
+}

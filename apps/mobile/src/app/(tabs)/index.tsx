@@ -4,6 +4,7 @@ import { Pressable, View } from 'react-native';
 import { formatDay, formatPercent, formatRelative, greeting } from '../../data/format';
 import type { PrivacyLevel } from '../../data/prefs';
 import { useData, useReady } from '../../data/session';
+import { daysSince } from '../../features/backup';
 import { buildLookups, today } from '../../features/lookups';
 import { BudgetCard, TransactionRow } from '../../features/rows';
 import { Icon } from '../../ui/Icon';
@@ -114,6 +115,15 @@ export default function Home() {
               ))}
             </Row>
           </Card>
+
+          {data.overview.recent.length > 0 && (daysSince(session.prefs.lastBackupAt) ?? Infinity) > 30 ? (
+            <Card onPress={() => router.push('/backup')} accessibilityLabel="Hacer una copia de seguridad">
+              <Text variant="label" tone="warning">
+                {session.prefs.lastBackupAt ? `Tu último backup fue hace ${daysSince(session.prefs.lastBackupAt)} días.` : 'Aún no tienes copia de seguridad.'}
+              </Text>
+              <Text variant="caption" tone="muted">Tus datos viven solo en este dispositivo. Toca para exportar un backup.</Text>
+            </Card>
+          ) : null}
 
           <Row gap={space.sm}>
             <QuickAction label="Gasto" glyph="−" href="/expense/new" />

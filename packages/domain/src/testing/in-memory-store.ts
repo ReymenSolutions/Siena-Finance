@@ -67,6 +67,22 @@ export class InMemoryStore implements IdentityRepository, LedgerStore {
     this.memberships.set(membership.id, membership);
   }
 
+  async atomically<T>(work: () => Promise<T>): Promise<T> {
+    const tables = [this.accounts, this.categories, this.tags, this.transactions, this.budgets, this.rules, this.rates, this.assets, this.investmentTxs, this.prices, this.settings] as Map<string, unknown>[];
+    const saved = tables.map((t) => new Map(t));
+    const auditLength = this.audit.length;
+    try {
+      return await work();
+    } catch (error) {
+      tables.forEach((t, i) => {
+        t.clear();
+        for (const [k, v] of saved[i]!) t.set(k, v);
+      });
+      this.audit.length = auditLength;
+      throw error;
+    }
+  }
+
   forWorkspace(ctx: AccessContext): WorkspaceRepositories {
     assertAccessContext(ctx);
     const ws = ctx.workspaceId;

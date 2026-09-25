@@ -1,3 +1,4 @@
+import { BackupService } from './backup/service';
 import { BudgetService } from './budgets/service';
 import { FinanceService } from './engine/finance-service';
 import { WorkspaceService } from './identity/workspace-service';
@@ -22,6 +23,7 @@ export interface SienaServices {
   readonly settings: SettingsService;
   readonly investments: InvestmentService;
   readonly finance: FinanceService;
+  readonly backup: BackupService;
 }
 
 export function createServices(deps: LedgerServiceDeps): SienaServices {
@@ -36,5 +38,6 @@ export function createServices(deps: LedgerServiceDeps): SienaServices {
     settings: new SettingsService(deps),
     investments: new InvestmentService(deps),
     finance: new FinanceService(deps),
+    backup: new BackupService(deps),
   };
 }

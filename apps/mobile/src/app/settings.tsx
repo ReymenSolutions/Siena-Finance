@@ -1,4 +1,5 @@
 import { formatMinor } from '@siena/domain';
+import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Platform, Switch, View } from 'react-native';
 import { errorMessage } from '../data/errors';
@@ -120,6 +121,7 @@ export default function Settings() {
 
       <SectionTitle title="Tus datos" />
       <Card>
+        <ListItem title="Copia de seguridad" subtitle="Exportar o restaurar un backup JSON" onPress={() => router.push('/backup')} />
         <Text variant="caption" tone="muted">
           Siena guarda todo en este dispositivo (SQLite). No hay cuenta en la nube ni sincronización en esta versión, y no se envía nada a servicios externos.
         </Text>

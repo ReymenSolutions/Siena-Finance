@@ -1,7 +1,9 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
+import { parseBackup } from '@siena/domain';
 import { errorMessage } from '../data/errors';
+import { pickTextFile } from '../features/pick-file';
 import { useSession } from '../data/session';
 import { MoneyInput } from '../ui/money';
 import { Banner, Button, Chip, ChipGroup, Field, Input, Screen, Text } from '../ui/primitives';
@@ -48,6 +50,26 @@ export default function Onboarding() {
     }
   };
 
+  // New phone or browser: start directly from a backup file (spec §56).
+  const restoreFromBackup = async () => {
+    setError(null);
+    try {
+      const file = await pickTextFile();
+      if (!file) return;
+      const backup = parseBackup(file.text);
+      setBusy(true);
+      await session.onboard({ displayName: backup.source.displayName || 'Yo', baseCurrency: backup.baseCurrency }, async (ctx) => {
+        await session.services.backup.restoreBackup(ctx, backup);
+        if (backup.data.categories.length === 0) await session.services.categories.seedDefaults(ctx);
+      });
+      router.replace('/');
+    } catch (e) {
+      setError(errorMessage(e, 'No pudimos restaurar el backup.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (step === 0) {
     return (
       <Screen scroll={false}>
@@ -59,8 +81,10 @@ export default function Onboarding() {
           </Text>
           <Text tone="faint" variant="caption">Tus datos se guardan solo en este dispositivo.</Text>
         </View>
-        <View style={{ paddingBottom: space.xxl }}>
+        <View style={{ paddingBottom: space.xxl, gap: space.sm }}>
+          {error ? <Banner tone="negative">{error}</Banner> : null}
           <Button label="Continuar" onPress={() => setStep(1)} />
+          <Button kind="ghost" label="Restaurar desde un backup" busy={busy} onPress={() => void restoreFromBackup()} />
         </View>
       </Screen>
     );

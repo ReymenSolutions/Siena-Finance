@@ -319,7 +319,7 @@ export class SqliteStore implements IdentityRepository, LedgerStore {
     return this.db.all(`${select(MEMBERS)} WHERE workspace_id = ?`, [workspaceId]).map((r) => fromRow(MEMBERS, r));
   }
   async saveMembership(membership: WorkspaceMembership) {
-    this.db.transaction(() => {
+    this.maybeTransaction(() => {
       this.db.run('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND id <> ?', [
         membership.workspaceId,
         membership.userId,
@@ -327,6 +327,29 @@ export class SqliteStore implements IdentityRepository, LedgerStore {
       ]);
       this.db.run(upsertSql(MEMBERS), toParams(MEMBERS, membership));
     });
+  }
+
+  private inAtomic = false;
+
+  /**
+   * All writes made by `work` commit together or roll back together. The
+   * driver is synchronous and single-connection, so an explicit BEGIN/COMMIT
+   * around the awaited work is safe; nested calls join the outer transaction.
+   */
+  async atomically<T>(work: () => Promise<T>): Promise<T> {
+    if (this.inAtomic) return work();
+    this.inAtomic = true;
+    this.db.exec('BEGIN');
+    try {
+      const result = await work();
+      this.db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    } finally {
+      this.inAtomic = false;
+    }
   }
 
   forWorkspace(ctx: AccessContext): WorkspaceRepositories {
@@ -369,6 +392,11 @@ export class SqliteStore implements IdentityRepository, LedgerStore {
             .map((r) => fromRow(AUDIT, r)),
       },
     };
+  }
+
+  private maybeTransaction(fn: () => void): void {
+    if (this.inAtomic) fn();
+    else this.db.transaction(fn);
   }
 
   private one<T>(s: TableSpec<T>, sql: string, params: SqlValue[]): T | null {
@@ -434,7 +462,7 @@ export class SqliteStore implements IdentityRepository, LedgerStore {
         return query(where, params);
       },
       save: async (tx) => {
-        this.db.transaction(() => {
+        this.maybeTransaction(() => {
           this.write(TRANSACTIONS, ws, tx);
           try {
             this.db.run('DELETE FROM transaction_tags WHERE workspace_id = ? AND transaction_id = ?', [ws, tx.id]);

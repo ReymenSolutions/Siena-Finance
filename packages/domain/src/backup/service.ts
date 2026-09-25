@@ -1,0 +1,221 @@
+import type { AccessContext } from '../access/access-context';
+import { requireScope } from '../access/access-context';
+import { replayPositions } from '../investments/engine';
+import type { LedgerServiceDeps } from '../ledger/deps';
+import { loadFx, recordAudit } from '../ledger/deps';
+import type { ScopedRepository, WorkspaceRepositories } from '../ledger/repositories';
+import { DomainError } from '../shared/errors';
+import type { UserId } from '../shared/ids';
+import type { Backup, BackupData } from './format';
+import { BACKUP_FORMAT, BACKUP_FORMAT_VERSION } from './format';
+
+type Row = { id: string; workspaceId: string; createdBy?: string; updatedAt: string };
+
+export interface RestoreTableSummary {
+  readonly inserted: number;
+  readonly updated: number;
+  readonly unchanged: number;
+  /** Rows kept as they are on this device because they were edited more recently here. */
+  readonly keptNewer: number;
+}
+
+export interface RestoreSummary {
+  readonly tables: Readonly<Record<keyof BackupData, RestoreTableSummary>>;
+  readonly totalWritten: number;
+}
+
+const TABLES = [
+  'accounts',
+  'categories',
+  'tags',
+  'recurringRules',
+  'transactions',
+  'budgets',
+  'exchangeRates',
+  'assets',
+  'investmentTransactions',
+  'priceSnapshots',
+] as const satisfies readonly Exclude<keyof BackupData, 'settings'>[];
+
+/**
+ * Backup and restore (spec §56).
+ *
+ * Restore merges by id into the current workspace, so restoring twice — or on
+ * a device that already has part of the data — never duplicates anything.
+ * When both sides have a row, the most recently updated one wins; soft
+ * deletions travel with the backup. The whole restore is atomic.
+ */
+export class BackupService {
+  constructor(private readonly deps: LedgerServiceDeps) {}
+
+  async createBackup(ctx: AccessContext, options: { app?: string; schemaVersion?: number } = {}): Promise<Backup> {
+    requireScope(ctx, 'workspace:manage');
+    const repos = this.deps.store.forWorkspace(ctx);
+    const [workspace, user] = await Promise.all([this.deps.identity.getWorkspace(ctx.workspaceId), this.deps.identity.getUser(ctx.userId)]);
+    if (!workspace) throw new DomainError('NOT_FOUND', 'Espacio no encontrado');
+    const data: BackupData = {
+      accounts: await repos.accounts.list(),
+      categories: await repos.categories.list(),
+      tags: await repos.tags.list(),
+      transactions: await repos.transactions.query({ includeDeleted: true }),
+      budgets: await repos.budgets.list(),
+      recurringRules: await repos.recurringRules.list(),
+      exchangeRates: await repos.exchangeRates.list(),
+      assets: await repos.assets.list(),
+      investmentTransactions: await repos.investmentTransactions.list(),
+      priceSnapshots: await repos.priceSnapshots.list(),
+      settings: await repos.settings.get(),
+    };
+    return {
+      format: BACKUP_FORMAT,
+      formatVersion: BACKUP_FORMAT_VERSION,
+      schemaVersion: options.schemaVersion ?? 2,
+      exportedAt: this.deps.clock.now().toISOString(),
+      app: options.app ?? 'Siena',
+      source: { workspaceId: workspace.id, workspaceName: workspace.name, displayName: user?.displayName ?? '' },
+      baseCurrency: workspace.baseCurrency,
+      data,
+    };
+  }
+
+  async restoreBackup(ctx: AccessContext, backup: Backup): Promise<RestoreSummary> {
+    requireScope(ctx, 'workspace:manage');
+    const repos = this.deps.store.forWorkspace(ctx);
+    const fx = await loadFx(this.deps, ctx, repos);
+    if (backup.baseCurrency !== fx.baseCurrency) {
+      throw new DomainError(
+        'CURRENCY_MISMATCH',
+        `El backup usa ${backup.baseCurrency} como moneda principal y este espacio usa ${fx.baseCurrency}. Restáuralo en un espacio con la misma moneda.`,
+      );
+    }
+
+    // Rows are re-homed into this workspace. The author is kept when that user
+    // exists here; otherwise the restoring user becomes the author.
+    const knownAuthors = new Map<string, boolean>();
+    const authorFor = async (createdBy: string | undefined): Promise<string> => {
+      if (!createdBy) return ctx.userId;
+      if (!knownAuthors.has(createdBy)) knownAuthors.set(createdBy, !!(await this.deps.identity.getUser(createdBy as UserId)));
+      return knownAuthors.get(createdBy) ? createdBy : ctx.userId;
+    };
+    const rehome = async <T extends Row>(rows: readonly T[]): Promise<T[]> =>
+      Promise.all(rows.map(async (r) => ({ ...r, workspaceId: ctx.workspaceId, createdBy: await authorFor(r.createdBy) })));
+
+    const incoming = {
+      accounts: await rehome(backup.data.accounts),
+      // Parents before children so category references always resolve.
+      categories: await rehome([...backup.data.categories].sort((a, b) => Number(a.parentId !== null) - Number(b.parentId !== null))),
+      tags: await rehome(backup.data.tags),
+      recurringRules: await rehome(backup.data.recurringRules),
+      transactions: await rehome(backup.data.transactions),
+      budgets: await rehome(backup.data.budgets),
+      exchangeRates: await rehome(backup.data.exchangeRates),
+      assets: await rehome(backup.data.assets),
+      investmentTransactions: await rehome(backup.data.investmentTransactions),
+      priceSnapshots: await rehome(backup.data.priceSnapshots),
+    };
+
+    const existing = {
+      accounts: await repos.accounts.list(),
+      categories: await repos.categories.list(),
+      tags: await repos.tags.list(),
+      recurringRules: await repos.recurringRules.list(),
+      transactions: await repos.transactions.query({ includeDeleted: true }),
+      budgets: await repos.budgets.list(),
+      exchangeRates: await repos.exchangeRates.list(),
+      assets: await repos.assets.list(),
+      investmentTransactions: await repos.investmentTransactions.list(),
+      priceSnapshots: await repos.priceSnapshots.list(),
+    };
+
+    // Decide the winner per id, then validate the merged result before writing.
+    const plans = {} as Record<(typeof TABLES)[number], { write: Row[]; summary: RestoreTableSummary }>;
+    const merged = {} as Record<(typeof TABLES)[number], Map<string, Row>>;
+    for (const table of TABLES) {
+      const current = new Map<string, Row>((existing[table] as Row[]).map((r) => [r.id, r]));
+      const result = new Map(current);
+      const write: Row[] = [];
+      let inserted = 0;
+      let updated = 0;
+      let unchanged = 0;
+      let keptNewer = 0;
+      for (const row of incoming[table] as Row[]) {
+        const here = current.get(row.id);
+        if (!here) {
+          inserted++;
+          write.push(row);
+          result.set(row.id, row);
+        } else if (here.updatedAt > row.updatedAt) {
+          keptNewer++;
+        } else if (here.updatedAt === row.updatedAt) {
+          unchanged++;
+        } else {
+          updated++;
+          write.push(row);
+          result.set(row.id, row);
+        }
+      }
+      plans[table] = { write, summary: { inserted, updated, unchanged, keptNewer } };
+      merged[table] = result;
+    }
+    this.validateReferences(merged);
+    try {
+      replayPositions([...merged.investmentTransactions.values()] as never);
+    } catch {
+      throw new DomainError('CONFLICT', 'El backup contiene ventas de inversiones sin compras suficientes. No se restauró nada.');
+    }
+
+    const settingsHere = await repos.settings.get();
+    const settingsIncoming = backup.data.settings ? { ...backup.data.settings, workspaceId: ctx.workspaceId } : null;
+    const writeSettings = !!settingsIncoming && (!settingsHere || settingsHere.updatedAt < settingsIncoming.updatedAt);
+
+    await this.deps.store.atomically(async () => {
+      for (const table of TABLES) {
+        const repo = repos[table] as unknown as ScopedRepository<Row, string>;
+        for (const row of plans[table].write) await repo.save(row);
+      }
+      if (writeSettings) await repos.settings.save(settingsIncoming!);
+      await recordAudit(this.deps, ctx, repos, 'RESTORE', 'backup', ctx.workspaceId);
+    });
+
+    const tables = Object.fromEntries(TABLES.map((t) => [t, plans[t].summary])) as Record<keyof BackupData, RestoreTableSummary>;
+    const sameSettings = !!settingsIncoming && !!settingsHere && settingsHere.updatedAt === settingsIncoming.updatedAt;
+    (tables as Record<string, RestoreTableSummary>).settings = {
+      inserted: writeSettings && !settingsHere ? 1 : 0,
+      updated: writeSettings && settingsHere ? 1 : 0,
+      unchanged: sameSettings ? 1 : 0,
+      keptNewer: settingsIncoming && !writeSettings && !sameSettings ? 1 : 0,
+    };
+    return { tables, totalWritten: TABLES.reduce((n, t) => n + plans[t].write.length, 0) + (writeSettings ? 1 : 0) };
+  }
+
+  private validateReferences(m: Record<(typeof TABLES)[number], Map<string, Row>>): void {
+    const missing: string[] = [];
+    const need = (table: keyof typeof m, refId: unknown, what: string) => {
+      if (typeof refId === 'string' && !m[table].has(refId)) missing.push(what);
+    };
+    for (const c of m.categories.values()) need('categories', (c as unknown as { parentId: string | null }).parentId, 'categoría padre');
+    for (const r of m.recurringRules.values()) {
+      const rule = r as unknown as { accountId: string; destinationAccountId: string | null; categoryId: string | null };
+      need('accounts', rule.accountId, 'cuenta de un recurrente');
+      need('accounts', rule.destinationAccountId, 'cuenta destino de un recurrente');
+      need('categories', rule.categoryId, 'categoría de un recurrente');
+    }
+    for (const t of m.transactions.values()) {
+      const tx = t as unknown as { accountId: string; destinationAccountId: string | null; categoryId: string | null; tagIds: string[]; recurringRuleId: string | null };
+      need('accounts', tx.accountId, 'cuenta de un movimiento');
+      need('accounts', tx.destinationAccountId, 'cuenta destino de un movimiento');
+      need('categories', tx.categoryId, 'categoría de un movimiento');
+      need('recurringRules', tx.recurringRuleId, 'recurrente de un movimiento');
+      for (const tag of tx.tagIds) need('tags', tag, 'etiqueta de un movimiento');
+    }
+    for (const t of m.investmentTransactions.values()) {
+      const tx = t as unknown as { accountId: string; assetId: string | null };
+      need('accounts', tx.accountId, 'cuenta de una operación');
+      need('assets', tx.assetId, 'activo de una operación');
+    }
+    for (const s of m.priceSnapshots.values()) need('assets', (s as unknown as { assetId: string }).assetId, 'activo de un precio');
+    if (missing.length > 0) {
+      throw new DomainError('VALIDATION_FAILED', `El backup está incompleto: falta ${missing[0]}${missing.length > 1 ? ` (y ${missing.length - 1} referencia(s) más)` : ''}. No se restauró nada.`);
+    }
+  }
+}
