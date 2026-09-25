@@ -2,12 +2,12 @@ import type { Account, AccountType } from '@siena/domain';
 import { ACCOUNT_TYPE_LABELS, ACCOUNT_TYPES, formatMinor, isLiquidByDefault } from '@siena/domain';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Switch, View } from 'react-native';
+import { View } from 'react-native';
 import { errorMessage } from '../data/errors';
 import { useReady } from '../data/session';
 import { hapticSuccess, useToast } from '../ui/feedback';
 import { MoneyInput } from '../ui/money';
-import { Banner, Button, Chip, ChipGroup, Field, Input, Row, Screen, Text } from '../ui/primitives';
+import { Banner, Button, Chip, ChipGroup, Field, Input, Row, Screen, Text, Toggle } from '../ui/primitives';
 import { space } from '../ui/theme';
 
 const CURRENCIES = ['MXN', 'USD', 'EUR'];
@@ -123,7 +123,7 @@ export function AccountForm({ existing, initialType }: { existing?: Account; ini
             <Text>Cuenta líquida</Text>
             <Text variant="caption" tone="muted">Cuenta para Liquidez y Disponible para gastar. Ahorro e inversiones normalmente no.</Text>
           </View>
-          <Switch value={liquid} onValueChange={(v) => (setLiquid(v), setLiquidTouched(true))} accessibilityLabel="Cuenta líquida" />
+          <Toggle value={liquid} onValueChange={(v) => (setLiquid(v), setLiquidTouched(true))} accessibilityLabel="Cuenta líquida" />
         </Row>
       ) : null}
       {error ? <Banner tone="negative">{error}</Banner> : null}

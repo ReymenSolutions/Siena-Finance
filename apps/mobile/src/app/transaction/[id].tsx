@@ -7,6 +7,7 @@ import { errorMessage } from '../../data/errors';
 import { formatLongDate } from '../../data/format';
 import { useData, useReady } from '../../data/session';
 import { buildLookups, categoryLabel } from '../../features/lookups';
+import { canMakeRecurring, openMakeRecurring } from '../../features/transaction-actions';
 import { TransactionForm } from '../../features/transaction-form';
 import { ConfirmSheet, useToast } from '../../ui/feedback';
 import { Amount } from '../../ui/money';
@@ -98,6 +99,8 @@ export default function TransactionDetail() {
           }
         />
       ) : null}
+      {canMakeRecurring(tx) ? <Button kind="secondary" icon="repeat" label="Convertir en recurrente" onPress={() => openMakeRecurring(tx)} /> : null}
+      {tx.recurringRuleId ? <Button kind="ghost" icon="repeat" label="Ver recurrente" onPress={() => router.push(`/recurring/${tx.recurringRuleId}`)} /> : null}
       {tx.type === 'TRANSFER' ? <Text variant="caption" tone="muted">Para corregir una transferencia, elimínala y regístrala de nuevo.</Text> : null}
       <Button kind="danger" icon="trash" label="Eliminar" onPress={() => setConfirm(true)} />
       <ConfirmSheet

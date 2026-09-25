@@ -1,31 +1,52 @@
 import { router } from 'expo-router';
 import { Pressable, View } from 'react-native';
+import { useSession } from '../data/session';
 import { Sheet } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
-import { Text } from '../ui/primitives';
+import { Button, Text } from '../ui/primitives';
 import { radius, space, usePalette } from '../ui/theme';
 
-const ACTIONS: { label: string; glyph: string; href?: string; soon?: string }[] = [
-  { label: 'Gasto', glyph: '−', href: '/expense/new' },
-  { label: 'Ingreso', glyph: '+', href: '/income/new' },
-  { label: 'Transferencia', glyph: '⇄', href: '/transfer/new' },
-  { label: 'Compra de acción', glyph: '▲', href: '/investment/buy' },
-  { label: 'Venta de acción', glyph: '↗', href: '/investment/sell' },
-  { label: 'Registro rápido', glyph: 'bolt', href: '/quick' },
-  { label: 'Frecuente', glyph: '★', href: '/frequent' },
-  { label: 'Hablar con Siena', glyph: '🎙', soon: 'Alpha 0.2' },
-  { label: 'Escanear recibo', glyph: '⌗', soon: 'Alpha 0.2' },
+export interface AddAction {
+  readonly id: string;
+  readonly label: string;
+  readonly glyph: string;
+  readonly href?: string;
+  readonly soon?: string;
+}
+
+export const ADD_ACTIONS: readonly AddAction[] = [
+  { id: 'expense', label: 'Gasto', glyph: '−', href: '/expense/new' },
+  { id: 'income', label: 'Ingreso', glyph: '+', href: '/income/new' },
+  { id: 'transfer', label: 'Transferencia', glyph: '⇄', href: '/transfer/new' },
+  { id: 'buy', label: 'Compra de acción', glyph: '▲', href: '/investment/buy' },
+  { id: 'sell', label: 'Venta de acción', glyph: '↗', href: '/investment/sell' },
+  { id: 'quick', label: 'Registro rápido', glyph: 'bolt', href: '/quick' },
+  { id: 'frequent', label: 'Frecuente', glyph: '★', href: '/frequent' },
+  { id: 'dividend', label: 'Dividendo', glyph: '✦', href: '/investment/dividend' },
+  { id: 'voice', label: 'Hablar con Siena', glyph: '🎙', soon: 'Alpha 0.2' },
+  { id: 'receipt', label: 'Escanear recibo', glyph: '⌗', soon: 'Alpha 0.2' },
 ];
+
+/** Default layout (spec §7). Dividendo is available but not shown by default. */
+export const DEFAULT_ADD_MENU = ['expense', 'income', 'transfer', 'buy', 'sell', 'quick', 'frequent', 'voice', 'receipt'];
+
+/** Visible actions in the user's order (spec §7: "permitir personalizar estas acciones"). */
+export function useAddMenuActions(): AddAction[] {
+  const { prefs } = useSession();
+  const order = prefs.addMenu ?? DEFAULT_ADD_MENU;
+  return order.map((id) => ADD_ACTIONS.find((a) => a.id === id)).filter((a): a is AddAction => !!a);
+}
 
 /** The central "+" (spec §7). Voice and receipts are shown but clearly not available yet (spec §132). */
 export function AddMenu({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const p = usePalette();
+  const actions = useAddMenuActions();
   return (
     <Sheet visible={visible} onClose={onClose} title="Registrar">
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
-        {ACTIONS.map((a) => (
+        {actions.map((a) => (
           <Pressable
-            key={a.label}
+            key={a.id}
             accessibilityRole="button"
             accessibilityLabel={a.soon ? `${a.label}, disponible en ${a.soon}` : a.label}
             accessibilityState={{ disabled: !!a.soon }}
@@ -54,6 +75,14 @@ export function AddMenu({ visible, onClose }: { visible: boolean; onClose: () =>
           </Pressable>
         ))}
       </View>
+      <Button
+        kind="ghost"
+        label="Personalizar"
+        onPress={() => {
+          onClose();
+          router.push('/add-menu-settings');
+        }}
+      />
     </Sheet>
   );
 }

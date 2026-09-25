@@ -144,6 +144,8 @@ Resumen financiero en PDF (§57): Exportar → «Generar PDF» (mes, mes anterio
 
 Backup JSON y restauración (§56): ver [local-first.md](local-first.md#copia-de-seguridad-56).
 
+Convertir en recurrente: desde el detalle de un gasto, ingreso o transferencia se crea la regla con los datos del movimiento, y ese movimiento queda vinculado como la ocurrencia de su fecha (misma transacción atómica), así que no aparece como pendiente ni se descuenta dos veces del disponible. El menú `+` se personaliza en Configuración → Menú + (orden y acciones visibles).
+
 Adelantado de fases posteriores porque el modelo lo requería: dividendos, comisiones, splits, suscripciones, multimoneda con tipos manuales, auditoría y detección de duplicados.
 
 ### Pendiente o fuera de alcance de 0.1
@@ -154,7 +156,6 @@ Adelantado de fases posteriores porque el modelo lo requería: dividendos, comis
 | Metas, deudas, calendario, proyección de fin de mes | Alpha 0.3; aparecen como «Próximamente». |
 | Precios y tipos de cambio en línea | Alpha 0.4; hoy son manuales. |
 | Notificaciones, widgets, Siri/App Intents, Shortcuts, servidor/API, sync, PWA instalable | Alpha 0.5. La arquitectura y el esquema de servidor ya están preparados. |
-| Personalizar el menú `+` y convertir un movimiento en recurrente desde su detalle | Pendiente. |
 | Lint (ESLint) | No configurado. El control actual es TypeScript estricto + tests. |
 | Probado en dispositivo físico iOS/Android | No en este entorno. Se verificó el build web; los módulos nativos (biometría, haptics, compartir) necesitan un development build. |
 | Recurrentes y presupuestos entre monedas distintas | Se rechazan con un mensaje claro. |

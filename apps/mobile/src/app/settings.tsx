@@ -1,7 +1,7 @@
 import { formatMinor } from '@siena/domain';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Platform, Switch, View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { errorMessage } from '../data/errors';
 import { formatLongDate } from '../data/format';
 import type { PrivacyLevel, ThemePref } from '../data/prefs';
@@ -10,7 +10,7 @@ import { authenticate, biometricsAvailable } from '../features/lock';
 import { AccountPicker } from '../features/pickers';
 import { useToast } from '../ui/feedback';
 import { MoneyInput } from '../ui/money';
-import { Banner, Button, Card, Chip, ChipGroup, Divider, Field, Input, ListItem, Loading, Row, Screen, Segmented, SectionTitle, Text } from '../ui/primitives';
+import { Banner, Button, Card, Chip, ChipGroup, Divider, Field, Input, ListItem, Loading, Row, Screen, Segmented, SectionTitle, Text, Toggle } from '../ui/primitives';
 import { space } from '../ui/theme';
 
 export default function Settings() {
@@ -53,6 +53,8 @@ export default function Settings() {
         onChange={(v) => session.setPref('theme', v)}
       />
 
+      <ListItem title="Menú +" subtitle="Elegir y ordenar las acciones de registro" onPress={() => router.push('/add-menu-settings')} />
+
       <SectionTitle title="Privacidad y seguridad" />
       <Card>
         <Text variant="label" tone="muted">Modo privacidad</Text>
@@ -72,7 +74,7 @@ export default function Settings() {
               {Platform.OS === 'web' ? 'Disponible en la app para iPhone y Android.' : bio === false ? 'Configura Face ID, Touch ID o huella en tu dispositivo.' : 'Se pide al abrir y tras 30 s en segundo plano.'}
             </Text>
           </View>
-          <Switch
+          <Toggle
             value={session.prefs.lockEnabled}
             disabled={!bio}
             accessibilityLabel="Bloqueo biométrico"

@@ -272,3 +272,31 @@ describe('stats, search, duplicates, frequents and CSV', () => {
     expect(csv).toContain('Transporte,Gasolina,Pemex,#ViajeCancun');
   });
 });
+
+describe('convert a movement into a recurring rule', () => {
+  it('links the movement as the first occurrence so it is not pending nor double counted', async () => {
+    const { s, env, bbva, cat } = await setup();
+    const tx = await s.transactions.recordExpense(env.ctx, { accountId: bbva.id, amount: '299', categoryId: cat('Suscripciones').id, merchantName: 'Netflix', occurredOn: '2026-09-10' });
+    const before = (await s.finance.overview(env.ctx, '2026-09-15')).safeToSpend.monthMinor;
+    const rule = await s.recurring.createRule(
+      env.ctx,
+      { name: 'Netflix', type: 'EXPENSE', amount: '299', accountId: bbva.id, categoryId: cat('Suscripciones').id, merchantName: 'Netflix', frequency: 'MONTHLY', startOn: '2026-09-10', isSubscription: true },
+      { linkTransactionId: tx.id },
+    );
+    const linked = await s.transactions.getTransaction(env.ctx, tx.id);
+    expect(linked).toMatchObject({ recurringRuleId: rule.id, recurrenceOn: '2026-09-10' });
+    const snapshot = await s.finance.snapshot(env.ctx);
+    const pending = pendingOccurrences(snapshot.rules, snapshot.transactions, '2026-09-15', '2026-10-31');
+    expect(pending.map((p) => p.date)).toEqual(['2026-10-10']); // September already paid by this movement
+    expect((await s.finance.overview(env.ctx, '2026-09-15')).safeToSpend.monthMinor).toBe(before);
+    await expectCode(s.recurring.linkTransaction(env.ctx, rule, tx.id), 'CONFLICT');
+  });
+
+  it('does not link when the movement is not an occurrence of the rule', async () => {
+    const { s, env, bbva } = await setup();
+    const tx = await s.transactions.recordExpense(env.ctx, { accountId: bbva.id, amount: '500', occurredOn: '2026-09-12' });
+    const rule = await s.recurring.createRule(env.ctx, { name: 'Quincena', type: 'EXPENSE', amount: '500', accountId: bbva.id, frequency: 'SEMI_MONTHLY', startOn: '2026-09-12' }, { linkTransactionId: tx.id });
+    expect((await s.transactions.getTransaction(env.ctx, tx.id))!.recurringRuleId).toBeNull();
+    expect(rule.frequency).toBe('SEMI_MONTHLY');
+  });
+});

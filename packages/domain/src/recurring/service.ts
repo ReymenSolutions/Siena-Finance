@@ -5,7 +5,8 @@ import type { LedgerServiceDeps } from '../ledger/deps';
 import { recordAudit, touch } from '../ledger/deps';
 import { requireAccount, requireCategory } from '../ledger/transaction-service';
 import { DomainError } from '../shared/errors';
-import type { RecurringRuleId } from '../shared/ids';
+import type { RecurringRuleId, TransactionId } from '../shared/ids';
+import { occurrencesBetween } from './engine';
 import { parseMoney } from '../shared/money';
 import { amountField, localDateField, optionalText } from '../shared/schemas';
 import { newSyncMetadata } from '../shared/sync';
@@ -48,9 +49,20 @@ export class RecurringService {
     return rule;
   }
 
-  async createRule(ctx: AccessContext, input: z.input<typeof ruleInput>): Promise<RecurringRule> {
+  async createRule(
+    ctx: AccessContext,
+    input: z.input<typeof ruleInput>,
+    options: { linkTransactionId?: TransactionId } = {},
+  ): Promise<RecurringRule> {
     requireScope(ctx, 'transactions:write');
     const repos = this.deps.store.forWorkspace(ctx);
+    if (options.linkTransactionId) {
+      return this.deps.store.atomically(async () => {
+        const rule = await this.createRule(ctx, input);
+        await this.linkTransaction(ctx, rule, options.linkTransactionId!);
+        return rule;
+      });
+    }
     const rule: RecurringRule = {
       id: this.deps.ids.next() as RecurringRuleId,
       workspaceId: ctx.workspaceId,
@@ -61,6 +73,29 @@ export class RecurringService {
     await repos.recurringRules.save(rule);
     await recordAudit(this.deps, ctx, repos, 'CREATE', 'recurring_rule', rule.id);
     return rule;
+  }
+
+  /**
+   * "Convertir en recurrente": marks an existing movement as the occurrence of
+   * `rule` on its date, so it is not shown as pending nor subtracted again
+   * from Disponible para gastar. Only links when the movement really is that
+   * occurrence (same type and account, date on the schedule).
+   */
+  async linkTransaction(ctx: AccessContext, rule: RecurringRule, transactionId: TransactionId): Promise<boolean> {
+    requireScope(ctx, 'transactions:write');
+    const repos = this.deps.store.forWorkspace(ctx);
+    const tx = await repos.transactions.get(transactionId);
+    if (!tx || tx.deletedAt !== null) throw new DomainError('NOT_FOUND', 'Movimiento no encontrado');
+    if (tx.recurringRuleId !== null) throw new DomainError('CONFLICT', 'Este movimiento ya pertenece a un recurrente');
+    const matches =
+      tx.type === rule.type &&
+      tx.accountId === rule.accountId &&
+      (rule.type !== 'TRANSFER' || tx.destinationAccountId === rule.destinationAccountId) &&
+      occurrencesBetween(rule, tx.occurredOn, tx.occurredOn).includes(tx.occurredOn);
+    if (!matches) return false;
+    await repos.transactions.save(touch(tx, this.deps.clock, { recurringRuleId: rule.id, recurrenceOn: tx.occurredOn }));
+    await recordAudit(this.deps, ctx, repos, 'UPDATE', 'transaction', tx.id);
+    return true;
   }
 
   async updateRule(ctx: AccessContext, id: RecurringRuleId, input: z.input<typeof ruleInput>): Promise<RecurringRule> {

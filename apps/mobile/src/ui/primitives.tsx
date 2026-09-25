@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 import type { StyleProp, TextInputProps, TextStyle, ViewStyle } from 'react-native';
-import { ActivityIndicator, Pressable, ScrollView, Text as RNText, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Switch, Text as RNText, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { IconName } from './Icon';
 import { Icon } from './Icon';
@@ -375,5 +375,22 @@ export function Loading() {
     <View style={{ padding: space.xxl, alignItems: 'center' }}>
       <ActivityIndicator color={p.accentInk} />
     </View>
+  );
+}
+
+/** Switch in Siena colours (the platform default is a generic teal/blue). */
+export function Toggle({ value, onValueChange, disabled, accessibilityLabel }: { value: boolean; onValueChange: (v: boolean) => void; disabled?: boolean; accessibilityLabel: string }) {
+  const p = usePalette();
+  return (
+    <Switch
+      value={value}
+      onValueChange={onValueChange}
+      disabled={disabled}
+      accessibilityLabel={accessibilityLabel}
+      trackColor={{ false: p.border, true: p.accent }}
+      thumbColor={value ? p.accentText : p.surface}
+      ios_backgroundColor={p.border}
+      {...({ activeThumbColor: p.accentText } as object)}
+    />
   );
 }

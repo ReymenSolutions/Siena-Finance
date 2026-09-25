@@ -1,35 +1,44 @@
-import type { RecurrenceFrequency, RecurringRule } from '@siena/domain';
+import type { RecurrenceFrequency, RecurringRule, Transaction } from '@siena/domain';
 import { FREQUENCY_LABELS, formatMinor } from '@siena/domain';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Switch, View } from 'react-native';
+import { View } from 'react-native';
 import { errorMessage } from '../data/errors';
 import { useData, useReady } from '../data/session';
 import { ConfirmSheet, hapticSuccess, useToast } from '../ui/feedback';
 import { MoneyInput } from '../ui/money';
-import { Banner, Button, Chip, ChipGroup, Field, Input, Loading, Row, Screen, Segmented, Text } from '../ui/primitives';
+import { Banner, Button, Chip, ChipGroup, Field, Input, Loading, Row, Screen, Segmented, Text, Toggle } from '../ui/primitives';
 import { today } from './lookups';
 import { AccountPicker, CategoryPicker, DatePicker } from './pickers';
 
 const FREQS: RecurrenceFrequency[] = ['MONTHLY', 'SEMI_MONTHLY', 'WEEKLY', 'DAILY', 'YEARLY'];
 
 /** Recurring rules (spec §35). Nothing is posted automatically; each occurrence is confirmed. */
-export function RecurringForm({ existing }: { existing?: RecurringRule }) {
+export function RecurringForm({ existing, fromTransaction }: { existing?: RecurringRule; fromTransaction?: Transaction }) {
   const session = useReady();
   const toast = useToast();
   const day = today();
   const { data } = useData((s) => s.services.finance.snapshot(s.ctx));
-  const [type, setType] = useState<RecurringRule['type']>(existing?.type ?? 'EXPENSE');
-  const [name, setName] = useState(existing?.name ?? '');
-  const [amount, setAmount] = useState(existing ? formatMinor(existing.amountMinor, existing.currency) : '');
-  const [accountId, setAccountId] = useState<string | null>(existing?.accountId ?? null);
-  const [destinationId, setDestinationId] = useState<string | null>(existing?.destinationAccountId ?? null);
-  const [categoryId, setCategoryId] = useState<string | null>(existing?.categoryId ?? null);
+  const src = fromTransaction && (fromTransaction.type === 'EXPENSE' || fromTransaction.type === 'INCOME' || fromTransaction.type === 'TRANSFER') ? fromTransaction : undefined;
+  const [type, setType] = useState<RecurringRule['type']>(existing?.type ?? (src?.type as RecurringRule['type'] | undefined) ?? 'EXPENSE');
+  const [name, setName] = useState(existing?.name ?? src?.merchantName ?? '');
+  const [amount, setAmount] = useState(existing ? formatMinor(existing.amountMinor, existing.currency) : src ? formatMinor(src.amountMinor, src.currency) : '');
+  const [accountId, setAccountId] = useState<string | null>(existing?.accountId ?? src?.accountId ?? null);
+  const [destinationId, setDestinationId] = useState<string | null>(existing?.destinationAccountId ?? src?.destinationAccountId ?? null);
+  const [categoryId, setCategoryId] = useState<string | null>(existing?.categoryId ?? src?.categoryId ?? null);
   const [frequency, setFrequency] = useState<RecurrenceFrequency>(existing?.frequency ?? 'MONTHLY');
   const [interval, setIntervalValue] = useState(String(existing?.interval ?? 1));
   const [lastDay, setLastDay] = useState(existing?.dayOfMonth === 'LAST');
-  const [startOn, setStartOn] = useState(existing?.startOn ?? day);
+  const [startOn, setStartOn] = useState(existing?.startOn ?? src?.occurredOn ?? day);
   const [subscription, setSubscription] = useState(existing?.isSubscription ?? false);
+  useEffect(() => {
+    // Name the rule after the category when the movement had no merchant, and
+    // pre-mark subscriptions coming from the Suscripciones category.
+    if (!src || !data) return;
+    const category = data.categories.find((c) => c.id === src.categoryId);
+    if (!src.merchantName && category) setName((n) => n || category.name);
+    if (category && /suscrip/i.test(category.name)) setSubscription(true);
+  }, [src, data]);
   const [active, setActive] = useState(existing?.isActive ?? true);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -60,9 +69,9 @@ export function RecurringForm({ existing }: { existing?: RecurringRule }) {
     };
     try {
       if (existing) await session.services.recurring.updateRule(session.ctx, existing.id, input);
-      else await session.services.recurring.createRule(session.ctx, input);
+      else await session.services.recurring.createRule(session.ctx, input, src ? { linkTransactionId: src.id } : {});
       hapticSuccess();
-      toast({ message: existing ? 'Recurrente actualizado' : 'Recurrente creado' });
+      toast({ message: existing ? 'Recurrente actualizado' : src ? 'Recurrente creado a partir del movimiento' : 'Recurrente creado' });
       session.refresh();
       router.back();
     } catch (e) {
@@ -73,8 +82,14 @@ export function RecurringForm({ existing }: { existing?: RecurringRule }) {
   };
 
   return (
-    <Screen back title={existing ? 'Editar recurrente' : 'Nuevo recurrente'} footer={<Button label="Guardar" busy={busy} disabled={!name.trim() || !amount} onPress={save} />}>
-      <Segmented options={[{ value: 'EXPENSE', label: 'Pago' }, { value: 'INCOME', label: 'Ingreso' }, { value: 'TRANSFER', label: 'Transferencia' }]} value={type} onChange={setType} />
+    <Screen back title={existing ? 'Editar recurrente' : src ? 'Convertir en recurrente' : 'Nuevo recurrente'} footer={<Button label="Guardar" busy={busy} disabled={!name.trim() || !amount} onPress={save} />}>
+      {src ? (
+        <Text variant="caption" tone="muted">
+          Este movimiento contará como el pago de su fecha, así que no aparecerá como pendiente ni se descontará dos veces.
+        </Text>
+      ) : (
+        <Segmented options={[{ value: 'EXPENSE', label: 'Pago' }, { value: 'INCOME', label: 'Ingreso' }, { value: 'TRANSFER', label: 'Transferencia' }]} value={type} onChange={setType} />
+      )}
       <Field label="Nombre">
         <Input value={name} onChangeText={setName} autoFocus={!existing} placeholder={type === 'INCOME' ? 'Nómina' : type === 'TRANSFER' ? 'Ahorro mensual' : 'Netflix, renta, internet…'} />
       </Field>
@@ -94,7 +109,7 @@ export function RecurringForm({ existing }: { existing?: RecurringRule }) {
       {frequency === 'MONTHLY' ? (
         <Row style={{ justifyContent: 'space-between' }}>
           <Text>Último día de cada mes</Text>
-          <Switch value={lastDay} onValueChange={setLastDay} accessibilityLabel="Último día de cada mes" />
+          <Toggle value={lastDay} onValueChange={setLastDay} accessibilityLabel="Último día de cada mes" />
         </Row>
       ) : null}
       <Field label="Primera fecha" hint={frequency === 'SEMI_MONTHLY' ? 'Se repite el día 15 y el último día de cada mes.' : 'Define el día en que se repite.'}>
@@ -118,13 +133,13 @@ export function RecurringForm({ existing }: { existing?: RecurringRule }) {
             <Text>Es una suscripción</Text>
             <Text variant="caption" tone="muted">Aparece en el total de suscripciones.</Text>
           </View>
-          <Switch value={subscription} onValueChange={setSubscription} accessibilityLabel="Es una suscripción" />
+          <Toggle value={subscription} onValueChange={setSubscription} accessibilityLabel="Es una suscripción" />
         </Row>
       ) : null}
       {existing ? (
         <Row style={{ justifyContent: 'space-between' }}>
           <Text>Activo</Text>
-          <Switch value={active} onValueChange={setActive} accessibilityLabel="Activo" />
+          <Toggle value={active} onValueChange={setActive} accessibilityLabel="Activo" />
         </Row>
       ) : null}
       {error ? <Banner tone="negative">{error}</Banner> : null}
