@@ -1,12 +1,14 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
-import { View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Platform, View } from 'react-native';
 import { parseBackup } from '@siena/domain';
 import { errorMessage } from '../data/errors';
+import type { LockMethod } from '../features/lock';
+import { lockMethod } from '../features/lock';
 import { pickTextFile } from '../features/pick-file';
 import { useSession } from '../data/session';
 import { MoneyInput } from '../ui/money';
-import { Banner, Button, Chip, ChipGroup, Field, Input, Screen, Text } from '../ui/primitives';
+import { Banner, Button, Chip, ChipGroup, Field, Input, Row, Screen, Text, Toggle } from '../ui/primitives';
 import { space } from '../ui/theme';
 
 const CURRENCIES = ['MXN', 'USD', 'EUR'];
@@ -22,6 +24,15 @@ export default function Onboarding() {
   const [cash, setCash] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Sign-in with Face ID / huella / passcode is on by default when the phone supports it.
+  const [method, setMethod] = useState<LockMethod | null>(null);
+  const [editedLock, setLock] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (Platform.OS !== 'web') void lockMethod().then(setMethod);
+  }, []);
+  const canLock = !!method && method.kind !== 'none';
+  const lockOn = canLock && (editedLock ?? true);
+  const lockLabel = method && (method.kind === 'face' || method.kind === 'fingerprint') ? method.label : 'el código del teléfono';
 
   const start = async (withAccounts: boolean) => {
     setBusy(true);
@@ -42,6 +53,7 @@ export default function Onboarding() {
         }
         if (defaultAccountId) await s.settings.updateSettings(ctx, { defaultAccountId });
       });
+      if (lockOn) session.setPref('lockEnabled', true);
       router.replace('/');
     } catch (e) {
       setError(errorMessage(e));
@@ -111,6 +123,15 @@ export default function Onboarding() {
       <Field label="Efectivo en tu cartera" hint="Opcional">
         <MoneyInput value={cash} onChange={setCash} currency={currency} />
       </Field>
+      {canLock ? (
+        <Row style={{ justifyContent: 'space-between' }}>
+          <View style={{ flex: 1 }}>
+            <Text>Iniciar sesión con {lockLabel}</Text>
+            <Text variant="caption" tone="muted">Siena te lo pedirá cada vez que la abras.</Text>
+          </View>
+          <Toggle value={lockOn} onValueChange={setLock} accessibilityLabel={`Iniciar sesión con ${lockLabel}`} />
+        </Row>
+      ) : null}
       {error ? <Banner tone="negative">{error}</Banner> : null}
       <Button label="Empezar" busy={busy} onPress={() => void start(true)} />
       <Button kind="ghost" label="Configurar después" disabled={busy} onPress={() => void start(false)} />
