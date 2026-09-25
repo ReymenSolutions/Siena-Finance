@@ -3,7 +3,7 @@ import { requireScope } from '../access/access-context';
 import { replayPositions } from '../investments/engine';
 import type { LedgerServiceDeps } from '../ledger/deps';
 import { loadFx, recordAudit } from '../ledger/deps';
-import type { ScopedRepository, WorkspaceRepositories } from '../ledger/repositories';
+import type { ScopedRepository } from '../ledger/repositories';
 import { DomainError } from '../shared/errors';
 import type { UserId } from '../shared/ids';
 import type { Backup, BackupData } from './format';

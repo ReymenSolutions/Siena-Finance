@@ -1,7 +1,7 @@
 import type { RecurrenceFrequency, RecurringRule, Transaction } from '@siena/domain';
 import { FREQUENCY_LABELS, formatMinor } from '@siena/domain';
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { View } from 'react-native';
 import { errorMessage } from '../data/errors';
 import { useData, useReady } from '../data/session';
@@ -21,32 +21,27 @@ export function RecurringForm({ existing, fromTransaction }: { existing?: Recurr
   const { data } = useData((s) => s.services.finance.snapshot(s.ctx));
   const src = fromTransaction && (fromTransaction.type === 'EXPENSE' || fromTransaction.type === 'INCOME' || fromTransaction.type === 'TRANSFER') ? fromTransaction : undefined;
   const [type, setType] = useState<RecurringRule['type']>(existing?.type ?? (src?.type as RecurringRule['type'] | undefined) ?? 'EXPENSE');
-  const [name, setName] = useState(existing?.name ?? src?.merchantName ?? '');
+  const [editedName, setName] = useState<string | null>(null);
   const [amount, setAmount] = useState(existing ? formatMinor(existing.amountMinor, existing.currency) : src ? formatMinor(src.amountMinor, src.currency) : '');
-  const [accountId, setAccountId] = useState<string | null>(existing?.accountId ?? src?.accountId ?? null);
+  const [pickedAccountId, setAccountId] = useState<string | null>(existing?.accountId ?? src?.accountId ?? null);
   const [destinationId, setDestinationId] = useState<string | null>(existing?.destinationAccountId ?? src?.destinationAccountId ?? null);
   const [categoryId, setCategoryId] = useState<string | null>(existing?.categoryId ?? src?.categoryId ?? null);
   const [frequency, setFrequency] = useState<RecurrenceFrequency>(existing?.frequency ?? 'MONTHLY');
   const [interval, setIntervalValue] = useState(String(existing?.interval ?? 1));
   const [lastDay, setLastDay] = useState(existing?.dayOfMonth === 'LAST');
   const [startOn, setStartOn] = useState(existing?.startOn ?? src?.occurredOn ?? day);
-  const [subscription, setSubscription] = useState(existing?.isSubscription ?? false);
-  useEffect(() => {
-    // Name the rule after the category when the movement had no merchant, and
-    // pre-mark subscriptions coming from the Suscripciones category.
-    if (!src || !data) return;
-    const category = data.categories.find((c) => c.id === src.categoryId);
-    if (!src.merchantName && category) setName((n) => n || category.name);
-    if (category && /suscrip/i.test(category.name)) setSubscription(true);
-  }, [src, data]);
+  const [editedSubscription, setSubscription] = useState<boolean | null>(null);
+  // From a movement: name the rule after its merchant (or category), and
+  // pre-mark subscriptions coming from the Suscripciones category.
+  const srcCategory = src ? data?.categories.find((c) => c.id === src.categoryId) : undefined;
+  const name = editedName ?? existing?.name ?? (src?.merchantName || srcCategory?.name || '');
+  const subscription = editedSubscription ?? existing?.isSubscription ?? (srcCategory ? /suscrip/i.test(srcCategory.name) : false);
   const [active, setActive] = useState(existing?.isActive ?? true);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (data && !accountId) setAccountId(data.settings?.defaultAccountId ?? data.accounts.find((a) => a.includeInLiquidity)?.id ?? null);
-  }, [data, accountId]);
+  const accountId = pickedAccountId ?? data?.settings?.defaultAccountId ?? data?.accounts.find((a) => a.includeInLiquidity)?.id ?? null;
   if (!data) return <Screen back title="Recurrente"><Loading /></Screen>;
 
   const save = async () => {

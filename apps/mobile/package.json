@@ -42,7 +42,8 @@
     "test": "echo \"(no mobile unit tests)\"",
     "web:export": "expo export -p web --output-dir dist-web",
     "web:serve": "node scripts/serve-web.mjs dist-web 8088",
-    "e2e": "node e2e/run.mjs e2e/smoke.mjs"
+    "e2e": "node e2e/run.mjs e2e/smoke.mjs",
+    "lint": "eslint src e2e"
   },
   "private": true
 }

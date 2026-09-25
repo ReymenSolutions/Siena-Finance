@@ -156,6 +156,5 @@ Adelantado de fases posteriores porque el modelo lo requería: dividendos, comis
 | Metas, deudas, calendario, proyección de fin de mes | Alpha 0.3; aparecen como «Próximamente». |
 | Precios y tipos de cambio en línea | Alpha 0.4; hoy son manuales. |
 | Notificaciones, widgets, Siri/App Intents, Shortcuts, servidor/API, sync, PWA instalable | Alpha 0.5. La arquitectura y el esquema de servidor ya están preparados. |
-| Lint (ESLint) | No configurado. El control actual es TypeScript estricto + tests. |
 | Probado en dispositivo físico iOS/Android | No en este entorno. Se verificó el build web; los módulos nativos (biometría, haptics, compartir) necesitan un development build. |
 | Recurrentes y presupuestos entre monedas distintas | Se rechazan con un mensaje claro. |

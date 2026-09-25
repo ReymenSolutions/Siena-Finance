@@ -1,7 +1,7 @@
 import type { Transaction } from '@siena/domain';
 import { addDays, findPossibleDuplicates, formatMinor, LocalRuleProvider, parseMoney, rememberedCategory } from '@siena/domain';
 import { router } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { errorMessage } from '../data/errors';
 import { useData, useReady } from '../data/session';
 import { hapticSuccess, useToast } from '../ui/feedback';
@@ -33,31 +33,32 @@ export function TransactionForm({ kind, existing, initial = {} }: TransactionFor
   const [refund, setRefund] = useState(existing?.type === 'REFUND');
   const [amount, setAmount] = useState(existing ? formatMinor(existing.amountMinor, existing.currency) : initial.amount ?? '');
   const [merchant, setMerchant] = useState(existing?.merchantName ?? initial.merchant ?? '');
-  const [categoryId, setCategoryId] = useState<string | null>(existing?.categoryId ?? initial.categoryId ?? null);
+  const [pickedCategoryId, setCategoryId] = useState<string | null>(existing?.categoryId ?? initial.categoryId ?? null);
   const [categoryTouched, setCategoryTouched] = useState(!!(existing?.categoryId ?? initial.categoryId));
-  const [accountId, setAccountId] = useState<string | null>(existing?.accountId ?? initial.accountId ?? null);
+  const [pickedAccountId, setAccountId] = useState<string | null>(existing?.accountId ?? initial.accountId ?? null);
   const [date, setDate] = useState(existing?.occurredOn ?? day);
   const [note, setNote] = useState(existing?.note ?? initial.note ?? '');
-  const [tags, setTags] = useState('');
+  const [editedTags, setTags] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDuplicate, setConfirmDuplicate] = useState(false);
 
-  useEffect(() => {
-    if (!data || accountId) return;
+  const accountId = useMemo(() => {
+    if (pickedAccountId || !data) return pickedAccountId;
     const accounts = data.snapshot.accounts.filter((a) => a.archivedAt === null && a.type !== 'BROKERAGE' && a.type !== 'INVESTMENT');
-    setAccountId(data.settings.defaultAccountId ?? accounts.find((a) => a.includeInLiquidity)?.id ?? accounts[0]?.id ?? null);
-  }, [data, accountId]);
+    return data.settings.defaultAccountId ?? accounts.find((a) => a.includeInLiquidity)?.id ?? accounts[0]?.id ?? null;
+  }, [pickedAccountId, data]);
 
-  useEffect(() => {
-    if (existing && data) {
-      setTags(existing.tagIds.map((id) => data.snapshot.tags.find((t) => t.id === id)?.name).filter(Boolean).map((n) => `#${n}`).join(' '));
-    }
-  }, [existing, data]);
+  const existingTags = useMemo(
+    () => (existing && data ? existing.tagIds.map((id) => data.snapshot.tags.find((t) => t.id === id)?.name).filter(Boolean).map((n) => `#${n}`).join(' ') : ''),
+    [existing, data],
+  );
+  const tags = editedTags ?? existingTags;
 
   // Merchant memory first (spec §24), then the built-in keyword rules (Costco → Supermercado).
-  useEffect(() => {
-    if (!data || categoryTouched || merchant.trim().length < 2) return;
+  // Once the person picks a category, their choice wins.
+  const suggestedCategoryId = useMemo(() => {
+    if (!data || categoryTouched || merchant.trim().length < 2) return null;
     const remembered = rememberedCategory(merchant, data.snapshot.transactions);
     const [entry] = rules.parse(`1 ${merchant}`, {
       today: day,
@@ -66,9 +67,9 @@ export function TransactionForm({ kind, existing, initial = {} }: TransactionFor
       assets: [],
     }).entries;
     const fromRules = entry?.kind === 'transaction' && entry.type === (kind === 'INCOME' ? 'INCOME' : 'EXPENSE') ? entry.categoryId : null;
-    const suggested = remembered ?? fromRules;
-    setCategoryId(suggested);
+    return remembered ?? fromRules;
   }, [merchant, data, categoryTouched, day, kind, session.workspace.baseCurrency]);
+  const categoryId = categoryTouched ? pickedCategoryId : suggestedCategoryId;
 
   const frequent = useMemo(() => {
     if (!data) return [];

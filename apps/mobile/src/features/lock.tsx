@@ -44,7 +44,10 @@ export function LockGate({ children }: { children: ReactNode }) {
     if (await authenticate()) setLocked(false);
   }, []);
 
+  // Ask for Face ID / huella as soon as the lock turns on. The prompt is an
+  // external system (the OS sheet); state only changes after it resolves.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (enabled && locked) void unlock();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled]);

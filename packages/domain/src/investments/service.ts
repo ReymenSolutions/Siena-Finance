@@ -25,7 +25,7 @@ const symbolField = z
   .string()
   .trim()
   .transform((s) => s.toUpperCase())
-  .pipe(z.string().regex(/^[A-Z0-9][A-Z0-9.\-]{0,11}$/, 'Ticker inválido'));
+  .pipe(z.string().regex(/^[A-Z0-9][A-Z0-9.-]{0,11}$/, 'Ticker inválido'));
 
 const assetInput = z.object({
   symbol: symbolField,

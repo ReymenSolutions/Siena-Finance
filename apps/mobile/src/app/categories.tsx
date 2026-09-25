@@ -72,7 +72,7 @@ export default function Categories() {
                 key={c}
                 accessibilityRole="button"
                 accessibilityLabel={`Color ${c}`}
-                accessibilityState={{ selected: c === color }}
+                aria-selected={c === color}
                 onPress={() => setColor(c)}
                 style={{ width: 36, height: 36, borderRadius: radius.pill, backgroundColor: c, borderWidth: 3, borderColor: c === color ? p.text : 'transparent' }}
               />

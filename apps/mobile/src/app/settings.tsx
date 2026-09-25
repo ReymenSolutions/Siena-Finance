@@ -16,7 +16,7 @@ import { space } from '../ui/theme';
 export default function Settings() {
   const session = useReady();
   const toast = useToast();
-  const [reserve, setReserve] = useState<string | null>(null);
+  const [editedReserve, setReserve] = useState<string | null>(null);
   const [rateCurrency, setRateCurrency] = useState('USD');
   const [rate, setRate] = useState('');
   const [bio, setBio] = useState<boolean | null>(null);
@@ -27,10 +27,8 @@ export default function Settings() {
     accounts: await s.services.accounts.listAccounts(s.ctx),
   }));
   useEffect(() => void biometricsAvailable().then(setBio), []);
-  useEffect(() => {
-    if (data && reserve === null) setReserve(formatMinor(data.settings.protectedReserveMinor, session.workspace.baseCurrency));
-  }, [data, reserve, session.workspace.baseCurrency]);
   if (!data) return <Screen back title="Configuración"><Loading /></Screen>;
+  const reserve = editedReserve ?? formatMinor(data.settings.protectedReserveMinor, session.workspace.baseCurrency);
   const base = session.workspace.baseCurrency;
 
   const update = async (fn: () => Promise<unknown>, message: string) => {
@@ -89,7 +87,7 @@ export default function Settings() {
       <SectionTitle title="Disponible para gastar" />
       <Card>
         <Field label="Reserva mínima protegida" hint="Dinero que Siena nunca considera disponible para gastar.">
-          <MoneyInput value={reserve ?? ''} onChange={setReserve} />
+          <MoneyInput value={reserve} onChange={setReserve} />
         </Field>
         <Button kind="secondary" label="Guardar reserva" onPress={() => void update(() => session.services.settings.updateSettings(session.ctx, { protectedReserve: reserve || '0' }), 'Reserva actualizada')} />
         <Field label="Cuenta predeterminada para registrar">
