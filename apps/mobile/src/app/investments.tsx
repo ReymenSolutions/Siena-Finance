@@ -52,6 +52,12 @@ export default function Investments() {
               <Metric label="Efectivo en broker" minor={pf.cashMinor} currency={pf.currency} />
             </Row>
             {pf.unpricedCount > 0 ? <Text variant="caption" tone="warning">{pf.unpricedCount} posición(es) sin precio.</Text> : null}
+            {pf.cashMinor !== 0n ? (
+              <Text variant="caption" tone="muted">
+                El valor incluye <Amount minor={pf.cashMinor} currency={pf.currency} variant="caption" tone="muted" /> en efectivo dentro del broker (dinero no invertido). Si lo retiraste, regístralo con «Retirar».
+              </Text>
+            ) : null}
+            <BrokerCashActions currency={pf.currency} accounts={data.snapshot.accounts} />
           </Card>
 
           <SectionTitle title="Posiciones" />
@@ -124,6 +130,26 @@ function Metric({ label, minor, currency, signed, extra }: { label: string; mino
       <Text variant="caption" tone="muted">{label}</Text>
       <Amount minor={minor} currency={currency} signed={signed} tone={signed ? (minor < 0n ? 'negative' : minor > 0n ? 'positive' : 'default') : 'default'} variant="heading" />
       {extra ? <Text variant="caption" tone={minor < 0n ? 'negative' : 'positive'}>{extra}</Text> : null}
+    </View>
+  );
+}
+
+/**
+ * Money in and out of the broker. A withdrawal is a transfer from the broker
+ * to your bank (with the amount received in MXN when currencies differ), so
+ * cash, net worth and liquidity stay consistent. «Ajustar saldo» covers money
+ * that went somewhere Siena does not track.
+ */
+function BrokerCashActions({ currency, accounts }: { currency: string; accounts: readonly { id: string; type: string; currency: string; archivedAt: string | null }[] }) {
+  const broker = accounts.find((a) => (a.type === 'BROKERAGE' || a.type === 'INVESTMENT') && a.currency === currency && a.archivedAt === null);
+  if (!broker) return null;
+  return (
+    <View style={{ gap: space.sm }}>
+      <Row gap={space.sm}>
+        <Button kind="secondary" label="Depositar" style={{ flex: 1 }} onPress={() => router.push({ pathname: '/transfer/new', params: { to: broker.id } } as never)} />
+        <Button kind="secondary" label="Retirar" style={{ flex: 1 }} onPress={() => router.push({ pathname: '/transfer/new', params: { from: broker.id } } as never)} />
+      </Row>
+      <Button kind="ghost" label="Ajustar efectivo del broker" onPress={() => router.push(`/accounts/${broker.id}`)} />
     </View>
   );
 }

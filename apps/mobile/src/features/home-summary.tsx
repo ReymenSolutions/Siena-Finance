@@ -36,9 +36,9 @@ export function PeriodSelector({ month, onChange, earliest, latest }: { month: s
   );
 }
 
-function Eyebrow({ children, tone = 'muted' }: { children: string; tone?: 'muted' | 'accent' }) {
+function Eyebrow({ children, tone = 'muted', color }: { children: string; tone?: 'muted' | 'accent'; color?: string }) {
   return (
-    <Text variant="caption" tone={tone} style={{ letterSpacing: 1.2, fontWeight: '700' }}>
+    <Text variant="caption" tone={tone} style={{ letterSpacing: 1.2, fontWeight: '700', ...(color ? { color } : {}) }}>
       {children.toUpperCase()}
     </Text>
   );
@@ -62,54 +62,64 @@ export function BalanceCard({ o }: { o: PeriodOverview }) {
   const [explain, setExplain] = useState(false);
   const c = o.baseCurrency;
   const up = o.changeMinor >= 0n;
+  // Ink on the accent: accentText (#1D2022) on lime is ~13:1; softened tones stay above 4.5:1.
+  const ink = p.accentText;
+  const inkSoft = 'rgba(29,32,34,0.72)';
+  const inkTrack = 'rgba(29,32,34,0.16)';
+  const tile = 'rgba(29,32,34,0.08)';
   return (
     <>
-      <Card onPress={() => setExplain(true)} accessibilityLabel="Balance disponible. Ver cómo se calculó" style={{ gap: space.md }}>
+      {/* The hero card wears the accent: dark ink on lime in both themes (same pairing as the primary button). */}
+      <Card
+        onPress={() => setExplain(true)}
+        accessibilityLabel="Balance disponible. Ver cómo se calculó"
+        style={{ gap: space.md, backgroundColor: p.accent, borderColor: p.accent }}
+      >
         <Row style={{ justifyContent: 'space-between' }}>
-          <Eyebrow>Balance disponible</Eyebrow>
-          <Icon name="chevron" size={16} color={p.textFaint} />
+          <Eyebrow color={inkSoft}>Balance disponible</Eyebrow>
+          <Icon name="chevron" size={16} color={inkSoft} />
         </Row>
-        <Amount minor={o.balanceMinor} currency={c} variant="display" />
+        <Amount minor={o.balanceMinor} currency={c} variant="display" style={{ color: ink }} />
         <Row style={{ justifyContent: 'space-between' }}>
-          <Text variant="caption" tone="muted">
-            Saldo anterior <Amount minor={o.openingMinor} currency={c} variant="caption" tone="muted" />
+          <Text variant="caption" style={{ color: inkSoft }}>
+            Saldo anterior <Amount minor={o.openingMinor} currency={c} variant="caption" style={{ color: inkSoft }} />
           </Text>
           {o.changeMinor !== 0n ? (
-            <Text variant="caption" tone={up ? 'positive' : 'negative'}>
+            <Text variant="caption" style={{ color: ink, fontWeight: '700' }}>
               {up ? '▲ ' : '▼ '}
-              <Amount minor={o.changeMinor} currency={c} variant="caption" tone={up ? 'positive' : 'negative'} signed />
+              <Amount minor={o.changeMinor} currency={c} variant="caption" style={{ color: ink, fontWeight: '700' }} signed />
             </Text>
           ) : null}
         </Row>
         {o.availableRatio !== null ? (
           <View style={{ gap: 6 }}>
             <Row style={{ justifyContent: 'space-between' }}>
-              <Eyebrow>Disponible</Eyebrow>
-              <Text variant="label">{Math.round(o.availableRatio * 100)}%</Text>
+              <Eyebrow color={inkSoft}>Disponible</Eyebrow>
+              <Text variant="label" style={{ color: ink }}>{Math.round(o.availableRatio * 100)}%</Text>
             </Row>
-            <ProgressBar value={o.availableRatio} tone={o.availableRatio < 0.1 ? 'negative' : o.availableRatio < 0.25 ? 'warning' : 'accent'} />
+            <ProgressBar value={o.availableRatio} trackColor={inkTrack} fillColor={ink} />
           </View>
         ) : null}
         <Row gap={space.sm} style={{ alignItems: 'stretch' }}>
-          <View style={{ flex: 1, backgroundColor: p.surface2, borderRadius: radius.md, padding: space.md, gap: 4 }}>
+          <View style={{ flex: 1, backgroundColor: tile, borderRadius: radius.md, padding: space.md, gap: 4 }}>
             <Row gap={6}>
-              <Icon name="trend" size={14} color={p.positive} />
-              <Eyebrow>Ingresos</Eyebrow>
+              <Icon name="trend" size={14} color={ink} />
+              <Eyebrow color={inkSoft}>Ingresos</Eyebrow>
             </Row>
-            <Amount minor={o.incomeMinor} currency={c} variant="heading" tone="positive" signed />
+            <Amount minor={o.incomeMinor} currency={c} variant="heading" style={{ color: ink }} signed />
           </View>
-          <View style={{ flex: 1, backgroundColor: p.surface2, borderRadius: radius.md, padding: space.md, gap: 4 }}>
+          <View style={{ flex: 1, backgroundColor: tile, borderRadius: radius.md, padding: space.md, gap: 4 }}>
             <Row gap={6}>
               <View style={{ transform: [{ scaleY: -1 }] }}>
-                <Icon name="trend" size={14} color={p.negative} />
+                <Icon name="trend" size={14} color={ink} />
               </View>
-              <Eyebrow>Gastos</Eyebrow>
+              <Eyebrow color={inkSoft}>Gastos</Eyebrow>
             </Row>
-            <Amount minor={-o.expenseMinor} currency={c} variant="heading" signed />
+            <Amount minor={-o.expenseMinor} currency={c} variant="heading" style={{ color: ink }} signed />
           </View>
         </Row>
         {o.unconvertedCount > 0 ? (
-          <Text variant="caption" tone="warning">{o.unconvertedCount} movimiento(s) o cuenta(s) en otra moneda sin tipo de cambio no se incluyen.</Text>
+          <Text variant="caption" style={{ color: ink }}>{o.unconvertedCount} movimiento(s) o cuenta(s) en otra moneda sin tipo de cambio no se incluyen.</Text>
         ) : null}
       </Card>
       <Sheet visible={explain} onClose={() => setExplain(false)} title="¿Cómo se calculó?">
@@ -155,7 +165,7 @@ export function SafeToSpendCard({ o }: { o: PeriodOverview }) {
           <Eyebrow>Seguro para gastar</Eyebrow>
           <Text variant="caption" tone="accent">¿Cómo se calculó?</Text>
         </Row>
-        <Amount minor={s.monthMinor} currency={c} variant="title" tone="accent" />
+        <Amount minor={s.monthMinor} currency={c} variant="title" tone="positive" />
         <Row style={{ justifyContent: 'space-between' }}>
           <Text variant="caption" tone="muted" style={{ flex: 1 }}>
             <Amount minor={s.todayMinor} currency={c} variant="caption" tone="muted" /> / día · {s.daysLeftInMonth} {s.daysLeftInMonth === 1 ? 'día restante' : 'días restantes'}

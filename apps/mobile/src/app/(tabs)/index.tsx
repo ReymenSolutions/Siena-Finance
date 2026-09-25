@@ -1,40 +1,48 @@
 import { startOfMonth } from '@siena/domain';
 import { useState } from 'react';
 import { router } from 'expo-router';
-import { Pressable, View } from 'react-native';
-import { formatDay, formatPercent, formatRelative, greeting } from '../../data/format';
+import { View } from 'react-native';
+import { formatRelative, greeting } from '../../data/format';
 import type { PrivacyLevel } from '../../data/prefs';
 import { useData, useReady } from '../../data/session';
 import { daysSince } from '../../features/backup';
 import { buildLookups, today } from '../../features/lookups';
-import { BalanceCard, NetWorthCard, PeriodSelector, SafeToSpendCard } from '../../features/home-summary';
+import { BalanceCard, PeriodSelector, SafeToSpendCard } from '../../features/home-summary';
 import { NotificationBell } from '../../features/notifications';
-import { BudgetCard, TransactionRow } from '../../features/rows';
+import { TransactionRow } from '../../features/rows';
+import type { IconName } from '../../ui/Icon';
 import { Icon } from '../../ui/Icon';
 import { Amount } from '../../ui/money';
 import { Banner, Card, Divider, EmptyState, IconButton, ListItem, Loading, Row, Screen, SectionTitle, Text } from '../../ui/primitives';
-import { radius, space, usePalette } from '../../ui/theme';
+import { space, usePalette } from '../../ui/theme';
 
 const NEXT_PRIVACY: Record<PrivacyLevel, PrivacyLevel> = { normal: 'amounts', amounts: 'full', full: 'normal' };
 
-function QuickAction({ label, glyph, href, icon }: { label: string; glyph?: string; href: string; icon?: 'bolt' }) {
+type AttentionItem = { key: string; tone: 'warning' | 'negative'; icon: IconName; title: string; subtitle: string; href: string };
+
+/** Only what needs you now; nothing when all is fine. */
+function Attention({ items }: { items: readonly AttentionItem[] }) {
   const p = usePalette();
+  if (items.length === 0) return null;
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={() => router.push(href as never)}
-      style={({ pressed }) => ({ flex: 1, alignItems: 'center', gap: 6, paddingVertical: space.md, borderRadius: radius.md, backgroundColor: p.surface, borderWidth: 1, borderColor: p.border, opacity: pressed ? 0.75 : 1 })}
-    >
-      {icon ? <Icon name={icon} size={22} color={p.highlight} /> : <Text variant="heading" tone="accent">{glyph}</Text>}
-      <Text variant="caption">{label}</Text>
-    </Pressable>
+    <Card>
+      {items.map((it, i) => (
+        <View key={it.key}>
+          {i > 0 ? <Divider /> : null}
+          <ListItem
+            title={it.title}
+            subtitle={it.subtitle}
+            onPress={() => router.push(it.href as never)}
+            leading={<Icon name={it.icon} size={18} color={it.tone === 'negative' ? p.negative : p.warning} />}
+          />
+        </View>
+      ))}
+    </Card>
   );
 }
 
 export default function Home() {
   const session = useReady();
-  const p = usePalette();
   const day = today();
   const [month, setMonth] = useState(() => startOfMonth(day));
   const { data, error } = useData(async (s) => {
@@ -48,6 +56,10 @@ export default function Home() {
   }, [day, month]);
   const base = session.workspace.baseCurrency;
   const privacy = session.prefs.privacy;
+  const exceeded = data ? data.overview.budgets.filter((u) => u.remainingMinor < 0n) : [];
+  const overdue = data ? data.overview.upcoming.filter((o) => o.overdue) : [];
+  const needsBackup = !!data && data.overview.recent.length > 0 && (daysSince(session.prefs.lastBackupAt) ?? Infinity) > 30;
+  const topBudgetRatio = data ? Math.max(0, ...data.overview.budgets.map((u) => u.usedRatio)) : 0;
 
   return (
     <Screen>
@@ -82,92 +94,27 @@ export default function Home() {
           <BalanceCard o={data.period} />
           <SafeToSpendCard o={data.period} />
 
-          {data.pending.length > 0 ? (
-            <Card accessibilityLabel={`${data.pending.length} compras por revisar`}>
-              <Row style={{ justifyContent: 'space-between' }}>
-                <Text variant="label" tone="warning">Por revisar ({data.pending.length})</Text>
-                <Text variant="caption" tone="muted">Compras de Apple Pay</Text>
-              </Row>
-              {data.pending.slice(0, 3).map(({ transaction: t }, i) => (
-                <View key={t.id}>
-                  {i > 0 ? <Divider /> : null}
-                  <ListItem
-                    title={t.merchantName ?? 'Comercio sin nombre'}
-                    subtitle={`${formatDay(t.occurredOn, day)} · Toca para confirmar`}
-                    onPress={() => router.push(`/review/${t.id}`)}
-                    right={<Amount minor={-t.amountMinor} currency={t.currency} signed />}
-                  />
-                </View>
-              ))}
-            </Card>
-          ) : null}
+          <Attention
+            items={[
+              ...(data.pending.length > 0
+                ? [{ key: 'review', tone: 'warning' as const, icon: 'wallet' as const, title: `${data.pending.length} ${data.pending.length === 1 ? 'compra por revisar' : 'compras por revisar'}`, subtitle: data.pending[0]!.transaction.merchantName ?? 'Apple Pay', href: `/review/${data.pending[0]!.transaction.id}` }]
+                : []),
+              ...exceeded.map((u) => ({ key: `b${u.budget.id}`, tone: 'negative' as const, icon: 'alert' as const, title: `Presupuesto «${u.budget.name}» excedido`, subtitle: 'Toca para ver el detalle', href: `/budget/${u.budget.id}` })),
+              ...(overdue.length > 0
+                ? [{ key: 'overdue', tone: 'warning' as const, icon: 'repeat' as const, title: `${overdue.length} ${overdue.length === 1 ? 'pago vencido' : 'pagos vencidos'}`, subtitle: overdue[0]!.rule.name, href: '/recurring' }]
+                : []),
+              ...(needsBackup
+                ? [{ key: 'backup', tone: 'warning' as const, icon: 'download' as const, title: session.prefs.lastBackupAt ? `Último backup hace ${daysSince(session.prefs.lastBackupAt)} días` : 'Aún no tienes copia de seguridad', subtitle: 'Tus datos viven solo en este dispositivo', href: '/backup' }]
+                : []),
+            ].slice(0, 3)}
+          />
 
-          {data.overview.recent.length > 0 && (daysSince(session.prefs.lastBackupAt) ?? Infinity) > 30 ? (
-            <Card onPress={() => router.push('/backup')} accessibilityLabel="Hacer una copia de seguridad">
-              <Text variant="label" tone="warning">
-                {session.prefs.lastBackupAt ? `Tu último backup fue hace ${daysSince(session.prefs.lastBackupAt)} días.` : 'Aún no tienes copia de seguridad.'}
-              </Text>
-              <Text variant="caption" tone="muted">Tus datos viven solo en este dispositivo. Toca para exportar un backup.</Text>
-            </Card>
-          ) : null}
-
-          <Row gap={space.sm}>
-            <QuickAction label="Gasto" glyph="−" href="/expense/new" />
-            <QuickAction label="Ingreso" glyph="+" href="/income/new" />
-            <QuickAction label="Acción" glyph="▲" href="/investment/buy" />
-            <QuickAction label="Gasto rápido" icon="bolt" href="/gasto-rapido" />
-          </Row>
-
-          <NetWorthCard netWorth={data.overview.netWorth} />
-
-          {data.overview.investments.portfolios.length > 0 ? (
-            <Card onPress={() => router.push('/investments')} accessibilityLabel="Inversiones">
-              <Text variant="label" tone="muted">Inversiones</Text>
-              {data.overview.investments.portfolios.map((pf) => (
-                <Row key={pf.currency} style={{ justifyContent: 'space-between' }}>
-                  <Amount minor={pf.marketValueMinor + pf.cashMinor} currency={pf.currency} variant="heading" />
-                  <Text variant="label" tone={pf.unrealizedGainMinor < 0n ? 'negative' : 'positive'}>
-                    {privacy === 'normal' ? `${formatPercent(pf.unrealizedRatio)} no realizado` : '****'}
-                  </Text>
-                </Row>
-              ))}
-            </Card>
-          ) : null}
-
-          {data.overview.budgets.length > 0 ? (
-            <>
-              <SectionTitle title="Presupuestos" action={{ label: 'Ver todos', onPress: () => router.push('/budget') }} />
-              {data.overview.budgets.slice(0, 3).map((u) => (
-                <BudgetCard key={u.budget.id} usage={u} baseCurrency={base} compact />
-              ))}
-            </>
-          ) : null}
-
-          {data.overview.upcoming.length > 0 ? (
-            <>
-              <SectionTitle title="Próximos pagos" action={{ label: 'Recurrentes', onPress: () => router.push('/recurring') }} />
-              <Card>
-                {data.overview.upcoming.slice(0, 5).map((o, i) => (
-                  <View key={`${o.rule.id}${o.date}`}>
-                    {i > 0 ? <Divider /> : null}
-                    <ListItem
-                      title={o.rule.name}
-                      subtitle={o.overdue ? `Pendiente desde ${formatDay(o.date, day)}` : formatRelative(o.date, day)}
-                      onPress={() => router.push(`/recurring/${o.rule.id}`)}
-                      right={<Amount minor={o.rule.type === 'INCOME' ? o.rule.amountMinor : -o.rule.amountMinor} currency={o.rule.currency} signed={o.rule.type !== 'TRANSFER'} tone={o.overdue ? 'warning' : 'default'} />}
-                    />
-                  </View>
-                ))}
-              </Card>
-            </>
-          ) : null}
-
-          <SectionTitle title="Movimientos recientes" action={{ label: 'Ver todos', onPress: () => router.push('/movements') }} />
+          <SectionTitle title="Últimos movimientos" action={{ label: 'Ver todos', onPress: () => router.push('/movements') }} />
           {data.overview.recent.length === 0 ? (
-            <EmptyState title="Todavía no tienes movimientos." action={{ label: 'Registrar mi primer gasto', onPress: () => router.push('/expense/new') }} />
+            <EmptyState title="Todavía no tienes movimientos." action={{ label: 'Registrar mi primer gasto', onPress: () => router.push('/gasto-rapido') }} />
           ) : (
             <Card>
-              {data.overview.recent.map((tx, i) => (
+              {data.overview.recent.slice(0, 3).map((tx, i) => (
                 <View key={tx.id}>
                   {i > 0 ? <Divider /> : null}
                   <TransactionRow tx={tx} lookups={data.lookups} today={day} />
@@ -175,10 +122,50 @@ export default function Home() {
               ))}
             </Card>
           )}
-          <Row style={{ justifyContent: 'center' }}>
-            <Icon name="lock" size={14} color={p.textFaint} />
-            <Text variant="caption" tone="faint">Datos guardados solo en este dispositivo</Text>
-          </Row>
+
+          <SectionTitle title="Tu dinero" />
+          <Card>
+            <ListItem
+              title="Patrimonio neto"
+              subtitle="Activos − pasivos"
+              onPress={() => router.push('/accounts')}
+              right={<Amount minor={data.overview.netWorth.netWorthMinor} currency={base} variant="label" />}
+            />
+            {data.overview.investments.portfolios.length > 0 ? (
+              <>
+                <Divider />
+                <ListItem
+                  title="Inversiones"
+                  subtitle={data.overview.investments.portfolios.map((pf) => pf.currency).join(' · ')}
+                  onPress={() => router.push('/investments')}
+                  // Holdings + broker cash in base currency: the same figure net worth uses.
+                  right={<Amount minor={data.overview.netWorth.groups.INVESTMENTS} currency={base} variant="label" />}
+                />
+              </>
+            ) : null}
+            {data.overview.budgets.length > 0 ? (
+              <>
+                <Divider />
+                <ListItem
+                  title="Presupuestos"
+                  subtitle={`${data.overview.budgets.length} ${data.overview.budgets.length === 1 ? 'activo' : 'activos'}${exceeded.length > 0 ? ` · ${exceeded.length} excedido${exceeded.length === 1 ? '' : 's'}` : ''}`}
+                  onPress={() => router.push('/budget')}
+                  right={<Text variant="label" tone={exceeded.length > 0 ? 'negative' : 'muted'}>{Math.round(topBudgetRatio * 100)}%</Text>}
+                />
+              </>
+            ) : null}
+            {data.overview.upcoming.length > 0 ? (
+              <>
+                <Divider />
+                <ListItem
+                  title="Próximos pagos"
+                  subtitle={`${data.overview.upcoming[0]!.rule.name} ${formatRelative(data.overview.upcoming[0]!.date, day)}`}
+                  onPress={() => router.push('/recurring')}
+                  right={<Text variant="label" tone="muted">{data.overview.upcoming.length}</Text>}
+                />
+              </>
+            ) : null}
+          </Card>
         </>
       )}
     </Screen>

@@ -263,15 +263,26 @@ export function Segmented<T extends string>({ options, value, onChange }: { opti
   );
 }
 
-export function ProgressBar({ value, tone = 'accent' }: { value: number; tone?: 'accent' | 'warning' | 'negative' }) {
+export function ProgressBar({
+  value,
+  tone = 'accent',
+  trackColor,
+  fillColor,
+}: {
+  value: number;
+  tone?: 'accent' | 'warning' | 'negative';
+  /** For bars drawn on a colored surface (e.g. the accent hero card). */
+  trackColor?: string;
+  fillColor?: string;
+}) {
   const p = usePalette();
-  const color = { accent: p.accent, warning: p.warning, negative: p.negative }[tone];
+  const color = fillColor ?? { accent: p.accent, warning: p.warning, negative: p.negative }[tone];
   const pct = Math.max(0, Math.min(1, value));
   return (
     <View
       accessibilityRole="progressbar"
       accessibilityValue={{ min: 0, max: 100, now: Math.round(value * 100) }}
-      style={{ height: 8, borderRadius: radius.pill, backgroundColor: p.surface2, overflow: 'hidden' }}
+      style={{ height: 8, borderRadius: radius.pill, backgroundColor: trackColor ?? p.surface2, overflow: 'hidden' }}
     >
       <View style={{ width: `${pct * 100}%`, height: '100%', backgroundColor: color, borderRadius: radius.pill }} />
     </View>
