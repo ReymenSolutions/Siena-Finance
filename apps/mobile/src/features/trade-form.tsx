@@ -1,5 +1,5 @@
 import type { SalePreview } from '@siena/domain';
-import { isDomainError, multiplyToMinor, parseFixed8, parseMoney, positionKey, previewSale, quantityForAmount } from '@siena/domain';
+import { isDomainError, multiplyToMinor, parseFixed8, parseMoney, positionKey, previewSale, quantityForAmount, replayPositions } from '@siena/domain';
 import { router } from 'expo-router';
 import { goBack } from './navigation';
 import { useMemo, useState } from 'react';
@@ -32,9 +32,11 @@ export function TradeForm({ side, initial }: { side: 'BUY' | 'SELL'; initial: Re
   const [quantity, setQuantity] = useState(initial.quantity ?? '');
   const [amount, setAmount] = useState(initial.amount ?? '');
   const [price, setPrice] = useState(initial.price ?? '');
-  const [fees, setFees] = useState('');
+  const [fees, setFees] = useState(initial.fees ?? '');
+  /** Correcting a recorded operation: saving replaces it. */
+  const replaces = initial.replaces ?? null;
   const [pickedAccountId, setAccountId] = useState<string | null>(initial.accountId ?? null);
-  const [date, setDate] = useState(day);
+  const [date, setDate] = useState(initial.date ?? day);
   const [assetType, setAssetType] = useState<'STOCK' | 'ETF'>('STOCK');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,7 +49,9 @@ export function TradeForm({ side, initial }: { side: 'BUY' | 'SELL'; initial: Re
   const account = brokers.find((a) => a.id === accountId);
   const currency = account?.currency ?? 'USD';
   const asset = data.assets.find((a) => a.symbol === symbol.trim().toUpperCase());
-  const position = asset && account ? data.positions.get(positionKey(account.id, asset.id)) : undefined;
+  // When correcting, the position is what it would be without the operation being replaced.
+  const positions = replaces ? replayPositions(data.investmentTransactions.filter((t) => t.id !== replaces)) : data.positions;
+  const position = asset && account ? positions.get(positionKey(account.id, asset.id)) : undefined;
   const heldAssets = [...data.positions.values()].filter((p) => p.quantity > 0n).map((p) => data.assets.find((a) => a.id === p.assetId)).filter(Boolean);
   const favorites = data.assets.filter((a) => a.isFavorite);
   const recent = [...new Set([...data.investmentTransactions].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)).map((t) => t.assetId))]
@@ -93,12 +97,13 @@ export function TradeForm({ side, initial }: { side: 'BUY' | 'SELL'; initial: Re
         allowNegativeCash,
         assetType,
         ...(mode === 'quantity' ? { quantity } : { amount }),
+        ...(replaces ? { replacesId: replaces } : {}),
       };
       const tx = side === 'BUY' ? await session.services.investments.recordBuy(session.ctx, input) : await session.services.investments.recordSell(session.ctx, input);
       hapticSuccess();
       toast({
-        message: `${side === 'BUY' ? 'Compra' : 'Venta'} registrada · ${symbol.toUpperCase()}`,
-        action: { label: 'Deshacer', onPress: () => void session.services.investments.deleteTransaction(session.ctx, tx.id).then(session.refresh) },
+        message: `${side === 'BUY' ? 'Compra' : 'Venta'} ${replaces ? 'corregida' : 'registrada'} · ${symbol.toUpperCase()}`,
+        ...(replaces ? {} : { action: { label: 'Deshacer', onPress: () => void session.services.investments.deleteTransaction(session.ctx, tx.id).then(session.refresh) } }),
       });
       session.refresh();
       goBack();
@@ -125,10 +130,11 @@ export function TradeForm({ side, initial }: { side: 'BUY' | 'SELL'; initial: Re
     );
   }
 
+  const title = replaces ? (side === 'BUY' ? 'Corregir compra' : 'Corregir venta') : side === 'BUY' ? 'Comprar acción' : 'Vender acción';
   return (
     <Screen
       back
-      title={side === 'BUY' ? 'Comprar acción' : 'Vender acción'}
+      title={title}
       footer={
         cashWarning !== null ? (
           <View style={{ gap: space.sm }}>
@@ -140,7 +146,7 @@ export function TradeForm({ side, initial }: { side: 'BUY' | 'SELL'; initial: Re
             <Button kind="secondary" label="Registrar depósito primero" onPress={() => router.push({ pathname: '/transfer/new', params: { to: accountId ?? '' } } as never)} />
           </View>
         ) : (
-          <Button label={side === 'BUY' ? 'Registrar compra' : 'Registrar venta'} busy={busy} disabled={!symbol || !price || (!quantity && !amount)} onPress={() => void save()} />
+          <Button label={replaces ? 'Guardar corrección' : side === 'BUY' ? 'Registrar compra' : 'Registrar venta'} busy={busy} disabled={!symbol || !price || (!quantity && !amount)} onPress={() => void save()} />
         )
       }
     >
@@ -193,6 +199,7 @@ export function TradeForm({ side, initial }: { side: 'BUY' | 'SELL'; initial: Re
           </Field>
         </View>
       </Row>
+      {replaces ? <Banner tone="accent">Estás corrigiendo una operación: al guardar, reemplaza a la original.</Banner> : null}
       {side === 'SELL' && position ? <Button kind="ghost" label={`Vender todo (${formatQuantity(position.quantity)})`} onPress={() => setQuantity(formatQuantity(position.quantity).replace(/,/g, ''))} /> : null}
       <Field label="Comisión" hint="Opcional. Se suma al costo en compras y se descuenta en ventas.">
         <MoneyInput value={fees} onChange={setFees} currency={currency} accessibilityLabel="Comisión" />

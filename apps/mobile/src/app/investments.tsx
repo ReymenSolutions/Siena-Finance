@@ -1,13 +1,22 @@
-import { ASSET_TYPE_LABELS } from '@siena/domain';
+import type { HoldingRow as Holding, InvestmentTransaction, PortfolioSummary } from '@siena/domain';
+import { ASSET_TYPE_LABELS, formatMinor } from '@siena/domain';
 import { router } from 'expo-router';
-import { View } from 'react-native';
-import { formatPercent, formatQuantity } from '../data/format';
+import { useState } from 'react';
+import { Pressable, View } from 'react-native';
+import { errorMessage } from '../data/errors';
+import { formatDay, formatPercent, formatPrice, formatQuantity } from '../data/format';
 import { useData, useReady } from '../data/session';
 import { buildLookups, today } from '../features/lookups';
+import type { Lookups } from '../features/lookups';
 import { InvestmentRow } from '../features/rows';
+import type { DonutSegment } from '../ui/charts';
+import { categoricalColors, DonutChart } from '../ui/charts';
+import { ConfirmSheet, Sheet, useToast } from '../ui/feedback';
+import { Icon } from '../ui/Icon';
 import { Amount } from '../ui/money';
-import { Button, Card, Divider, EmptyState, ListItem, Loading, ProgressBar, Row, Screen, SectionTitle, Text } from '../ui/primitives';
-import { space } from '../ui/theme';
+import { Banner, Button, Card, Divider, EmptyState, Loading, Row, Screen, SectionTitle, Text } from '../ui/primitives';
+import type { Palette } from '../ui/theme';
+import { space, usePalette } from '../ui/theme';
 
 /** Portfolio (spec §79–§91, §103). Figures come from the investment engine. */
 export default function Investments() {
@@ -19,8 +28,14 @@ export default function Investments() {
     return { overview: s.services.finance.investments(snapshot, valuations), snapshot, lookups: buildLookups(snapshot) };
   });
   const hidden = session.prefs.privacy !== 'normal';
+  const p = usePalette();
+  const [openTx, setOpenTx] = useState<InvestmentTransaction | null>(null);
 
   if (!data) return <Screen back title="Inversiones"><Loading /></Screen>;
+  // Stable colour per asset (order it was added), shared by the donut and the rows.
+  const order = [...data.snapshot.assets].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((a) => a.id as string);
+  const palette = categoricalColors(p);
+  const colorOf = (assetId: string) => palette[Math.max(0, order.indexOf(assetId)) % palette.length]!;
   const activity = [...data.snapshot.investmentTransactions].sort((a, b) => b.occurredOn.localeCompare(a.occurredOn) || b.occurredAt.localeCompare(a.occurredAt)).slice(0, 15);
 
   return (
@@ -60,47 +75,30 @@ export default function Investments() {
             <BrokerCashActions currency={pf.currency} accounts={data.snapshot.accounts} />
           </Card>
 
-          <SectionTitle title="Posiciones" />
-          <Card>
-            {pf.holdings.map((h, i) => (
-              <View key={h.asset.id}>
-                {i > 0 ? <Divider /> : null}
-                <ListItem
-                  title={h.asset.symbol}
-                  subtitle={`${formatQuantity(h.position.quantity)} ${h.position.quantity === 100000000n ? 'acción' : 'acciones'} · ${h.asset.name !== h.asset.symbol ? h.asset.name : ASSET_TYPE_LABELS[h.asset.assetType]}`}
-                  onPress={() => router.push(`/asset/${h.asset.symbol}`)}
-                  right={
-                    <View style={{ alignItems: 'flex-end' }}>
-                      {h.valuation.marketValueMinor !== null ? <Amount minor={h.valuation.marketValueMinor} currency={pf.currency} /> : <Text tone="muted">Sin precio</Text>}
-                      <Text variant="caption" tone={(h.valuation.unrealizedGainMinor ?? 0n) < 0n ? 'negative' : 'positive'}>
-                        {hidden ? '****' : formatPercent(h.valuation.unrealizedRatio)}
-                      </Text>
-                    </View>
-                  }
-                />
-              </View>
-            ))}
-          </Card>
-
-          {pf.allocationByAsset.length > 1 ? (
+          {pf.holdings.length > 0 || pf.cashMinor > 0n ? (
             <>
               <SectionTitle title="Distribución" />
               <Card>
-                {pf.allocationByAsset.map((a) => (
-                  <View key={a.label} style={{ gap: 4 }}>
-                    <Row style={{ justifyContent: 'space-between' }}>
-                      <Text variant="label">{a.label}</Text>
-                      <Text variant="label" tone="muted">{formatPercent(a.ratio, false)}</Text>
-                    </Row>
-                    <ProgressBar value={a.ratio ?? 0} />
-                  </View>
-                ))}
+                <DonutChart segments={segmentsFor(pf, colorOf, p)} currency={pf.currency} totalLabel="Portafolio" />
                 <Text variant="caption" tone="muted">
                   Por tipo: {pf.allocationByType.map((t) => `${t.type === 'CASH' ? 'Efectivo' : ASSET_TYPE_LABELS[t.type]} ${formatPercent(t.ratio, false)}`).join(' · ')}
                 </Text>
               </Card>
             </>
           ) : null}
+
+          <SectionTitle title="Mis posiciones" />
+          <Card style={{ gap: 0, paddingVertical: space.xs }}>
+            {pf.holdings.length === 0 ? (
+              <Text tone="muted" style={{ paddingVertical: space.md }}>No tienes posiciones abiertas en {pf.currency}. Lo que vendiste aparece en «Actividad».</Text>
+            ) : null}
+            {pf.holdings.map((h, i) => (
+              <View key={h.asset.id}>
+                {i > 0 ? <Divider /> : null}
+                <HoldingRow holding={h} currency={pf.currency} color={colorOf(h.asset.id)} hidden={hidden} />
+              </View>
+            ))}
+          </Card>
         </View>
       ))}
 
@@ -111,12 +109,13 @@ export default function Investments() {
             {activity.map((tx, i) => (
               <View key={tx.id}>
                 {i > 0 ? <Divider /> : null}
-                <InvestmentRow tx={tx} lookups={data.lookups} today={day} />
+                <InvestmentRow tx={tx} lookups={data.lookups} today={day} onPress={() => setOpenTx(tx)} />
               </View>
             ))}
           </Card>
         </>
       ) : null}
+      <OperationSheet tx={openTx} lookups={data.lookups} onClose={() => setOpenTx(null)} />
       <Text variant="caption" tone="faint">
         Precios manuales o del último registro; Siena no consulta mercados todavía (Alpha 0.4). Ganancias calculadas con FIFO; no constituyen asesoría fiscal.
       </Text>
@@ -151,5 +150,133 @@ function BrokerCashActions({ currency, accounts }: { currency: string; accounts:
       </Row>
       <Button kind="ghost" label="Ajustar efectivo del broker" onPress={() => router.push(`/accounts/${broker.id}`)} />
     </View>
+  );
+}
+
+/** Donut segments: holdings by value (≤ 7, the rest folded into «Otras») plus broker cash. */
+function segmentsFor(pf: PortfolioSummary, colorOf: (assetId: string) => string, p: Palette): DonutSegment[] {
+  const priced = pf.holdings.filter((h) => h.valuation.marketValueMinor !== null && h.valuation.marketValueMinor > 0n);
+  const top = priced.slice(0, 7);
+  const rest = priced.slice(7);
+  const segments: DonutSegment[] = top.map((h) => ({
+    key: h.asset.id,
+    label: h.asset.symbol,
+    sublabel: h.asset.name !== h.asset.symbol ? h.asset.name : undefined,
+    valueMinor: h.valuation.marketValueMinor!,
+    color: colorOf(h.asset.id),
+  }));
+  if (rest.length > 0) {
+    segments.push({ key: 'other', label: `Otras (${rest.length})`, valueMinor: rest.reduce((s, h) => s + h.valuation.marketValueMinor!, 0n), color: p.textMuted });
+  }
+  if (pf.cashMinor > 0n) segments.push({ key: 'cash', label: 'Efectivo', sublabel: 'Dinero no invertido en el broker', valueMinor: pf.cashMinor, color: p.textFaint });
+  return segments;
+}
+
+/** One position, GBM-style: ticker and name on the left; shares · value and gain on the right. */
+function HoldingRow({ holding, currency, color, hidden }: { holding: Holding; currency: string; color: string; hidden: boolean }) {
+  const p = usePalette();
+  const { asset, position, valuation } = holding;
+  const gain = valuation.unrealizedGainMinor;
+  const down = gain !== null && gain < 0n;
+  const tone = gain === null ? 'muted' : down ? 'negative' : 'positive';
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${asset.symbol}, ${formatQuantity(position.quantity)} acciones. Ver detalle`}
+      onPress={() => router.push(`/asset/${asset.symbol}`)}
+      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md, opacity: pressed ? 0.7 : 1 })}
+    >
+      <View
+        style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: p.surface2, borderWidth: 2, borderColor: color, alignItems: 'center', justifyContent: 'center' }}
+        accessibilityElementsHidden
+        importantForAccessibility="no"
+      >
+        <Text variant="caption" style={{ fontWeight: '800', letterSpacing: 0.3 }}>{asset.symbol.slice(0, 4)}</Text>
+      </View>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text variant="label" numberOfLines={1}>
+          {asset.symbol}{asset.isFavorite ? ' ★' : ''}
+        </Text>
+        <Text variant="caption" tone="muted" numberOfLines={1}>{asset.name !== asset.symbol ? asset.name : ASSET_TYPE_LABELS[asset.assetType]}</Text>
+      </View>
+      <View style={{ alignItems: 'flex-end', gap: 2 }}>
+        <Text variant="caption" numberOfLines={1}>
+          <Text variant="caption" tone="muted">{formatQuantity(position.quantity)} • </Text>
+          {valuation.marketValueMinor !== null ? <Amount minor={valuation.marketValueMinor} currency={currency} variant="label" /> : <Text variant="caption" tone="muted">Sin precio</Text>}
+        </Text>
+        {gain !== null ? (
+          <Text variant="caption" tone={tone}>
+            {down ? '↘ ' : '↗ '}
+            {hidden ? '**%' : formatPercent(valuation.unrealizedRatio, false)} • <Amount minor={gain < 0n ? -gain : gain} currency={currency} variant="caption" tone={tone} />
+          </Text>
+        ) : null}
+      </View>
+      <Icon name="chevron" size={16} color={p.textFaint} />
+    </Pressable>
+  );
+}
+
+/** Details of a recorded operation, with «Corregir» and «Eliminar». */
+function OperationSheet({ tx, lookups, onClose }: { tx: InvestmentTransaction | null; lookups: Lookups; onClose: () => void }) {
+  const session = useReady();
+  const toast = useToast();
+  const [confirm, setConfirm] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!tx) return null;
+  const asset = tx.assetId ? lookups.assets.get(tx.assetId) : undefined;
+  const trade = tx.type === 'BUY' || tx.type === 'SELL';
+  const close = () => (setError(null), setConfirm(false), onClose());
+  const correct = () => {
+    close();
+    router.push({
+      pathname: tx.type === 'BUY' ? '/investment/buy' : '/investment/sell',
+      params: {
+        symbol: asset?.symbol ?? '',
+        quantity: formatQuantity(tx.quantity!).replace(/,/g, ''),
+        price: formatPrice(tx.unitPrice!).replace(/[$,]/g, ''),
+        fees: tx.feesMinor > 0n ? formatMinor(tx.feesMinor, tx.currency) : '',
+        accountId: tx.accountId,
+        date: tx.occurredOn,
+        replaces: tx.id,
+      },
+    } as never);
+  };
+  const remove = async () => {
+    try {
+      await session.services.investments.deleteTransaction(session.ctx, tx.id);
+      session.refresh();
+      toast({ message: 'Operación eliminada' });
+      close();
+    } catch (e) {
+      setConfirm(false);
+      setError(errorMessage(e));
+    }
+  };
+  const label = { BUY: 'Compra', SELL: 'Venta', DIVIDEND: 'Dividendo', FEE: 'Comisión', STOCK_SPLIT: 'Split', REVERSE_SPLIT: 'Split inverso' }[tx.type];
+  return (
+    <>
+      <Sheet visible={!confirm} onClose={close} title={`${label} · ${asset?.symbol ?? 'Cuenta'}`}>
+        {trade ? (
+          <Text>
+            {formatQuantity(tx.quantity!)} × {formatPrice(tx.unitPrice!)} = <Amount minor={tx.grossAmountMinor} currency={tx.currency} />
+          </Text>
+        ) : (
+          <Amount minor={tx.grossAmountMinor} currency={tx.currency} />
+        )}
+        {tx.feesMinor > 0n ? <Text tone="muted">Comisión: <Amount minor={tx.feesMinor} currency={tx.currency} tone="muted" /></Text> : null}
+        <Text tone="muted">{formatDay(tx.occurredOn, tx.occurredOn)} · {tx.occurredOn}</Text>
+        {error ? <Banner tone="negative">{error}</Banner> : null}
+        {trade ? <Button label="Corregir operación" onPress={correct} /> : null}
+        <Button kind="danger" label="Eliminar operación" onPress={() => setConfirm(true)} />
+      </Sheet>
+      <ConfirmSheet
+        visible={confirm}
+        title="¿Eliminar operación?"
+        message="Se recalculan tu posición, costo y efectivo del broker. Si una venta posterior depende de esta compra, no se podrá eliminar."
+        confirmLabel="Eliminar"
+        onClose={() => setConfirm(false)}
+        onConfirm={() => void remove()}
+      />
+    </>
   );
 }

@@ -427,3 +427,108 @@ export function BarList({
     </View>
   );
 }
+
+/**
+ * Categorical palette (dataviz reference instance, validated for colour-blind
+ * separation in both modes). Colours follow the entity, never its rank: the
+ * caller assigns slots in a stable order (e.g. by when the asset was added).
+ */
+export function categoricalColors(p: Palette): readonly string[] {
+  return p.scheme === 'dark'
+    ? ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9', '#e66767']
+    : ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#4a3aa7', '#e34948'];
+}
+
+export interface DonutSegment {
+  readonly key: string;
+  readonly label: string;
+  readonly sublabel?: string;
+  readonly valueMinor: bigint;
+  readonly color: string;
+}
+
+/**
+ * Part-to-whole donut (≤ 8 segments + cash) with a legend that doubles as the
+ * table: every segment shows its value and percentage. Tapping a segment or a
+ * legend row puts it in the centre.
+ */
+export function DonutChart({ segments, currency, totalLabel = 'Total' }: { segments: readonly DonutSegment[]; currency: string; totalLabel?: string }) {
+  const p = usePalette();
+  const money = useMoney(currency);
+  const { prefs } = useSession();
+  const [sel, setSel] = useState<string | null>(null);
+  const total = segments.reduce((s, x) => s + (x.valueMinor > 0n ? x.valueMinor : 0n), 0n);
+  const size = 184;
+  const stroke = 22;
+  const r = (size - stroke) / 2;
+  const cx = size / 2;
+  const pct = (v: bigint) => (total > 0n ? Number((v * 10000n) / total) / 100 : 0);
+  const fmtPct = (v: bigint) => `${pct(v).toFixed(pct(v) >= 10 ? 1 : 2).replace(/\.?0+$/, '')}%`;
+  const arc = (a0: number, a1: number) => {
+    const p0 = [cx + r * Math.sin(a0), cx - r * Math.cos(a0)];
+    const p1 = [cx + r * Math.sin(a1), cx - r * Math.cos(a1)];
+    return `M${p0[0]},${p0[1]} A${r},${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${p1[0]},${p1[1]}`;
+  };
+  const gap = segments.length > 1 ? 2 / r : 0; // 2px surface gap between segments
+  const shown = segments.filter((s) => s.valueMinor > 0n);
+  const sweeps = shown.map((s) => (total > 0n ? (Number(s.valueMinor) / Number(total)) * Math.PI * 2 : 0));
+  const arcs = shown.map((s, i) => {
+    const start = sweeps.slice(0, i).reduce((a, b) => a + b, 0);
+    const sweep = sweeps[i]!;
+    return { s, a0: start + gap / 2, a1: start + sweep - gap / 2, full: sweep >= Math.PI * 2 - 1e-6 };
+  });
+  const focus = segments.find((s) => s.key === sel) ?? null;
+
+  return (
+    <View style={{ gap: space.lg }}>
+      <View style={{ alignItems: 'center' }}>
+        <View style={{ width: size, height: size }} accessible accessibilityLabel={`Distribución: ${segments.map((s) => `${s.label} ${fmtPct(s.valueMinor)}`).join(', ')}`}>
+          <Svg width={size} height={size}>
+            <Circle cx={cx} cy={cx} r={r} stroke={p.surface2} strokeWidth={stroke} fill="none" />
+            {arcs.map(({ s, a0, a1, full }) =>
+              full ? (
+                <Circle key={s.key} cx={cx} cy={cx} r={r} stroke={s.color} strokeWidth={stroke} fill="none" onPress={() => setSel(s.key)} />
+              ) : a1 > a0 ? (
+                <Path
+                  key={s.key}
+                  d={arc(a0, a1)}
+                  stroke={s.color}
+                  strokeWidth={sel === s.key ? stroke + 4 : stroke}
+                  strokeOpacity={sel && sel !== s.key ? 0.45 : 1}
+                  fill="none"
+                  onPress={() => setSel(sel === s.key ? null : s.key)}
+                />
+              ) : null,
+            )}
+          </Svg>
+          <View pointerEvents="none" style={{ position: 'absolute', left: stroke + 6, right: stroke + 6, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' }}>
+            <Text variant="caption" tone="muted" numberOfLines={1}>{focus ? focus.label : totalLabel}</Text>
+            <Text variant="heading" numberOfLines={1} style={{ fontVariant: ['tabular-nums'] }}>
+              {focus ? (prefs.privacy === 'normal' ? fmtPct(focus.valueMinor) : '**%') : money(total)}
+            </Text>
+            {focus ? <Text variant="caption" tone="muted" numberOfLines={1}>{money(focus.valueMinor)}</Text> : null}
+          </View>
+        </View>
+      </View>
+      <View style={{ gap: 2 }}>
+        {segments.map((s) => (
+          <Pressable
+            key={s.key}
+            accessibilityRole="button"
+            accessibilityLabel={`${s.label}: ${fmtPct(s.valueMinor)}, ${money(s.valueMinor)}`}
+            onPress={() => setSel(sel === s.key ? null : s.key)}
+            style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: 7, paddingHorizontal: 6, borderRadius: 10, backgroundColor: sel === s.key || pressed ? p.surface2 : 'transparent' })}
+          >
+            <View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: s.color }} />
+            <View style={{ flex: 1 }}>
+              <Text variant="label" numberOfLines={1}>{s.label}</Text>
+              {s.sublabel ? <Text variant="caption" tone="muted" numberOfLines={1}>{s.sublabel}</Text> : null}
+            </View>
+            <Text variant="caption" tone="muted" style={{ fontVariant: ['tabular-nums'] }}>{money(s.valueMinor)}</Text>
+            <Text variant="label" style={{ width: 58, textAlign: 'right', fontVariant: ['tabular-nums'] }}>{prefs.privacy === 'normal' ? fmtPct(s.valueMinor) : '**%'}</Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}

@@ -35,7 +35,7 @@ function Gate() {
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: p.bg } }}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
-          {['expense/new', 'income/new', 'transfer/new', 'quick', 'gasto-rapido', 'investment/buy', 'investment/sell', 'investment/dividend', 'frequent'].map((name) => (
+          {['expense/new', 'income/new', 'transfer/new', 'quick', 'gasto-rapido', 'investment/buy', 'investment/sell', 'investment/dividend', 'frequent', 'frequent-edit'].map((name) => (
             <Stack.Screen key={name} name={name} options={{ presentation: 'modal' }} />
           ))}
         </Stack>
