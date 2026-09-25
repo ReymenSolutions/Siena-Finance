@@ -1,21 +1,43 @@
-# Arquitectura (estado actual)
+# Arquitectura
+
+Siena es **local-first**: en Alpha 0.1 la fuente de verdad es el SQLite del dispositivo. El dominio es TypeScript puro y compartido. La app, la futura API, la PWA y los Shortcuts son adaptadores sobre él (§205, §206, §238).
 
 ```
-packages/
-  domain/          Reglas puras en TypeScript: identidad, autorización, ledger, motor de saldos.
-                   Sin I/O ni dependencias de plataforma; se reutiliza desde app, PWA, API y Shortcuts.
-    src/shared/    ids (UUIDv7), money (bigint), errores, metadatos de sync, validación (Zod)
-    src/identity/  User, Workspace, Membership, ApiToken, roles/scopes, WorkspaceService
-    src/access/    Principal, AccessContext, authorize()
-    src/ledger/    Account, Category, Transaction, puertos de repositorio, servicios
-    src/engine/    cálculos deterministas (saldos)
-    src/testing/   InMemoryStore + suite de contrato de persistencia
-  storage-sqlite/  Adaptador SQLite (migraciones + SqliteStore) sobre un puerto SqlDriver síncrono
-                   (node:sqlite en tests; expo-sqlite en la app móvil)
-infra/postgres/    Esquema del futuro Siena Server con RLS
-docs/              Decisiones y modelo
+                   @siena/domain  (reglas, sin I/O)
+   ┌────────────┬──────────────┬──────────────┬─────────────┐
+ identity/     ledger/       investments/   engine/        quick-entry/
+ access/       budgets/                     (saldos,       (AIProvider +
+ (authorize)   recurring/                    patrimonio,    reglas locales)
+               settings/                     disponible,
+                                             estadísticas)
+                              │
+                     puertos de repositorio
+                              │
+   @siena/storage-sqlite (SqlDriver síncrono) ── futuro: Postgres (infra/postgres)
+                              │
+   apps/mobile  (Expo Router · expo-sqlite · iOS / Android / web)
 ```
 
-Principio: *la red, interfaz o dispositivo desde donde se origina una operación nunca cambia su significado financiero* (§238). Los adaptadores (UI, API, sync) solo autentican, llaman a `authorize()` e invocan servicios del dominio.
+## Paquetes
 
-Siguientes piezas de Alpha 0.1 (pendientes): app Expo/React Native, pantallas, presupuestos, recurrentes, inversiones, exportación CSV.
+| Ruta | Responsabilidad |
+| --- | --- |
+| `packages/domain` | Modelo, validación (Zod), servicios de aplicación, motores deterministas, contrato de persistencia y store en memoria. |
+| `packages/storage-sqlite` | Migraciones versionadas y `SqliteStore`. Funciona con cualquier `SqlDriver`: `node:sqlite` en tests (`@siena/storage-sqlite/node`) y expo-sqlite en la app. |
+| `apps/mobile` | App Expo SDK 57 + React Native 0.86 + Expo Router. Contiene solo UI y adaptadores: toda regla financiera vive en el dominio. |
+| `infra/postgres` | Esquema del servidor futuro con Row-Level Security por workspace. |
+
+## Flujo de una operación
+
+1. La pantalla llama a un servicio, por ejemplo `services.transactions.recordExpense(ctx, input)`.
+2. El servicio exige el scope (`requireScope`), valida con Zod y resuelve las referencias con los repositorios ligados al workspace (`store.forWorkspace(ctx)`).
+3. Construye la fila fuente de verdad y congela el monto en moneda base. Luego escribe la fila y un evento de auditoría.
+4. La UI llama a `session.refresh()`. Las pantallas vuelven a leer con `FinanceService.snapshot()`, y los motores recalculan saldos, patrimonio, disponible, presupuestos y posiciones.
+
+Una llamada futura desde la API o un Shortcut hará lo mismo: autenticar → `authorize()` → el mismo servicio. Así, el significado financiero no depende del canal (§238).
+
+## Decisiones
+
+- [ADR 0001 — Preparación multiusuario](adr/0001-multi-user-readiness.md)
+- [Plan de Alpha 0.1](alpha-0.1-plan.md): stack, contradicciones resueltas y fases.
+- En web, expo-sqlite corre en un worker con WebAssembly y requiere aislamiento de origen cruzado. Siena hace un «warm-up» asíncrono antes de usar la API síncrona e incluye un parche a expo-sqlite 57.0.3 (`patches/`) que corrige resultados síncronos truncados a más de 255 bytes.

@@ -1,38 +1,45 @@
 # Siena
 
-Finanzas personales simples, inteligentes y privadas. Local-first, privacy-first, con lógica financiera determinista.
+Finanzas personales simples, inteligentes y privadas. Local-first, privacy-first y con lógica financiera determinista: *LLM para lenguaje, código para dinero*.
 
-## Estado
+## Estado: Alpha 0.1
 
-Fundación de **Alpha 0.1**:
+App móvil (iOS, Android y web) construida con Expo SDK 57, React Native y TypeScript. Los datos viven en SQLite en tu dispositivo.
 
-- Dominio compartido (`@siena/domain`): identidad, workspaces, autorización, cuentas, categorías, movimientos (gasto, ingreso, transferencia) y motor de saldos.
-- Persistencia local SQLite (`@siena/storage-sqlite`) con migraciones versionadas.
-- Esquema de servidor Postgres con Row-Level Security (`infra/postgres`).
-- **Listo para multiusuario:** el ledger pertenece a *workspaces*, no a usuarios. Ver [ADR 0001](docs/adr/0001-multi-user-readiness.md).
+**Incluye**
+- Onboarding corto; cuentas (efectivo, débito, banco, ahorro, tarjeta de crédito con límite, corte y pago, brokerage, wallet).
+- Movimientos: gasto, ingreso, transferencia (también entre monedas), reembolso y ajuste de saldo. Tienen edición, eliminación con Deshacer, duplicado, etiquetas y notas.
+- Registro rápido offline («340 gasolina», «Gasté 250 de Uber y 430 cenando», «NBIS 1 239»), frecuentes, memoria de comercios y aviso de duplicados.
+- Dashboard: patrimonio, liquidez, **Disponible para gastar** (hoy, semana, quincena, mes) con «¿Cómo se calculó?», resumen del mes, inversiones, presupuestos, próximos pagos y movimientos recientes.
+- Presupuestos (global o por categorías; semanal, quincenal, mensual, trimestral, personalizado) con umbrales y proyección neutral.
+- Recurrentes (incluye quincenas 15 y último día) y suscripciones con total mensual y anual.
+- Inversiones manuales: compra y venta rápidas (por cantidad o monto), fracciones, lotes FIFO, costo promedio, ganancia realizada y no realizada, dividendos, comisiones, splits, precio manual, portafolio y distribución.
+- Estadísticas: periodo, categorías, comercios, comparación y últimos 6 meses. Búsqueda global y filtros.
+- Categorías y etiquetas editables, exportación CSV, modo claro y oscuro, privacidad de 3 niveles, bloqueo biométrico y deep links (`siena://expense/new`, `siena://investment/buy`, `siena://safe-to-spend`, …).
+- Arquitectura lista para multiusuario, API y sync ([ADR 0001](docs/adr/0001-multi-user-readiness.md)).
 
-Todavía no hay app móvil ni API HTTP.
+Lo que queda fuera de 0.1 está en [docs/alpha-0.1-plan.md](docs/alpha-0.1-plan.md#estado).
+
+## Estructura
+
+```
+packages/domain          reglas financieras, servicios, motores (TypeScript puro)
+packages/storage-sqlite  migraciones + SqliteStore
+apps/mobile              app Expo (Expo Router, expo-sqlite)
+infra/postgres           esquema del servidor futuro con Row-Level Security
+docs/                    arquitectura, modelo, motores, seguridad, decisiones
+```
 
 ## Desarrollo
 
-Requisitos: Node ≥ 22.13 (usa `node:sqlite`) y pnpm 10.
-
 ```sh
 pnpm install
-pnpm check      # typecheck + tests
+pnpm check                  # typecheck + tests
+cd apps/mobile && pnpm start
 ```
 
-Verificar el aislamiento en Postgres (base de datos desechable):
-
-```sh
-createdb siena_verify
-psql -d siena_verify -f infra/postgres/migrations/0001_identity_and_ledger.sql
-psql -d siena_verify -f infra/postgres/verify-isolation.sql
-```
+Más detalles en [docs/development.md](docs/development.md).
 
 ## Documentación
 
-- [Arquitectura](docs/architecture.md)
-- [Modelo de datos](docs/data-model.md)
-- [Seguridad](docs/security.md)
-- [ADR 0001 — Preparación multiusuario](docs/adr/0001-multi-user-readiness.md)
+[Arquitectura](docs/architecture.md) · [Modelo de datos](docs/data-model.md) · [Financial Engine](docs/financial-engine.md) · [Investment Engine](docs/investment-engine.md) · [Local-first](docs/local-first.md) · [Seguridad](docs/security.md) · [Design System](docs/design-system.md) · [Siena AI](docs/ai-system.md) · [Market data](docs/market-data.md) · [Despliegue](docs/deployment.md) · [Plan Alpha 0.1](docs/alpha-0.1-plan.md)

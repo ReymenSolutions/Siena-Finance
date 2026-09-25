@@ -129,3 +129,28 @@ Ver [security.md](security.md) y el [ADR 0001](adr/0001-multi-user-readiness.md)
 7. App: movimientos (búsqueda y filtros), presupuestos, recurrentes, cuentas, categorías, etiquetas.
 8. App: inversiones, estadísticas, exportación, configuración, privacidad, bloqueo y deep links.
 9. Verificación: tests, typecheck, export web y recorrido en navegador.
+
+## Estado
+
+Verificación: 49 tests de dominio y 14 de SQLite (incluida la suite de aislamiento en ambos stores), typecheck estricto en todos los paquetes, migraciones de Postgres con RLS verificadas en Postgres 16, y un recorrido e2e en navegador (`apps/mobile/e2e/smoke.mjs`) sin errores de consola.
+
+### Hecho en Alpha 0.1
+
+Todas las funciones de «SIENA ALPHA 0.1 — CORE» (§133): onboarding, dashboard, cuentas, efectivo, movimientos, gastos, ingresos, transferencias, categorías, etiquetas, búsqueda, registro rápido, presupuestos, recurrentes, estadísticas básicas, Disponible para gastar, local-first, modo oscuro y claro, seguridad básica, exportación CSV, tests financieros. De inversiones manuales: cuentas brokerage, activos, BUY, SELL, fracciones, lotes, costo promedio, posición, ganancia realizada y no realizada, registro rápido de compra y venta, precio manual e integración al patrimonio.
+
+Adelantado de fases posteriores porque el modelo lo requería: dividendos, comisiones, splits, suscripciones, multimoneda con tipos manuales, auditoría y detección de duplicados.
+
+### Pendiente o fuera de alcance de 0.1
+
+| Tema | Estado |
+| --- | --- |
+| IA (texto libre, voz, OCR de recibos, asistente, insights) | Alpha 0.2. El menú `+` muestra «Hablar» y «Escanear» deshabilitados. |
+| Metas, deudas, calendario, proyección de fin de mes | Alpha 0.3; aparecen como «Próximamente». |
+| Precios y tipos de cambio en línea | Alpha 0.4; hoy son manuales. |
+| Notificaciones, widgets, Siri/App Intents, Shortcuts, servidor/API, sync, PWA instalable | Alpha 0.5. La arquitectura y el esquema de servidor ya están preparados. |
+| Backup JSON y restauración, resumen PDF | Pendiente. Existe exportación CSV. |
+| Gestos de swipe en listas (§112) | Pendiente. Hoy se usan el detalle y la hoja de confirmación. |
+| Personalizar el menú `+` y convertir un movimiento en recurrente desde su detalle | Pendiente. |
+| Lint (ESLint) | No configurado. El control actual es TypeScript estricto + tests. |
+| Probado en dispositivo físico iOS/Android | No en este entorno. Se verificó el build web; los módulos nativos (biometría, haptics, compartir) necesitan un development build. |
+| Recurrentes y presupuestos entre monedas distintas | Se rechazan con un mensaje claro. |

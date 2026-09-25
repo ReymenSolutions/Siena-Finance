@@ -1,44 +1,57 @@
 # Modelo de datos
 
-Estado: Alpha 0.1, primera iteración. Solo incluye las entidades implementadas; las demás de §117 se añadirán en migraciones posteriores siguiendo las mismas reglas.
-
 ## Reglas generales
 
-- **IDs:** UUIDv7 generados en el cliente (`packages/domain/src/shared/ids.ts`).
-- **Dinero:** enteros en unidades menores (`bigint` / `INTEGER` / `bigint`). Nunca floats (§120).
-- **Sync:** toda fila lleva `created_at`, `updated_at`, `version`, `deleted_at` (soft delete) y `origin_device_id` (§202).
-- **Tenancy:** toda fila financiera lleva `workspace_id NOT NULL` y `created_by`, y las referencias usan FKs compuestas `(workspace_id, …)`. Ver [ADR 0001](adr/0001-multi-user-readiness.md).
-- **Fuente de verdad:** los saldos no se almacenan; se derivan de `opening_balance_minor` + transacciones (§151).
+- **IDs:** UUIDv7 monótonos generados en el cliente (`shared/ids.ts`), ordenados en el tiempo y estables para sincronizar (§202).
+- **Dinero:** `bigint` en unidades menores (`INTEGER` en SQLite y `bigint` en Postgres). Nunca floats (§120).
+- **Cantidades y precios de activos:** punto fijo con 8 decimales (`Fixed8`). En SQLite se guardan como TEXT para que ningún driver JS pierda precisión (§121).
+- **Fechas:** `occurredAt` es el instante UTC; `occurredOn` es la fecha local del usuario. Los periodos se calculan sobre `occurredOn` (§154).
+- **Sync:** `created_at`, `updated_at`, `version`, `deleted_at` (borrado lógico) y `origin_device_id` (§150, §155).
+- **Tenancy:** `workspace_id NOT NULL` en todo el ledger. Toda referencia entre filas es una FK compuesta `(workspace_id, x_id)` ([ADR 0001](adr/0001-multi-user-readiness.md)).
+- **Fuente de verdad:** `transactions` e `investment_transactions`. Saldos, posiciones, lotes, costo promedio, patrimonio, presupuestos y disponible se **derivan** siempre (§151, §78).
 
 ## Identidad
 
-| Tabla | Campos clave | Notas |
-| --- | --- | --- |
-| `users` | `id`, `display_name`, `identity_kind` (`LOCAL`/`LINKED`) | Identidad que se autentica. |
-| `workspaces` | `id`, `kind` (`PERSONAL`/`SHARED`), `name`, `base_currency`, `created_by` | Dueño del ledger. |
-| `workspace_members` | `workspace_id`, `user_id`, `role` (`OWNER`/`EDITOR`/`VIEWER`), `status` | `UNIQUE (workspace_id, user_id)`. |
-| `api_tokens` *(solo servidor)* | `user_id`, `workspace_id`, `scopes[]`, `token_hash`, `expires_at`, `revoked_at` | Solo se guarda el hash. FK a la membresía. |
+`users`, `workspaces` (PERSONAL | SHARED), `workspace_members` (OWNER | EDITOR | VIEWER), `api_tokens` (solo servidor, con hash).
 
 ## Ledger
 
 | Tabla | Campos clave |
 | --- | --- |
-| `accounts` | `type` (CASH, DEBIT, BANK, SAVINGS, CREDIT_CARD, BROKERAGE, INVESTMENT, DIGITAL_WALLET, OTHER), `currency`, `opening_balance_minor` (con signo: negativo = pasivo), `archived_at` |
-| `categories` | `kind` (EXPENSE/INCOME), `parent_id` → FK `(workspace_id, parent_id)` |
-| `transactions` | `type` (EXPENSE, INCOME, TRANSFER, REFUND, ADJUSTMENT), `amount_minor > 0`, `currency`, `account_id`, `destination_account_id` (solo TRANSFER), `category_id`, `adjustment_direction` (solo ADJUSTMENT), `merchant_name`, `note`, `occurred_at`, `source` (MANUAL, AI_TEXT, AI_VOICE, RECEIPT, RECURRING, SHORTCUT, IMPORT) |
+| `accounts` | tipo (efectivo, débito, banco, ahorro, tarjeta, brokerage, inversión, wallet, otro), moneda, `opening_balance_minor` (con signo), `include_in_liquidity`, institución, `last4`, límite, día de corte, día de pago |
+| `categories` | EXPENSE / INCOME, `parent_id` (un nivel), icono, color, orden |
+| `tags` + `transaction_tags` | etiquetas independientes, relación N:M con FKs compuestas |
+| `transactions` | EXPENSE, INCOME, TRANSFER, REFUND, ADJUSTMENT; `amount_minor > 0` en la moneda de la cuenta; `destination_amount_minor` (transferencias, incluso entre monedas); `adjustment_direction`; comercio; nota; `source`; `exchange_rate` y `base_amount_minor` congelados; `recurring_rule_id` + `recurrence_on` (único por ocurrencia) |
+| `recurring_rules` | EXPENSE / INCOME / TRANSFER, frecuencia (diaria, semanal, mensual, anual, quincenal 15/último), intervalo, `day_of_month` (1–31 o LAST), suscripción, activa |
+| `budgets` | GLOBAL o por categorías (incluye subcategorías), periodo (semanal, quincenal, mensual, trimestral, personalizado), umbrales de alerta |
+| `exchange_rates` | tipo manual `1 moneda = rate base`, vigente desde una fecha |
+| `workspace_settings` | reserva protegida, cuenta predeterminada |
+| `audit_events` | creado, modificado, eliminado y restaurado, con actor y tipo de principal (§126) |
 
-## Efecto de cada tipo en el saldo
+## Inversiones
 
-| Tipo | Cuenta origen | Cuenta destino |
+| Tabla | Campos clave |
+| --- | --- |
+| `assets` | símbolo (único por workspace), nombre, tipo (STOCK, ETF, CRYPTO, FUND, BOND, OTHER), moneda, favorito |
+| `investment_transactions` | BUY, SELL, DIVIDEND, FEE, STOCK_SPLIT, REVERSE_SPLIT; cantidad y precio (`Fixed8`), bruto, comisiones o retención, proporción del split, moneda, fechas |
+| `price_snapshots` | precio manual (o, más adelante, de un proveedor) con fecha (§95, §97) |
+
+Los lotes (`InvestmentLot`, §75) **no se guardan**: se reconstruyen reproduciendo las operaciones. Así, editar o borrar historial nunca deja posiciones inconsistentes.
+
+## Efecto en saldos
+
+| Operación | Cuenta origen | Cuenta destino |
 | --- | --- | --- |
 | EXPENSE | − monto | — |
 | INCOME / REFUND | + monto | — |
-| TRANSFER | − monto | + monto |
-| ADJUSTMENT | ± según `adjustment_direction` | — |
-
-El pago de una tarjeta de crédito es un `TRANSFER` desde la cuenta bancaria hacia la tarjeta, así que el gasto no se cuenta dos veces (§29).
+| TRANSFER | − monto | + monto recibido |
+| ADJUSTMENT | ± según dirección | — |
+| BUY (broker) | − (bruto + comisión) | — |
+| SELL (broker) | + (bruto − comisión) | — |
+| DIVIDEND (broker) | + (bruto − retención) | — |
+| FEE (broker) | − comisión | — |
 
 ## Migraciones
 
-- SQLite (dispositivo): `packages/storage-sqlite/src/migrations.ts`, versionadas y append-only, registradas en `schema_migrations`.
-- Postgres (servidor): `infra/postgres/migrations/*.sql`, con el mismo esquema más RLS.
+- SQLite: `packages/storage-sqlite/src/migrations.ts`. Versionadas, append-only y registradas en `schema_migrations`. La migración 2 reconstruye `transactions` y conserva los datos (hay un test que actualiza de v1 a v2).
+- Postgres: `infra/postgres/migrations/0001…`, `0002…` con RLS. Se verifican con `verify-isolation.sql`.

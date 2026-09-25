@@ -46,7 +46,7 @@ export function TransactionForm({ kind, existing, initial = {} }: TransactionFor
   useEffect(() => {
     if (!data || accountId) return;
     const accounts = data.snapshot.accounts.filter((a) => a.archivedAt === null && a.type !== 'BROKERAGE' && a.type !== 'INVESTMENT');
-    setAccountId(data.settings.defaultAccountId ?? accounts[0]?.id ?? null);
+    setAccountId(data.settings.defaultAccountId ?? accounts.find((a) => a.includeInLiquidity)?.id ?? accounts[0]?.id ?? null);
   }, [data, accountId]);
 
   useEffect(() => {
