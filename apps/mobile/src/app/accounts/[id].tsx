@@ -1,5 +1,6 @@
 import { ACCOUNT_TYPE_LABELS, calculateAccountBalance, filterTransactions, formatMinor } from '@siena/domain';
 import { router, useLocalSearchParams } from 'expo-router';
+import { goBack } from '../../features/navigation';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { errorMessage } from '../../data/errors';
@@ -57,7 +58,7 @@ export default function AccountDetail() {
       if (action === 'archive') await session.services.accounts.setArchived(session.ctx, account.id, account.archivedAt === null);
       else await session.services.accounts.deleteAccount(session.ctx, account.id);
       session.refresh();
-      router.back();
+      goBack();
     } catch (e) {
       setError(errorMessage(e));
     }

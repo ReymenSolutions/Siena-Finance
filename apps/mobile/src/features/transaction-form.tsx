@@ -1,12 +1,14 @@
 import type { Transaction } from '@siena/domain';
 import { addDays, findPossibleDuplicates, formatMinor, LocalRuleProvider, parseMoney, rememberedCategory, suggestExpenseCategory } from '@siena/domain';
 import { router } from 'expo-router';
+import { goBack } from './navigation';
 import { useMemo, useState } from 'react';
+import { View } from 'react-native';
 import { errorMessage } from '../data/errors';
 import { useData, useReady } from '../data/session';
 import { hapticSuccess, useToast } from '../ui/feedback';
 import { MoneyInput } from '../ui/money';
-import { Banner, Button, Chip, ChipGroup, Field, Input, Loading, Screen } from '../ui/primitives';
+import { Banner, Button, Chip, ChipGroup, Field, Input, Loading, Row, Screen, Text } from '../ui/primitives';
 import { today } from './lookups';
 import { AccountPicker, CategoryPicker, DatePicker, parseTags } from './pickers';
 
@@ -41,7 +43,6 @@ export function TransactionForm({ kind, existing, initial = {} }: TransactionFor
   const [editedTags, setTags] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [confirmDuplicate, setConfirmDuplicate] = useState(false);
 
   const accountId = useMemo(() => {
     if (pickedAccountId || !data) return pickedAccountId;
@@ -104,7 +105,6 @@ export function TransactionForm({ kind, existing, initial = {} }: TransactionFor
 
   const save = async () => {
     if (!accountId) return setError('Elige una cuenta');
-    if (duplicates.length > 0 && !confirmDuplicate) return setConfirmDuplicate(true);
     setBusy(true);
     setError(null);
     try {
@@ -133,7 +133,7 @@ export function TransactionForm({ kind, existing, initial = {} }: TransactionFor
       }
       hapticSuccess();
       session.refresh();
-      router.back();
+      goBack();
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -142,7 +142,27 @@ export function TransactionForm({ kind, existing, initial = {} }: TransactionFor
   };
 
   return (
-    <Screen back title={title} footer={<Button label={duplicates.length > 0 && confirmDuplicate ? 'Guardar de todos modos' : 'Guardar'} busy={busy} disabled={!amount} onPress={save} />}>
+    <Screen
+      back
+      title={title}
+      footer={
+        duplicates.length > 0 ? (
+          // Visible right where the person taps, never below the fold: repeating a
+          // purchase (two coffees today) is normal and must stay one tap away.
+          <View style={{ gap: 8 }}>
+            <Text variant="caption" tone="warning">
+              Ya registraste un movimiento igual {date === day ? 'hoy' : 'ese día'} (mismo monto, comercio y cuenta). ¿Es otro?
+            </Text>
+            <Row gap={8}>
+              <Button kind="secondary" label="Es el mismo" style={{ flex: 1 }} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
+              <Button label="Registrar otro" busy={busy} disabled={!amount} style={{ flex: 1 }} onPress={save} />
+            </Row>
+          </View>
+        ) : (
+          <Button label="Guardar" busy={busy} disabled={!amount} onPress={save} />
+        )
+      }
+    >
       <MoneyInput value={amount} onChange={setAmount} autoFocus={!existing} currency={account && account.currency !== session.workspace.baseCurrency ? account.currency : undefined} />
       {kind === 'EXPENSE' && !existing ? (
         <ChipGroup>
@@ -177,9 +197,6 @@ export function TransactionForm({ kind, existing, initial = {} }: TransactionFor
       <Field label="Notas">
         <Input value={note} onChangeText={setNote} placeholder="Opcional" multiline />
       </Field>
-      {duplicates.length > 0 ? (
-        <Banner tone="warning">Ya existe un movimiento igual (mismo monto, comercio, cuenta y fecha). Revisa que no sea un duplicado.</Banner>
-      ) : null}
       {error ? <Banner tone="negative">{error}</Banner> : null}
     </Screen>
   );

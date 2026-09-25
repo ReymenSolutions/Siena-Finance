@@ -1,6 +1,7 @@
 import type { SalePreview } from '@siena/domain';
 import { isDomainError, multiplyToMinor, parseFixed8, parseMoney, positionKey, previewSale, quantityForAmount } from '@siena/domain';
 import { router } from 'expo-router';
+import { goBack } from './navigation';
 import { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { errorMessage } from '../data/errors';
@@ -100,7 +101,7 @@ export function TradeForm({ side, initial }: { side: 'BUY' | 'SELL'; initial: Re
         action: { label: 'Deshacer', onPress: () => void session.services.investments.deleteTransaction(session.ctx, tx.id).then(session.refresh) },
       });
       session.refresh();
-      router.back();
+      goBack();
     } catch (e) {
       if (isDomainError(e, 'INSUFFICIENT_BROKER_CASH')) {
         setCashWarning(BigInt(String(e.details?.shortfallMinor ?? '0')));

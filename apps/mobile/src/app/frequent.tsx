@@ -24,9 +24,9 @@ export default function Frequent() {
   if (!data) return <Screen back title="Frecuentes"><Loading /></Screen>;
   return (
     <Screen back title="Frecuentes">
-      <Text tone="muted">Movimientos que repites. Tócalos para registrarlos hoy.</Text>
+      <Text tone="muted">Movimientos que repites. Toca uno para registrarlo hoy con su último monto; mantén presionado para cambiar el monto antes.</Text>
       {data.templates.length === 0 ? (
-        <EmptyState title="Aún no hay frecuentes" message="Cuando registres el mismo gasto dos veces, aparecerá aquí." action={{ label: 'Registrar gasto', onPress: () => router.replace('/expense/new') }} />
+        <EmptyState title="Aún no hay frecuentes" message="Cuando registres dos veces un gasto en el mismo comercio (o categoría) y cuenta, aparecerá aquí." action={{ label: 'Registrar gasto', onPress: () => router.replace('/expense/new') }} />
       ) : (
         <Card>
           {data.templates.map((t, i) => (
@@ -37,6 +37,17 @@ export default function Frequent() {
                 subtitle={`${categoryLabel(t.categoryId, data.lookups)} · ${data.lookups.accounts.get(t.accountId)?.name ?? ''} · ${t.count} veces`}
                 accessibilityLabel={`Registrar ${t.merchantName ?? ''} por ${formatMoney(t.amountMinor, t.currency)}`}
                 right={<Amount minor={t.type === 'EXPENSE' ? -t.amountMinor : t.amountMinor} currency={t.currency} signed />}
+                onLongPress={() =>
+                  router.push({
+                    pathname: t.type === 'INCOME' ? '/income/new' : '/expense/new',
+                    params: {
+                      amount: formatMinor(t.amountMinor, t.currency),
+                      accountId: t.accountId,
+                      ...(t.merchantName ? { merchant: t.merchantName } : {}),
+                      ...(t.categoryId ? { categoryId: t.categoryId } : {}),
+                    },
+                  } as never)
+                }
                 onPress={async () => {
                   try {
                     const input = { accountId: t.accountId, amount: formatMinor(t.amountMinor, t.currency), categoryId: t.categoryId, merchantName: t.merchantName };

@@ -263,6 +263,14 @@ describe('stats, search, duplicates, frequents and CSV', () => {
     await s.transactions.recordExpense(env.ctx, { accountId: bbva.id, amount: '65', merchantName: 'café', occurredOn: '2026-09-12' });
     const frequent = frequentTemplates((await s.finance.snapshot(env.ctx)).transactions, '2026-09-15');
     expect(frequent[0]).toMatchObject({ amountMinor: 6500n, count: 2 });
+    // Same place, different price: still frequent, suggesting the latest amount.
+    await s.transactions.recordExpense(env.ctx, { accountId: bbva.id, amount: '72', merchantName: 'CAFÉ', occurredOn: '2026-09-14' });
+    const again = frequentTemplates((await s.finance.snapshot(env.ctx)).transactions, '2026-09-15');
+    expect(again[0]).toMatchObject({ amountMinor: 7200n, count: 3, merchantName: 'CAFÉ' });
+    // Two identical entries the same day count too (two coffees).
+    await s.transactions.recordExpense(env.ctx, { accountId: bbva.id, amount: '45', merchantName: 'Tacos', occurredOn: '2026-09-15' });
+    await s.transactions.recordExpense(env.ctx, { accountId: bbva.id, amount: '45', merchantName: 'Tacos', occurredOn: '2026-09-15' });
+    expect(frequentTemplates((await s.finance.snapshot(env.ctx)).transactions, '2026-09-15').map((t) => [t.merchantName, t.count])).toContainEqual(['Tacos', 2]);
 
     const csv = transactionsToCsv(snap.transactions, lookups, 'MXN');
     const lines = csv.trim().split('\n');
