@@ -284,16 +284,22 @@ export function ListItem({
   right,
   leading,
   onPress,
+  onLongPress,
   disabled,
   accessibilityLabel,
+  accessibilityActions,
+  onAccessibilityAction,
 }: {
   title: string;
   subtitle?: string | null;
   right?: ReactNode;
   leading?: ReactNode;
   onPress?: () => void;
+  onLongPress?: () => void;
   disabled?: boolean;
   accessibilityLabel?: string;
+  accessibilityActions?: { name: string; label: string }[];
+  onAccessibilityAction?: (name: string) => void;
 }) {
   const p = usePalette();
   const content = (
@@ -310,7 +316,16 @@ export function ListItem({
   const style: ViewStyle = { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 56, paddingVertical: space.sm };
   if (!onPress || disabled) return <View style={style} accessibilityLabel={accessibilityLabel}>{content}</View>;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? title} onPress={onPress} style={({ pressed }) => [style, pressed && { opacity: 0.7 }]}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? title}
+      accessibilityActions={accessibilityActions}
+      onAccessibilityAction={onAccessibilityAction ? (e) => onAccessibilityAction(e.nativeEvent.actionName) : undefined}
+      onPress={onPress}
+      onLongPress={onLongPress}
+      delayLongPress={350}
+      style={({ pressed }) => [style, pressed && { opacity: 0.7 }]}
+    >
       {content}
     </Pressable>
   );

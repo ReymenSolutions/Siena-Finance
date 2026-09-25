@@ -1,11 +1,16 @@
 import type { BudgetUsage, InvestmentTransaction, Transaction } from '@siena/domain';
 import { BUDGET_PERIOD_LABELS } from '@siena/domain';
 import { router } from 'expo-router';
+import { useState } from 'react';
 import { View } from 'react-native';
 import { formatDay, formatPercent, formatPrice, formatQuantity, formatShortDate } from '../data/format';
 import { useSession } from '../data/session';
+import type { Session } from '../data/session';
+import { Sheet, useToast } from '../ui/feedback';
+import { Swipeable } from '../ui/Swipeable';
+import { canDuplicate, canEdit, canMakeRecurring, deleteWithUndo, openDuplicate, openEdit, openMakeRecurring } from './transaction-actions';
 import { Amount } from '../ui/money';
-import { Card, ListItem, ProgressBar, Row, Text } from '../ui/primitives';
+import { Button, Card, ListItem, ProgressBar, Row, Text } from '../ui/primitives';
 import { radius, usePalette } from '../ui/theme';
 import type { Lookups } from './lookups';
 
@@ -18,9 +23,17 @@ function Glyph({ text, color }: { text: string; color?: string }) {
   );
 }
 
-/** Movement in a list (spec §110). */
+/**
+ * Movement in a list (spec §110). Swipe left deletes (with Undo), swipe right
+ * edits, long press opens quick actions (spec §112). The same actions are
+ * exposed to screen readers.
+ */
 export function TransactionRow({ tx, lookups, today }: { tx: Transaction; lookups: Lookups; today: string }) {
-  const { prefs } = useSession();
+  const session = useSession();
+  const toast = useToast();
+  const [menu, setMenu] = useState(false);
+  const { prefs } = session;
+  const ready = session as Session & { ctx: NonNullable<Session['ctx']> };
   const category = tx.categoryId ? lookups.categories.get(tx.categoryId) : undefined;
   const account = lookups.accounts.get(tx.accountId);
   const dest = tx.destinationAccountId ? lookups.accounts.get(tx.destinationAccountId) : undefined;
@@ -53,22 +66,49 @@ export function TransactionRow({ tx, lookups, today }: { tx: Transaction; lookup
         .join(' · ');
       sign = tx.type === 'EXPENSE' ? -1 : 1;
   }
+  const actions = [
+    ...(canEdit(tx) ? [{ name: 'edit', label: 'Editar' }] : []),
+    ...(canDuplicate(tx) ? [{ name: 'duplicate', label: 'Duplicar' }] : []),
+    ...(canMakeRecurring(tx) ? [{ name: 'recurring', label: 'Convertir en recurrente' }] : []),
+    { name: 'delete', label: 'Eliminar' },
+  ];
+  const run = (name: string) => {
+    setMenu(false);
+    if (name === 'edit') openEdit(tx);
+    else if (name === 'duplicate') openDuplicate(tx);
+    else if (name === 'recurring') openMakeRecurring(tx);
+    else if (name === 'delete') void deleteWithUndo(ready, toast, tx);
+  };
   return (
-    <ListItem
-      title={title}
-      subtitle={subtitle}
-      leading={<Glyph text={glyph} color={category?.color} />}
-      onPress={() => router.push(`/transaction/${tx.id}`)}
-      right={
-        <Amount
-          minor={sign === -1 ? -tx.amountMinor : tx.amountMinor}
-          currency={tx.currency}
-          signed={sign !== 0}
-          tone={sign === 1 ? 'positive' : 'default'}
-          variant="body"
+    <>
+      <Swipeable onSwipeLeft={() => run('delete')} onSwipeRight={() => run('edit')} rightLabel={canEdit(tx) ? 'Editar' : 'Ver'}>
+        <ListItem
+          title={title}
+          subtitle={subtitle}
+          leading={<Glyph text={glyph} color={category?.color} />}
+          onPress={() => router.push(`/transaction/${tx.id}`)}
+          onLongPress={() => setMenu(true)}
+          accessibilityActions={actions}
+          onAccessibilityAction={run}
+          right={
+            <Amount
+              minor={sign === -1 ? -tx.amountMinor : tx.amountMinor}
+              currency={tx.currency}
+              signed={sign !== 0}
+              tone={sign === 1 ? 'positive' : 'default'}
+              variant="body"
+            />
+          }
         />
-      }
-    />
+      </Swipeable>
+      {menu ? (
+        <Sheet visible onClose={() => setMenu(false)} title={title}>
+          {actions.map((a) => (
+            <Button key={a.name} kind={a.name === 'delete' ? 'danger' : 'secondary'} label={a.label} onPress={() => run(a.name)} />
+          ))}
+        </Sheet>
+      ) : null}
+    </>
   );
 }
 

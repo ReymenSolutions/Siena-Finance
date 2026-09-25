@@ -16,10 +16,10 @@ const TYPE_LABEL = { EXPENSE: 'Gasto', INCOME: 'Ingreso', TRANSFER: 'Transferenc
 
 /** Movement detail (spec §111): edit, duplicate, delete with undo. */
 export default function TransactionDetail() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, edit } = useLocalSearchParams<{ id: string; edit?: string }>();
   const session = useReady();
   const toast = useToast();
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(edit === '1');
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { data } = useData(async (s) => {
