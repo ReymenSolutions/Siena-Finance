@@ -19,7 +19,7 @@ export default function Onboarding() {
   const [step, setStep] = useState<0 | 1>(0);
   const [name, setName] = useState('');
   const [currency, setCurrency] = useState('MXN');
-  const [accountName, setAccountName] = useState('Cuenta principal');
+  const [accountName, setAccountName] = useState('');
   const [balance, setBalance] = useState('');
   const [cash, setCash] = useState('');
   const [busy, setBusy] = useState(false);
@@ -42,16 +42,10 @@ export default function Onboarding() {
       await session.onboard({ displayName: name.trim() || 'Yo', baseCurrency: currency }, async (ctx) => {
         await s.categories.seedDefaults(ctx);
         if (!withAccounts) return;
-        let defaultAccountId: string | null = null;
-        if (accountName.trim()) {
-          const main = await s.accounts.createAccount(ctx, { name: accountName.trim(), type: 'DEBIT', currency, openingBalance: balance || '0' });
-          defaultAccountId = main.id;
-        }
-        if (cash) {
-          const wallet = await s.accounts.createAccount(ctx, { name: 'Efectivo', type: 'CASH', currency, openingBalance: cash });
-          defaultAccountId ??= wallet.id;
-        }
-        if (defaultAccountId) await s.settings.updateSettings(ctx, { defaultAccountId });
+        // The name is optional: an empty field (placeholder only) still creates the main account.
+        const main = await s.accounts.createAccount(ctx, { name: accountName.trim() || 'Cuenta principal', type: 'DEBIT', currency, openingBalance: balance || '0' });
+        if (cash) await s.accounts.createAccount(ctx, { name: 'Efectivo', type: 'CASH', currency, openingBalance: cash });
+        await s.settings.updateSettings(ctx, { defaultAccountId: main.id });
       });
       if (lockOn) session.setPref('lockEnabled', true);
       router.replace('/');
@@ -115,7 +109,7 @@ export default function Onboarding() {
         </ChipGroup>
       </Field>
       <Field label="Cuenta principal (débito o banco)" hint="Opcional. Puedes agregar más cuentas después.">
-        <Input value={accountName} onChangeText={setAccountName} placeholder="BBVA Débito" />
+        <Input value={accountName} onChangeText={setAccountName} placeholder="Ej. Cuenta de Ahorros" autoCapitalize="words" />
       </Field>
       <Field label="Saldo actual de esa cuenta">
         <MoneyInput value={balance} onChange={setBalance} currency={currency} />

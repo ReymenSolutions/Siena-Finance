@@ -36,7 +36,7 @@ export default async function ({ page, shot, base }) {
   await reserve.fill('1500');
   await click('Guardar reserva');
   await go('/settings');
-  if (!(await page.getByLabel('Monto').first().inputValue()).startsWith('1500')) throw new Error(`reserva no guardada: ${await page.getByLabel('Monto').first().inputValue()}`);
+  if (!(await page.getByLabel('Monto').first().inputValue()).startsWith('1,500')) throw new Error(`reserva no guardada: ${await page.getByLabel('Monto').first().inputValue()}`);
   await shot('f3-settings');
   console.log('form defaults ok');
 }
