@@ -165,6 +165,8 @@ export default function Home() {
                 />
               </>
             ) : null}
+            <Divider />
+            <ListItem title="Estadísticas y gráficas" subtitle="Balance futuro, tendencia, ingresos vs gastos" onPress={() => router.push('/stats')} />
           </Card>
         </>
       )}

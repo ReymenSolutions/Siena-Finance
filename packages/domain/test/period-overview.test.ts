@@ -72,6 +72,41 @@ describe('period overview (home)', () => {
     });
   });
 
+  it('the balance trajectory: registered up to today, projected to the month end', async () => {
+    const e = await env();
+    const sep = await e.services.finance.periodOverview(e.ctx, '2026-09-15', '2026-09-15');
+    const t = sep.trajectory;
+    expect(t).toHaveLength(30);
+    expect(t[0]).toEqual({ date: '2026-09-01', actualMinor: 4_020_000n, projectedMinor: null });
+    const today = t.find((p) => p.date === '2026-09-15')!;
+    expect(today).toEqual({ date: '2026-09-15', actualMinor: 2_925_100n, projectedMinor: 2_925_100n });
+    expect(t.filter((p) => p.actualMinor !== null)).toHaveLength(15);
+    const daily = sep.projection!.dailyVariableMinor;
+    // Netflix leaves on the 20th, Nómina arrives on the 30th.
+    const at = (d: string) => t.find((p) => p.date === d)!.projectedMinor!;
+    expect(at('2026-09-20') - at('2026-09-19')).toBe(-29_900n - daily);
+    expect(at('2026-09-30') - at('2026-09-29')).toBe(800_000n - daily);
+    expect(t[t.length - 1]!.projectedMinor).toBe(sep.projection!.projectedEndMinor);
+
+    const aug = await e.services.finance.periodOverview(e.ctx, '2026-08-20', '2026-09-15');
+    expect(aug.trajectory).toHaveLength(31);
+    expect(aug.trajectory.every((p) => p.projectedMinor === null)).toBe(true);
+    expect(aug.trajectory[30]!.actualMinor).toBe(aug.balanceMinor);
+    expect((await e.services.finance.periodOverview(e.ctx, '2026-10-01', '2026-09-15')).trajectory).toEqual([]);
+  });
+
+  it('the spending trend runs day by day against the previous month', async () => {
+    const e = await env();
+    const { trend } = await e.services.finance.statistics(e.ctx, { start: '2026-09-01', end: '2026-09-30' }, '2026-09-15');
+    expect(trend.current).toHaveLength(15);
+    expect(trend.current[3]).toBe(0n);
+    expect(trend.current[4]).toBe(1_044_900n);
+    expect(trend.current[14]).toBe(1_144_900n);
+    expect(trend.previous).toHaveLength(31);
+    expect(trend.previous[9]).toBe(500_000n);
+    expect(trend.previousRange).toEqual({ start: '2026-08-01', end: '2026-08-31' });
+  });
+
   it('registering a recurring payment moves it from pending to spent, never twice', async () => {
     const e = await env();
     const rule = (await e.services.recurring.listRules(e.ctx)).find((r) => r.name === 'Netflix')!;

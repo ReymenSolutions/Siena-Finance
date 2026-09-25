@@ -26,7 +26,7 @@ import { calculatePeriodOverview } from './period-overview';
 import type { SafeToSpend } from './safe-to-spend';
 import { calculateSafeToSpend } from './safe-to-spend';
 import type { PeriodSummary } from './stats';
-import { calculatePeriodSummary, monthlySeries } from './stats';
+import { calculatePeriodSummary, cumulativeSpend, monthlySeries } from './stats';
 
 /** Everything the read models need, loaded once. */
 export interface WorkspaceSnapshot {
@@ -231,6 +231,7 @@ export class FinanceService {
     return {
       summary: calculatePeriodSummary(s.transactions, s.categories, range, today),
       series: monthlySeries(s.transactions, today, 6),
+      trend: cumulativeSpend(s.transactions, range, today),
       contributions: monthlyContributions(s.investmentTransactions, range.start),
       previousContributions: monthlyContributions(s.investmentTransactions, addMonths(range.start, -1)),
     };

@@ -1,6 +1,6 @@
 import type { Category, Transaction } from '../ledger/model';
 import type { DateRange, LocalDate } from '../shared/dates';
-import { addMonths, diffDays, monthRange, previousRange, rangeLength } from '../shared/dates';
+import { addDays, addMonths, diffDays, monthRange, previousRange, rangeLength } from '../shared/dates';
 import { ratio } from '../shared/decimal';
 import type { CategoryId } from '../shared/ids';
 
@@ -144,4 +144,34 @@ export function monthlySeries(
     result.push({ month: range.start, incomeMinor: t.income, expenseMinor: t.expense });
   }
   return result;
+}
+
+/**
+ * Running total of expenses (net of refunds) day by day, for the chart
+ * «Tendencia de gastos»: the range up to today and the whole previous range
+ * of the same length, aligned by day number.
+ */
+export function cumulativeSpend(
+  transactions: readonly Transaction[],
+  range: DateRange,
+  today: LocalDate,
+): { current: bigint[]; previous: bigint[]; previousRange: DateRange } {
+  const prev = previousRange(range);
+  const run = (r: DateRange, until: LocalDate): bigint[] => {
+    const byDay = new Map<LocalDate, bigint>();
+    for (const tx of transactions) {
+      if (tx.deletedAt !== null || tx.baseAmountMinor === null || tx.occurredOn < r.start || tx.occurredOn > until) continue;
+      if (tx.type === 'EXPENSE') byDay.set(tx.occurredOn, (byDay.get(tx.occurredOn) ?? 0n) + tx.baseAmountMinor);
+      else if (tx.type === 'REFUND') byDay.set(tx.occurredOn, (byDay.get(tx.occurredOn) ?? 0n) - tx.baseAmountMinor);
+    }
+    const out: bigint[] = [];
+    let total = 0n;
+    for (let i = 0; i <= diffDays(r.start, until); i++) {
+      total += byDay.get(addDays(r.start, i)) ?? 0n;
+      out.push(total);
+    }
+    return out;
+  };
+  const until = today < range.end ? today : range.end;
+  return { current: until < range.start ? [] : run(range, until), previous: run(prev, prev.end), previousRange: prev };
 }
