@@ -1,0 +1,213 @@
+import type { AccessContext, ImportResult, ShortcutIntegration, SienaServices } from '@siena/domain';
+import { isDomainError } from '@siena/domain';
+import * as SecureStore from 'expo-secure-store';
+import Storage from 'expo-sqlite/kv-store';
+import { Platform } from 'react-native';
+
+/**
+ * Phone side of the iOS Shortcuts relay (docs/apple-pay-shortcuts.md).
+ *
+ * The phone pairs once with the relay and keeps its device secret in the
+ * keychain (SecureStore; on the web build, the browser's storage). With it,
+ * it manages its integrations and downloads the purchases Shortcuts sent,
+ * which it then records through the domain's TransactionImportService.
+ * The Shortcut token itself is never stored here: it is shown once.
+ */
+
+const DEVICE_KEY = 'siena.relay.device';
+const API = '/api/shortcuts/v1';
+
+interface DeviceCredentials {
+  readonly relayUrl: string;
+  readonly deviceId: string;
+  readonly deviceSecret: string;
+}
+
+export class RelayError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function readCredentials(): Promise<DeviceCredentials | null> {
+  try {
+    const raw = Platform.OS === 'web' ? await Storage.getItemAsync(DEVICE_KEY) : await SecureStore.getItemAsync(DEVICE_KEY);
+    return raw ? (JSON.parse(raw) as DeviceCredentials) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeCredentials(value: DeviceCredentials | null): Promise<void> {
+  const raw = value ? JSON.stringify(value) : null;
+  if (Platform.OS === 'web') {
+    if (raw) await Storage.setItemAsync(DEVICE_KEY, raw);
+    else await Storage.removeItemAsync(DEVICE_KEY);
+  } else if (raw) {
+    await SecureStore.setItemAsync(DEVICE_KEY, raw, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
+  } else {
+    await SecureStore.deleteItemAsync(DEVICE_KEY);
+  }
+}
+
+/** `https://siena.tu-dominio` (no trailing slash). On the web build, the same origin serves the relay. */
+export function defaultRelayUrl(): string {
+  if (Platform.OS === 'web' && typeof window !== 'undefined') return window.location.origin;
+  return '';
+}
+
+export function normalizeRelayUrl(input: string): string {
+  const url = input.trim().replace(/\/+$/, '');
+  if (!/^https?:\/\/[^\s/]+/i.test(url)) throw new RelayError(0, 'Escribe la dirección del servidor, por ejemplo https://siena.tu-dominio');
+  if (url.startsWith('http://') && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(url) && Platform.OS !== 'web') {
+    throw new RelayError(0, 'Usa https:// para el servidor de Siena');
+  }
+  return url;
+}
+
+async function request<T>(url: string, init: RequestInit & { auth?: string } = {}): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      ...init,
+      headers: {
+        accept: 'application/json',
+        ...(init.body ? { 'content-type': 'application/json' } : {}),
+        ...(init.auth ? { authorization: init.auth } : {}),
+        ...(init.headers as Record<string, string> | undefined),
+      },
+    });
+  } catch {
+    throw new RelayError(0, 'No pudimos conectar con el servidor de Siena. Revisa tu conexión y la dirección.');
+  }
+  const body = (await res.json().catch(() => ({}))) as { message?: string };
+  if (!res.ok) throw new RelayError(res.status, body.message ?? `Error ${res.status}`);
+  return body as T;
+}
+
+async function deviceCall<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const creds = await readCredentials();
+  if (!creds) throw new RelayError(401, 'Este teléfono aún no está conectado al servidor de Siena');
+  return request<T>(`${creds.relayUrl}${API}${path}`, { ...init, auth: `Device ${creds.deviceId}.${creds.deviceSecret}` });
+}
+
+export async function isPaired(): Promise<boolean> {
+  return (await readCredentials()) !== null;
+}
+
+export async function pairedRelayUrl(): Promise<string | null> {
+  return (await readCredentials())?.relayUrl ?? null;
+}
+
+/** One-time pairing with the code configured on the server. */
+export async function pairDevice(relayUrl: string, pairingCode: string, name: string): Promise<void> {
+  const url = normalizeRelayUrl(relayUrl);
+  const res = await request<{ deviceId: string; deviceSecret: string }>(`${url}${API}/devices`, {
+    method: 'POST',
+    headers: { 'x-siena-pairing-code': pairingCode.trim() },
+    body: JSON.stringify({ name }),
+  });
+  await writeCredentials({ relayUrl: url, deviceId: res.deviceId, deviceSecret: res.deviceSecret });
+}
+
+export async function forgetDevice(): Promise<void> {
+  await writeCredentials(null);
+}
+
+export interface RemoteIntegration {
+  readonly integrationId: string;
+  readonly name: string;
+  readonly saveLocation: boolean;
+  readonly notify: boolean;
+  readonly createdAt: string;
+  readonly lastUsedAt: string | null;
+  readonly revoked: boolean;
+}
+
+export type IssuedToken = RemoteIntegration & { readonly token: string; readonly tokenPreview: string };
+
+export const createRemoteIntegration = (body: { name: string; saveLocation: boolean; notify: boolean }) =>
+  deviceCall<IssuedToken>('/integrations', { method: 'POST', body: JSON.stringify(body) });
+export const remoteStatus = (id: string) => deviceCall<RemoteIntegration>(`/integrations/${id}`);
+export const patchRemote = (id: string, body: { saveLocation?: boolean; notify?: boolean }) =>
+  deviceCall<RemoteIntegration>(`/integrations/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+export const rotateRemoteToken = (id: string) => deviceCall<IssuedToken>(`/integrations/${id}/token`, { method: 'POST' });
+export const revokeRemote = (id: string) => deviceCall<{ ok: true }>(`/integrations/${id}`, { method: 'DELETE' });
+export const sendRemoteTest = (id: string) => deviceCall<{ eventId: string }>(`/integrations/${id}/test`, { method: 'POST' });
+export const registerPushToken = (expoPushToken: string | null) =>
+  deviceCall<{ ok: true }>('/devices/push-token', { method: 'PUT', body: JSON.stringify({ expoPushToken }) });
+
+/** Where the Shortcut posts purchases. */
+export async function transactionsEndpoint(): Promise<string | null> {
+  const url = await pairedRelayUrl();
+  return url ? `${url}${API}/transactions` : null;
+}
+
+export interface SyncSummary {
+  readonly created: number;
+  readonly needsReview: number;
+  readonly duplicates: number;
+  readonly rejected: number;
+  readonly tests: number;
+  /** Event ids of test events processed in this sync. */
+  readonly testEventIds: readonly string[];
+}
+
+const EMPTY: SyncSummary = { created: 0, needsReview: 0, duplicates: 0, rejected: 0, tests: 0, testEventIds: [] };
+let inFlight: Promise<SyncSummary> | null = null;
+
+/**
+ * Downloads pending purchases and records each through the domain import
+ * (same validation, dedupe, classification and write path as everything
+ * else), then acknowledges them so the relay deletes its copy. Events that can
+ * never be imported (invalid, or for a disconnected integration) are
+ * acknowledged too, so they do not come back forever.
+ */
+export function syncInbox(services: SienaServices, ctx: AccessContext): Promise<SyncSummary> {
+  inFlight ??= (async () => {
+    try {
+      if (!(await isPaired())) return EMPTY;
+      const { events } = await deviceCall<{ events: { id: string; integrationId: string; eventId: string; receivedAt: string; payload: unknown }[] }>('/inbox');
+      if (events.length === 0) return EMPTY;
+      const integrations = await services.shortcutIntegrations.list(ctx);
+      const done: string[] = [];
+      const summary = { ...EMPTY, testEventIds: [] as string[] };
+      for (const e of events) {
+        const local: ShortcutIntegration | undefined = integrations.find((i) => i.remoteIntegrationId === e.integrationId);
+        if (!local || local.disconnectedAt !== null) {
+          done.push(e.id);
+          continue;
+        }
+        let result: ImportResult;
+        try {
+          result = await services.imports.import(ctx, local.id, e.payload, { receivedAt: e.receivedAt });
+        } catch (error) {
+          if (isDomainError(error) && (error.code === 'VALIDATION_FAILED' || error.code === 'NOT_FOUND')) {
+            summary.rejected++;
+            done.push(e.id);
+            continue;
+          }
+          throw error; // transient (storage): keep it on the relay and retry next time
+        }
+        done.push(e.id);
+        if (result.status === 'CREATED') {
+          summary.created++;
+          if (result.record.importStatus === 'NEEDS_REVIEW') summary.needsReview++;
+        } else if (result.status === 'DUPLICATE') summary.duplicates++;
+        else if (result.status === 'REJECTED') summary.rejected++;
+        else {
+          summary.tests++;
+          summary.testEventIds.push(e.eventId);
+        }
+      }
+      if (done.length > 0) await deviceCall('/inbox/ack', { method: 'POST', body: JSON.stringify({ ids: done }) });
+      return summary;
+    } finally {
+      inFlight = null;
+    }
+  })();
+  return inFlight;
+}

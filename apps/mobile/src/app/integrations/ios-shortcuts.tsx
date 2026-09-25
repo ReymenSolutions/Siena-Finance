@@ -1,0 +1,410 @@
+import type { ShortcutIntegration } from '@siena/domain';
+import * as Clipboard from 'expo-clipboard';
+import { router } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { Text as RNText, View } from 'react-native';
+import { errorMessage } from '../../data/errors';
+import { formatTimeAgo } from '../../data/format';
+import { useData, useReady } from '../../data/session';
+import { AccountPicker } from '../../features/pickers';
+import type { IssuedToken } from '../../features/shortcuts-relay';
+import {
+  RelayError,
+  createRemoteIntegration,
+  defaultRelayUrl,
+  isPaired,
+  pairDevice,
+  pairedRelayUrl,
+  patchRemote,
+  remoteStatus,
+  revokeRemote,
+  rotateRemoteToken,
+  sendRemoteTest,
+  syncInbox,
+  transactionsEndpoint,
+} from '../../features/shortcuts-relay';
+import { ConfirmSheet, Sheet, useToast } from '../../ui/feedback';
+import { Icon } from '../../ui/Icon';
+import { Banner, Button, Card, Divider, Field, Input, Loading, Row, Screen, SectionTitle, Text, Toggle } from '../../ui/primitives';
+import { radius, space, usePalette } from '../../ui/theme';
+
+const spendAccount = (a: { type: string }) => a.type !== 'BROKERAGE' && a.type !== 'INVESTMENT';
+
+function message(e: unknown): string {
+  return e instanceof RelayError ? e.message : errorMessage(e, 'No pudimos completar la acción.');
+}
+
+/** Configuración → Integraciones → iOS Shortcuts ("Apple Pay & Atajos"). */
+export default function IosShortcuts() {
+  const session = useReady();
+  const p = usePalette();
+  const toast = useToast();
+  const [issued, setIssued] = useState<IssuedToken | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [testResult, setTestResult] = useState<'ok' | 'waiting' | null>(null);
+  const [confirm, setConfirm] = useState<'rotate' | 'disconnect' | 'locations' | null>(null);
+
+  const { data } = useData(async (s) => {
+    const [integration, accounts, paired, relayUrl] = await Promise.all([
+      s.services.shortcutIntegrations.active(s.ctx),
+      s.services.accounts.listAccounts(s.ctx),
+      isPaired(),
+      pairedRelayUrl(),
+    ]);
+    let remote: Awaited<ReturnType<typeof remoteStatus>> | null = null;
+    let remoteError: string | null = null;
+    if (integration?.remoteIntegrationId) {
+      try {
+        remote = await remoteStatus(integration.remoteIntegrationId);
+      } catch (e) {
+        remoteError = message(e);
+      }
+    }
+    return { integration, accounts: accounts.filter(spendAccount), paired, relayUrl, remote, remoteError };
+  });
+
+  const run = async (key: string, fn: () => Promise<void>) => {
+    setBusy(key);
+    setError(null);
+    try {
+      await fn();
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  if (!data) return <Screen back title="iOS Shortcuts"><Loading /></Screen>;
+  const integration = data.integration;
+
+  return (
+    <Screen back title="iOS Shortcuts">
+      <View style={{ gap: space.sm }}>
+        <Text variant="title" accessibilityRole="header">Registrar automáticamente compras con Apple Pay</Text>
+        <Text tone="muted">Conecta Siena con Atajos de iOS para registrar rápidamente las compras realizadas desde tu iPhone.</Text>
+      </View>
+
+      <Card style={{ gap: space.md }}>
+        <Row gap={space.md} style={{ alignItems: 'flex-start' }}>
+          <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: p.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name="wallet" size={20} color={p.accentInk} />
+          </View>
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text variant="heading">Registro automático de gastos</Text>
+            <Text tone="muted" variant="caption">
+              Cuando realices un pago compatible, tu atajo de iPhone podrá enviar los datos disponibles de la compra directamente a Siena.
+            </Text>
+          </View>
+        </Row>
+        <Button label="Configurar automatización" onPress={() => router.push('/integrations/ios-shortcuts-guide')} />
+      </Card>
+
+      {error ? <Banner tone="negative">{error}</Banner> : null}
+
+      {integration ? (
+        <Connected
+          integration={integration}
+          accounts={data.accounts}
+          relayUrl={data.relayUrl}
+          remote={data.remote}
+          remoteError={data.remoteError}
+          busy={busy}
+          testResult={testResult}
+          onTest={() =>
+            run('test', async () => {
+              setTestResult(null);
+              await sendRemoteTest(integration.remoteIntegrationId!);
+              const r = await syncInbox(session.services, session.ctx);
+              session.refresh();
+              setTestResult(r.tests > 0 ? 'ok' : 'waiting');
+            })
+          }
+          onChange={(patch) =>
+            run('patch', async () => {
+              if ((patch.saveLocation !== undefined || patch.notify !== undefined) && integration.remoteIntegrationId) {
+                await patchRemote(integration.remoteIntegrationId, patch);
+              }
+              await session.services.shortcutIntegrations.update(session.ctx, integration.id, patch);
+              session.refresh();
+            })
+          }
+          onRotate={() => setConfirm('rotate')}
+          onDisconnect={() => setConfirm('disconnect')}
+          onClearLocations={() => setConfirm('locations')}
+        />
+      ) : (
+        <Setup
+          accounts={data.accounts}
+          paired={data.paired}
+          relayUrl={data.relayUrl}
+          busy={busy === 'connect'}
+          onConnect={(input) =>
+            run('connect', async () => {
+              if (!data.paired) await pairDevice(input.relayUrl, input.pairingCode, 'iPhone');
+              const remote = await createRemoteIntegration({ name: 'Apple Pay', saveLocation: input.saveLocation, notify: input.notify });
+              await session.services.shortcutIntegrations.connect(session.ctx, {
+                name: 'Apple Pay',
+                accountId: input.accountId,
+                saveLocation: input.saveLocation,
+                notify: input.notify,
+                relayUrl: (await pairedRelayUrl()) ?? null,
+                remoteIntegrationId: remote.integrationId,
+                tokenPreview: remote.tokenPreview,
+              });
+              setIssued(remote);
+              session.refresh();
+            })
+          }
+        />
+      )}
+
+      <Text variant="caption" tone="faint">
+        Siena nunca pide ni guarda el número de tu tarjeta, CVV, fecha de vencimiento, tokens de Apple Pay ni credenciales del banco. Solo recibe lo que tu atajo envía: importe, comercio y fecha.
+      </Text>
+
+      <TokenSheet issued={issued} onClose={() => setIssued(null)} />
+
+      <ConfirmSheet
+        visible={confirm === 'rotate'}
+        title="¿Regenerar token?"
+        message="El token actual dejará de funcionar de inmediato. Tendrás que pegar el nuevo en tu atajo."
+        confirmLabel="Regenerar"
+        onClose={() => setConfirm(null)}
+        onConfirm={() => {
+          setConfirm(null);
+          void run('rotate', async () => {
+            const next = await rotateRemoteToken(integration!.remoteIntegrationId!);
+            await session.services.shortcutIntegrations.tokenRotated(session.ctx, integration!.id, next.tokenPreview);
+            setIssued(next);
+            session.refresh();
+          });
+        }}
+      />
+      <ConfirmSheet
+        visible={confirm === 'disconnect'}
+        title="¿Desconectar iOS Shortcuts?"
+        message="Tu atajo dejará de poder enviar compras. Los gastos ya registrados se conservan."
+        confirmLabel="Desconectar"
+        onClose={() => setConfirm(null)}
+        onConfirm={() => {
+          setConfirm(null);
+          void run('disconnect', async () => {
+            if (integration!.remoteIntegrationId) await revokeRemote(integration!.remoteIntegrationId).catch(() => undefined);
+            await session.services.shortcutIntegrations.disconnect(session.ctx, integration!.id);
+            toast({ message: 'iOS Shortcuts desconectado' });
+            session.refresh();
+          });
+        }}
+      />
+      <ConfirmSheet
+        visible={confirm === 'locations'}
+        title="¿Borrar ubicaciones?"
+        message="Se eliminará la ubicación guardada de todas tus compras. Los gastos no cambian."
+        confirmLabel="Borrar ubicaciones"
+        onClose={() => setConfirm(null)}
+        onConfirm={() => {
+          setConfirm(null);
+          void run('locations', async () => {
+            const n = await session.services.imports.clearAllLocations(session.ctx);
+            toast({ message: n === 1 ? 'Se borró 1 ubicación' : `Se borraron ${n} ubicaciones` });
+          });
+        }}
+      />
+    </Screen>
+  );
+}
+
+function Setup({
+  accounts,
+  paired,
+  relayUrl,
+  busy,
+  onConnect,
+}: {
+  accounts: Parameters<typeof AccountPicker>[0]['accounts'];
+  paired: boolean;
+  relayUrl: string | null;
+  busy: boolean;
+  onConnect: (input: { relayUrl: string; pairingCode: string; accountId: string; saveLocation: boolean; notify: boolean }) => void;
+}) {
+  const [url, setUrl] = useState(relayUrl ?? defaultRelayUrl());
+  const [code, setCode] = useState('');
+  const [picked, setAccountId] = useState<string | null>(null);
+  const accountId = picked ?? accounts.find((a) => a.type === 'CREDIT_CARD')?.id ?? accounts[0]?.id ?? null;
+  const [saveLocation, setSaveLocation] = useState(false);
+  const [notify, setNotify] = useState(true);
+  return (
+    <>
+      <SectionTitle title="Conectar" />
+      <Card style={{ gap: space.md }}>
+        {!paired ? (
+          <>
+            <Field label="Servidor de Siena" hint="La dirección donde instalaste Siena, con https://">
+              <Input value={url} onChangeText={setUrl} placeholder="https://siena.tu-dominio" autoCapitalize="none" autoCorrect={false} keyboardType="url" />
+            </Field>
+            <Field label="Código de emparejamiento" hint="Lo definiste al instalar el servidor (SIENA_RELAY_PAIRING_CODE). Solo se pide una vez.">
+              <Input value={code} onChangeText={setCode} placeholder="Código" autoCapitalize="none" autoCorrect={false} secureTextEntry />
+            </Field>
+          </>
+        ) : null}
+        <Field label="Cuando reciba una compra desde este atajo, registrar en:">
+          <AccountPicker accounts={accounts} value={accountId} onChange={setAccountId} />
+        </Field>
+        <PrivacyToggles saveLocation={saveLocation} notify={notify} onSaveLocation={setSaveLocation} onNotify={setNotify} />
+        <Button
+          label="Conectar y generar token"
+          busy={busy}
+          disabled={!accountId || (!paired && (!url.trim() || code.trim().length < 12))}
+          onPress={() => accountId && onConnect({ relayUrl: url, pairingCode: code, accountId, saveLocation, notify })}
+        />
+      </Card>
+    </>
+  );
+}
+
+function PrivacyToggles({ saveLocation, notify, onSaveLocation, onNotify }: { saveLocation: boolean; notify: boolean; onSaveLocation: (v: boolean) => void; onNotify: (v: boolean) => void }) {
+  return (
+    <>
+      <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text>Guardar ubicación de compras</Text>
+          <Text variant="caption" tone="muted">
+            La ubicación solamente se almacena cuando el atajo la obtiene después de una compra y esta opción está activada. Nunca hay rastreo continuo ni se comparte.
+          </Text>
+        </View>
+        <Toggle value={saveLocation} onValueChange={onSaveLocation} accessibilityLabel="Guardar ubicación de compras" />
+      </Row>
+      <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text>Notificaciones</Text>
+          <Text variant="caption" tone="muted">Te avisamos «Siena detectó un gasto» para revisarlo con un toque.</Text>
+        </View>
+        <Toggle value={notify} onValueChange={onNotify} accessibilityLabel="Notificaciones de compras" />
+      </Row>
+    </>
+  );
+}
+
+function StatusRow({ label, value, tone }: { label: string; value: string; tone?: 'positive' | 'warning' | 'muted' }) {
+  return (
+    <Row style={{ justifyContent: 'space-between' }}>
+      <Text tone="muted">{label}</Text>
+      <Text variant="label" tone={tone === 'muted' ? 'muted' : tone ?? 'default'}>{value}</Text>
+    </Row>
+  );
+}
+
+function Connected({
+  integration,
+  accounts,
+  relayUrl,
+  remote,
+  remoteError,
+  busy,
+  testResult,
+  onTest,
+  onChange,
+  onRotate,
+  onDisconnect,
+  onClearLocations,
+}: {
+  integration: ShortcutIntegration;
+  accounts: Parameters<typeof AccountPicker>[0]['accounts'];
+  relayUrl: string | null;
+  remote: Awaited<ReturnType<typeof remoteStatus>> | null;
+  remoteError: string | null;
+  busy: string | null;
+  testResult: 'ok' | 'waiting' | null;
+  onTest: () => void;
+  onChange: (patch: { accountId?: string; saveLocation?: boolean; notify?: boolean }) => void;
+  onRotate: () => void;
+  onDisconnect: () => void;
+  onClearLocations: () => void;
+}) {
+  const account = accounts.find((a) => a.id === integration.accountId);
+  const lastContact = [remote?.lastUsedAt, integration.lastEventAt, integration.lastTestAt].filter((x): x is string => !!x).sort().at(-1) ?? null;
+  return (
+    <>
+      <SectionTitle title="Estado" />
+      <Card style={{ gap: space.md }}>
+        <StatusRow label="Estado" value={remoteError ? 'Sin conexión con el servidor' : remote?.revoked ? 'Token revocado' : 'Conectado'} tone={remoteError || remote?.revoked ? 'warning' : 'positive'} />
+        <StatusRow label="Última comunicación" value={lastContact ? formatTimeAgo(lastContact) : 'Aún ninguna'} tone="muted" />
+        <StatusRow label="Cuenta predeterminada" value={account?.name ?? '—'} />
+        <StatusRow label="Guardar ubicación" value={integration.saveLocation ? 'Activado' : 'Desactivado'} />
+        <StatusRow label="Notificaciones" value={integration.notify ? 'Activadas' : 'Desactivadas'} />
+        <StatusRow label="Token" value={integration.tokenPreview ? `•••• ${integration.tokenPreview}` : '—'} tone="muted" />
+        {relayUrl ? <Text variant="caption" tone="faint">Servidor: {relayUrl}</Text> : null}
+        {remoteError ? <Text variant="caption" tone="warning">{remoteError}</Text> : null}
+        <Divider />
+        <Button kind="secondary" label="Enviar gasto de prueba" icon="check" busy={busy === 'test'} onPress={onTest} />
+        {testResult === 'ok' ? (
+          <Banner tone="accent">Todo funciona correctamente. La prueba no se registró como gasto.</Banner>
+        ) : testResult === 'waiting' ? (
+          <Banner tone="warning">Enviamos la prueba, pero aún no regresó. Revisa tu conexión y vuelve a intentarlo.</Banner>
+        ) : null}
+        {integration.lastTestAt ? <Text variant="caption" tone="muted">Última prueba recibida: {formatTimeAgo(integration.lastTestAt)}</Text> : null}
+      </Card>
+
+      <SectionTitle title="Cuenta y privacidad" />
+      <Card style={{ gap: space.md }}>
+        <Field label="Cuando reciba una compra desde este atajo, registrar en:">
+          <AccountPicker accounts={accounts} value={integration.accountId} onChange={(accountId) => onChange({ accountId })} />
+        </Field>
+        <PrivacyToggles
+          saveLocation={integration.saveLocation}
+          notify={integration.notify}
+          onSaveLocation={(saveLocation) => onChange({ saveLocation })}
+          onNotify={(notify) => onChange({ notify })}
+        />
+        <Button kind="ghost" label="Borrar ubicaciones guardadas" onPress={onClearLocations} />
+      </Card>
+
+      <SectionTitle title="Acciones" />
+      <Card style={{ gap: space.sm }}>
+        <Button kind="secondary" label="Ver guía" onPress={() => router.push('/integrations/ios-shortcuts-guide')} />
+        <Button kind="secondary" label="Regenerar token" busy={busy === 'rotate'} onPress={onRotate} />
+        <Button kind="danger" label="Desconectar" busy={busy === 'disconnect'} onPress={onDisconnect} />
+      </Card>
+    </>
+  );
+}
+
+/** The token is shown exactly once, right after it is issued. */
+function TokenSheet({ issued, onClose }: { issued: IssuedToken | null; onClose: () => void }) {
+  const p = usePalette();
+  const toast = useToast();
+  const [endpoint, setEndpoint] = useState<string | null>(null);
+  useEffect(() => {
+    if (issued) void transactionsEndpoint().then(setEndpoint);
+  }, [issued]);
+  const copy = async (text: string, what: string) => {
+    await Clipboard.setStringAsync(text);
+    toast({ message: `${what} copiado` });
+  };
+  return (
+    <Sheet visible={!!issued} onClose={onClose} title="Tu token para Atajos">
+      <Text tone="muted">Cópialo ahora y pégalo en tu atajo. Por seguridad no volveremos a mostrarlo; si lo pierdes, genera otro.</Text>
+      <View style={{ backgroundColor: p.surface2, borderRadius: radius.md, padding: space.md }}>
+        <RNText selectable style={{ fontFamily: 'monospace', fontSize: 13, color: p.text }} accessibilityLabel="Token">{issued?.token ?? ''}</RNText>
+      </View>
+      <Button label="Copiar token" onPress={() => issued && void copy(issued.token, 'Token')} />
+      {endpoint ? (
+        <>
+          <Text variant="caption" tone="muted">Dirección para «Obtener contenido de URL»:</Text>
+          <RNText selectable style={{ fontFamily: 'monospace', fontSize: 12, color: p.textMuted }}>{endpoint}</RNText>
+          <Button kind="secondary" label="Copiar dirección" onPress={() => void copy(endpoint, 'Dirección')} />
+        </>
+      ) : null}
+      <Button
+        kind="ghost"
+        label="Ya lo guardé · Ver guía"
+        onPress={() => {
+          onClose();
+          router.push('/integrations/ios-shortcuts-guide');
+        }}
+      />
+    </Sheet>
+  );
+}

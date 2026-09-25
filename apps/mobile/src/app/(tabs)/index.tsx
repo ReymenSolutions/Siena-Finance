@@ -38,12 +38,13 @@ export default function Home() {
   const day = today();
   const [month, setMonth] = useState(() => startOfMonth(day));
   const { data, error } = useData(async (s) => {
-    const [overview, period, snapshot] = await Promise.all([
+    const [overview, period, snapshot, pending] = await Promise.all([
       s.services.finance.overview(s.ctx, day),
       s.services.finance.periodOverview(s.ctx, month, day),
       s.services.finance.snapshot(s.ctx),
+      s.services.imports.pendingReviews(s.ctx),
     ]);
-    return { overview, period, lookups: buildLookups(snapshot) };
+    return { overview, period, lookups: buildLookups(snapshot), pending };
   }, [day, month]);
   const base = session.workspace.baseCurrency;
   const privacy = session.prefs.privacy;
@@ -80,6 +81,26 @@ export default function Home() {
           <PeriodSelector month={month} onChange={setMonth} earliest={data.period.earliestMonth} latest={data.period.latestMonth} />
           <BalanceCard o={data.period} />
           <SafeToSpendCard o={data.period} />
+
+          {data.pending.length > 0 ? (
+            <Card accessibilityLabel={`${data.pending.length} compras por revisar`}>
+              <Row style={{ justifyContent: 'space-between' }}>
+                <Text variant="label" tone="warning">Por revisar ({data.pending.length})</Text>
+                <Text variant="caption" tone="muted">Compras de Apple Pay</Text>
+              </Row>
+              {data.pending.slice(0, 3).map(({ transaction: t }, i) => (
+                <View key={t.id}>
+                  {i > 0 ? <Divider /> : null}
+                  <ListItem
+                    title={t.merchantName ?? 'Comercio sin nombre'}
+                    subtitle={`${formatDay(t.occurredOn, day)} · Toca para confirmar`}
+                    onPress={() => router.push(`/review/${t.id}`)}
+                    right={<Amount minor={-t.amountMinor} currency={t.currency} signed />}
+                  />
+                </View>
+              ))}
+            </Card>
+          ) : null}
 
           {data.overview.recent.length > 0 && (daysSince(session.prefs.lastBackupAt) ?? Infinity) > 30 ? (
             <Card onPress={() => router.push('/backup')} accessibilityLabel="Hacer una copia de seguridad">

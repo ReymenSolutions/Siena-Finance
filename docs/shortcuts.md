@@ -48,7 +48,11 @@ Nómbralo «Gasto rápido». Puedes lanzarlo con Siri, desde el botón de acció
 
 En Expo Go (desarrollo), el esquema es el del servidor: `exp://<host>/--/gasto-rapido?amount=250&concept=Gasolina`.
 
-## Después: API autenticada (sin abrir la app)
+## Sin abrir la app: relay de Siena
+
+La integración **Apple Pay y Atajos** (`docs/apple-pay-shortcuts.md`) ya envía compras por HTTPS a `POST /api/shortcuts/v1/transactions`, sin abrir Siena. Usa un token de atajo que solo sirve para eso. El mismo token sirve para el atajo manual «Gasto rápido», con `"paymentMethod": "MANUAL"`, y el enlace `siena://gasto-rapido` sigue disponible para quien no tenga servidor.
+
+## Después: API sobre el ledger del servidor
 
 Con el servidor de Alpha 0.5, el mismo servicio quedará detrás de un endpoint:
 

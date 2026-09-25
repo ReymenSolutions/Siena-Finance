@@ -11,7 +11,7 @@
       "supportsTablet": true,
       "bundleIdentifier": "app.siena.finance",
       "infoPlist": {
-        "NSFaceIDUsageDescription": "Siena usa Face ID para proteger tu informaci\u00f3n financiera."
+        "NSFaceIDUsageDescription": "Siena usa Face ID para proteger tu información financiera."
       }
     },
     "android": {
@@ -40,9 +40,10 @@
       [
         "expo-local-authentication",
         {
-          "faceIDPermission": "Siena usa Face ID para proteger tu informaci\u00f3n financiera."
+          "faceIDPermission": "Siena usa Face ID para proteger tu información financiera."
         }
-      ]
+      ],
+      "expo-notifications"
     ],
     "experiments": {
       "typedRoutes": false

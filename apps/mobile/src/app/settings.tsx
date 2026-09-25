@@ -122,6 +122,7 @@ export default function Settings() {
       <SectionTitle title="Tus datos" />
       <Card>
         <ListItem title="Copia de seguridad" subtitle="Exportar o restaurar un backup JSON" onPress={() => router.push('/backup')} />
+        <ListItem title="Integraciones" subtitle="iOS Shortcuts: registrar compras con Apple Pay" onPress={() => router.push('/integrations')} />
         <Text variant="caption" tone="muted">
           Siena guarda todo en este dispositivo (SQLite). No hay cuenta en la nube ni sincronización en esta versión, y no se envía nada a servicios externos.
         </Text>

@@ -161,3 +161,34 @@ Casos especiales:
 - **Transporte y errores**: HTTPS obligatorio (TLS en nginx; el relay rechaza HTTP sin `X-Forwarded-Proto: https`). Los errores se sanean y no se registran cabeceras ni cuerpos.
 - **Aislamiento**: el token de A pertenece a la integración de A y el buzón de A solo lo descarga el dispositivo de A. Hay pruebas de que A no puede escribir en B.
 - **Ubicación**: apagada por defecto. Si está apagada, el relay la descarta antes de guardar. Se puede borrar de un movimiento o por completo.
+
+## 8. Estado de la implementación
+
+| Parte | Estado |
+| --- | --- |
+| Dominio (validación, comercios, clasificación, importación, revisión, reglas aprendidas, ubicación, integración) | Hecho, con pruebas contra memoria y SQLite |
+| Persistencia | SQLite v4 y Postgres 0004 con RLS (verificado en Postgres 16). Backup compatible |
+| Relay (`apps/relay`) | Hecho: 13 pruebas HTTP. Verificado en Docker con el nginx real de `deploy/siena` |
+| App | Configuración → Integraciones → iOS Shortcuts, guía de 7 pasos con espacios para capturas, panel de estado, token visible una vez, prueba, regenerar y desconectar, «Revisar compra», tarjeta «Por revisar» y descarga del buzón al abrir, al volver y cada minuto |
+| Push remota «Siena detectó un gasto» | Implementada (relay → Expo push → `siena://review/event/<id>`). **Solo funciona con development build o la app instalada; Expo Go no admite push remotas.** Sin push, el gasto aparece al abrir Siena, con popup y campana |
+| Pruebas e2e | `apps/mobile/e2e/ios-shortcuts.mjs` recorre el flujo completo contra el relay real |
+| Pendiente de ti | Desplegar en el VPS (`deploy/siena/README.md`), crear el atajo en tu iPhone y, para las push, generar un development build |
+
+### Cómo se cubren las pruebas obligatorias
+
+| # | Caso | Dónde |
+| --- | --- | --- |
+| 1 | Transacción válida | relay 1; contrato «valid Apple Pay purchase»; e2e |
+| 2 | Token inválido | relay 2; e2e |
+| 3 | Token revocado | relay 3; e2e (regenerar y desconectar) |
+| 4 | Importe inválido | relay 4–5; contrato «rejects invalid…»; unitarias de importes |
+| 5 | Payload incompleto | relay 4–5; contrato |
+| 6 | Evento duplicado | relay 6 (incluida la repetición tras la entrega); contrato; e2e |
+| 7 | Ubicación ausente | relay 7–8; contrato «location» |
+| 8 | Ubicación inválida | relay 7–8; contrato; unitarias |
+| 9 | Clasificación automática | contrato (marca, memoria, regla aprendida); unitarias de comercios |
+| 10 | NEEDS_REVIEW | contrato; e2e («Por revisar» → Confirmar) |
+| 11 | AUTO_CONFIRMED | contrato; e2e (regla aprendida) |
+| 12 | Rate limit | relay 12 (por token, por IP con fallos, emparejamiento) |
+| 13 | Aislamiento entre usuarios | relay 13; contrato «user A's token or integration…» |
+| 14 | Token sin acceso a otros endpoints | relay 14; contrato «a Shortcut token can import… and do nothing else» |

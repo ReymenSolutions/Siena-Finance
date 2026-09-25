@@ -23,12 +23,15 @@ export function notificationMessage(n: Notification, privacy: PrivacyLevel): str
 
 function iconFor(n: Notification): { name: IconName; tone: 'negative' | 'warning' | 'accent' } {
   if (n.type === 'BUDGET_EXCEEDED' || n.type === 'PAYMENT_OVERDUE') return { name: 'alert', tone: 'negative' };
+  if (n.type === 'TRANSACTION_IMPORTED') return { name: 'wallet', tone: n.metadata.importStatus === 'NEEDS_REVIEW' ? 'warning' : 'accent' };
   if (n.type === 'BUDGET_THRESHOLD') return { name: 'pie', tone: Number(n.metadata.threshold ?? 0) >= 90 ? 'warning' : 'accent' };
   return { name: 'bell', tone: 'accent' };
 }
 
 /** Where a notification leads, if anywhere. */
 function hrefFor(n: Notification): string | null {
+  if (n.type === 'TRANSACTION_IMPORTED' && n.relatedEntityId) return `/review/${n.relatedEntityId}`;
+  if (n.relatedEntityType === 'shortcut_integration') return '/integrations/ios-shortcuts';
   if (n.relatedEntityType === 'budget' && n.relatedEntityId) return `/budget/${n.relatedEntityId}`;
   if (n.relatedEntityType === 'recurring_rule' && n.relatedEntityId) return `/recurring/${n.relatedEntityId}`;
   if (n.relatedEntityType === 'transaction' && n.relatedEntityId) return `/transaction/${n.relatedEntityId}`;

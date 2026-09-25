@@ -5,6 +5,7 @@ import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { SessionProvider, useSession } from '../data/session';
 import { LockGate } from '../features/lock';
+import { InboxSync } from '../features/inbox-sync';
 import { NotificationPopups } from '../features/notifications';
 import { ToastProvider } from '../ui/feedback';
 import { Text } from '../ui/primitives';
@@ -39,6 +40,7 @@ function Gate() {
           ))}
         </Stack>
         <NotificationPopups />
+        <InboxSync />
       </ToastProvider>
     </LockGate>
   );
