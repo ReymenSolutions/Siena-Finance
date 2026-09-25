@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Platform, View } from 'react-native';
-import { SienaLogo } from './Logo';
 import { Text } from './primitives';
 import { usePalette } from './theme';
 
@@ -8,7 +7,7 @@ const SIZE = 124;
 const STROKE = 2.5;
 
 /**
- * Brand loader: the main Siena logo inside a ring with an accent arc that
+ * Brand loader: the SIENA wordmark inside a ring with an accent arc that
  * sweeps around it. Shown while the ledger opens and right after unlocking.
  * Respects "reduce motion": the arc stays still.
  */
@@ -54,10 +53,7 @@ export function SienaLoader({ label = 'Cargando Siena' }: { label?: string }) {
             transform: [{ rotate }, { rotate: '-45deg' }],
           }}
         />
-        <SienaLogo variant="main" size={72} />
-      </Animated.View>
-      <Animated.View style={{ opacity: appear, marginTop: 18 }}>
-        <Text style={{ fontSize: 18, fontWeight: '800', letterSpacing: 4, color: p.text }}>SIENA</Text>
+        <Text style={{ fontSize: 22, fontWeight: '800', letterSpacing: 3, color: p.text }}>SIENA</Text>
       </Animated.View>
     </View>
   );
