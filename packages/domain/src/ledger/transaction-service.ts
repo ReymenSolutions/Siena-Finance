@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { AccessContext } from '../access/access-context';
-import { requireScope } from '../access/access-context';
+import { assertAccessContext, hasScope, requireScope } from '../access/access-context';
 import { calculateAccountBalance } from '../engine/balances';
 import type { FxTable } from '../engine/fx';
 import { convertMinor, findRate } from '../engine/fx';
@@ -333,8 +333,21 @@ export class TransactionService {
     });
   }
 
-  private async recordFlow(ctx: AccessContext, type: 'EXPENSE' | 'INCOME' | 'REFUND', input: FlowInput): Promise<Transaction> {
-    requireScope(ctx, 'transactions:write');
+  /**
+   * Expense created by an import (iOS Shortcuts). Allowed with the narrow
+   * `shortcuts:import` scope, which permits nothing else: a Shortcut token can
+   * create purchases through its integration but not read, edit or delete.
+   */
+  importExpense(ctx: AccessContext, input: FlowInput): Promise<Transaction> {
+    assertAccessContext(ctx);
+    if (!hasScope(ctx, 'transactions:write') && !hasScope(ctx, 'shortcuts:import')) {
+      throw new DomainError('FORBIDDEN', 'No tienes permiso para realizar esta acción');
+    }
+    return this.recordFlow(ctx, 'EXPENSE', { ...input, source: 'SHORTCUT' }, true);
+  }
+
+  private async recordFlow(ctx: AccessContext, type: 'EXPENSE' | 'INCOME' | 'REFUND', input: FlowInput, scopeChecked = false): Promise<Transaction> {
+    if (!scopeChecked) requireScope(ctx, 'transactions:write');
     const data = parseInput(flowInput, input);
     const repos = this.deps.store.forWorkspace(ctx);
     const account = await requireAccount(repos, data.accountId);

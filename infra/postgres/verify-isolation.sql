@@ -1,5 +1,5 @@
 -- Smoke test for RLS + composite FKs. Run against a scratch database after
--- applying all migrations (0001, 0002, 0003):  psql -v ON_ERROR_STOP=1 -f verify-isolation.sql
+-- applying all migrations (0001–0004):  psql -v ON_ERROR_STOP=1 -f verify-isolation.sql
 \set ON_ERROR_STOP 1
 BEGIN;
 INSERT INTO users VALUES
@@ -92,6 +92,35 @@ DO $$ BEGIN
   INSERT INTO notifications (id, workspace_id, created_by, recipient_user_id, type, title, message, created_at, updated_at) VALUES
     ('00000000-0000-7000-8000-000000000f04', '00000000-0000-7000-8000-0000000000bb', '00000000-0000-7000-8000-00000000000b', '00000000-0000-7000-8000-00000000000a', 'SYSTEM', 'x', 'x', now(), now());
   RAISE EXCEPTION 'recipient must be a member of the workspace';
+EXCEPTION WHEN foreign_key_violation THEN NULL;
+END $$;
+
+-- Shortcut imports (0004): idempotency, workspace isolation, no cross-workspace references.
+SET LOCAL ROLE siena_app;
+SELECT set_config('siena.workspace_id', '00000000-0000-7000-8000-0000000000aa', true);
+INSERT INTO transactions (id, workspace_id, created_by, type, amount_minor, currency, account_id, occurred_at, occurred_on, source, created_at, updated_at)
+VALUES ('00000000-0000-7000-8000-000000000b11', '00000000-0000-7000-8000-0000000000aa', '00000000-0000-7000-8000-00000000000a', 'EXPENSE', 34990, 'MXN', '00000000-0000-7000-8000-000000000a01', now(), current_date, 'SHORTCUT', now(), now());
+INSERT INTO transaction_imports (id, workspace_id, created_by, transaction_id, integration_id, external_event_id, import_status, payment_method, received_at, created_at, updated_at)
+VALUES ('00000000-0000-7000-8000-000000000c11', '00000000-0000-7000-8000-0000000000aa', '00000000-0000-7000-8000-00000000000a', '00000000-0000-7000-8000-000000000b11', '00000000-0000-7000-8000-000000000c99', 'wallet-evt-0001', 'AUTO_CONFIRMED', 'APPLE_PAY', now(), now(), now());
+DO $$ BEGIN
+  INSERT INTO transaction_imports (id, workspace_id, created_by, transaction_id, integration_id, external_event_id, import_status, payment_method, received_at, created_at, updated_at)
+  VALUES ('00000000-0000-7000-8000-000000000c12', '00000000-0000-7000-8000-0000000000aa', '00000000-0000-7000-8000-00000000000a', '00000000-0000-7000-8000-000000000b11', '00000000-0000-7000-8000-000000000c99', 'wallet-evt-0001', 'AUTO_CONFIRMED', 'APPLE_PAY', now(), now(), now());
+  RAISE EXCEPTION 'the same Shortcut event must not be imported twice';
+EXCEPTION WHEN unique_violation THEN NULL;
+END $$;
+DO $$ BEGIN
+  INSERT INTO transaction_imports (id, workspace_id, created_by, transaction_id, integration_id, external_event_id, import_status, payment_method, received_at, created_at, updated_at)
+  VALUES ('00000000-0000-7000-8000-000000000c13', '00000000-0000-7000-8000-0000000000aa', '00000000-0000-7000-8000-00000000000a', '00000000-0000-7000-8000-000000000b11', '00000000-0000-7000-8000-000000000c99', 'bad id!', 'AUTO_CONFIRMED', 'APPLE_PAY', now(), now(), now());
+  RAISE EXCEPTION 'unsafe event ids must be rejected';
+EXCEPTION WHEN check_violation THEN NULL;
+END $$;
+SELECT set_config('siena.workspace_id', '00000000-0000-7000-8000-0000000000bb', true);
+DO $$ BEGIN ASSERT (SELECT count(*) FROM transaction_imports) = 0, 'other workspace sees no imports'; END $$;
+RESET ROLE;
+DO $$ BEGIN
+  INSERT INTO transaction_imports (id, workspace_id, created_by, transaction_id, integration_id, external_event_id, import_status, payment_method, received_at, created_at, updated_at)
+  VALUES ('00000000-0000-7000-8000-000000000c14', '00000000-0000-7000-8000-0000000000bb', '00000000-0000-7000-8000-00000000000b', '00000000-0000-7000-8000-000000000b11', '00000000-0000-7000-8000-000000000c98', 'wallet-evt-0002', 'AUTO_CONFIRMED', 'APPLE_PAY', now(), now(), now());
+  RAISE EXCEPTION 'an import cannot point at another workspace transaction';
 EXCEPTION WHEN foreign_key_violation THEN NULL;
 END $$;
 

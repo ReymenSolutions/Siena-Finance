@@ -37,6 +37,8 @@ const TABLES = [
   'investmentTransactions',
   'priceSnapshots',
   'notifications',
+  'merchantRules',
+  'transactionImports',
 ] as const satisfies readonly Exclude<keyof BackupData, 'settings'>[];
 
 /**
@@ -67,6 +69,8 @@ export class BackupService {
       investmentTransactions: await repos.investmentTransactions.list(),
       priceSnapshots: await repos.priceSnapshots.list(),
       notifications: await repos.notifications.list(),
+      merchantRules: await repos.merchantRules.list(),
+      transactionImports: await repos.transactionImports.list(),
       settings: await repos.settings.get(),
     };
     return {
@@ -116,6 +120,8 @@ export class BackupService {
       investmentTransactions: await rehome(backup.data.investmentTransactions),
       priceSnapshots: await rehome(backup.data.priceSnapshots),
       notifications: await this.rehomeNotifications(ctx, repos, await rehome(backup.data.notifications)),
+      merchantRules: await rehome(backup.data.merchantRules),
+      transactionImports: await rehome(backup.data.transactionImports),
     };
 
     const existing = {
@@ -130,6 +136,8 @@ export class BackupService {
       investmentTransactions: await repos.investmentTransactions.list(),
       priceSnapshots: await repos.priceSnapshots.list(),
       notifications: await repos.notifications.list(),
+      merchantRules: await repos.merchantRules.list(),
+      transactionImports: await repos.transactionImports.list(),
     };
 
     // Decide the winner per id, then validate the merged result before writing.
@@ -235,6 +243,8 @@ export class BackupService {
       need('assets', tx.assetId, 'activo de una operación');
     }
     for (const s of m.priceSnapshots.values()) need('assets', (s as unknown as { assetId: string }).assetId, 'activo de un precio');
+    for (const r of m.transactionImports.values()) need('transactions', (r as unknown as { transactionId: string }).transactionId, 'movimiento de una compra importada');
+    for (const r of m.merchantRules.values()) need('categories', (r as unknown as { categoryId: string | null }).categoryId, 'categoría de una regla de comercio');
     if (missing.length > 0) {
       throw new DomainError('VALIDATION_FAILED', `El backup está incompleto: falta ${missing[0]}${missing.length > 1 ? ` (y ${missing.length - 1} referencia(s) más)` : ''}. No se restauró nada.`);
     }

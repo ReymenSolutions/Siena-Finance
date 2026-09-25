@@ -23,8 +23,11 @@ import type {
   WorkspaceId,
   WorkspaceMembership,
   WorkspaceRepositories,
+  MerchantRule,
   Notification,
   NotificationRepository,
+  ShortcutIntegration,
+  TransactionImport,
   WorkspaceSettings,
 } from '@siena/domain';
 import { DomainError, assertAccessContext, assertOwnedBy } from '@siena/domain';
@@ -40,7 +43,7 @@ import type { SqlDriver, SqlRow, SqlValue } from './driver';
  *  json   — arrays stored as JSON text
  *  day    — number 1–31 or the string 'LAST'
  */
-type Kind = 'text' | 'int' | 'money' | 'fixed8' | 'bool' | 'json' | 'object' | 'day';
+type Kind = 'text' | 'int' | 'real' | 'money' | 'fixed8' | 'bool' | 'json' | 'object' | 'day';
 type Field<T> = readonly [keyof T & string, string, Kind];
 
 interface TableSpec<T> {
@@ -223,6 +226,45 @@ const AUDIT: TableSpec<AuditEvent> = {
   ],
 };
 
+const INTEGRATIONS = spec<ShortcutIntegration>('shortcut_integrations', [
+  ...OWNED,
+  ['name', 'name', 'text'],
+  ['accountId', 'account_id', 'text'],
+  ['saveLocation', 'save_location', 'bool'],
+  ['notify', 'notify', 'bool'],
+  ['relayUrl', 'relay_url', 'text'],
+  ['remoteIntegrationId', 'remote_integration_id', 'text'],
+  ['tokenPreview', 'token_preview', 'text'],
+  ['connectedAt', 'connected_at', 'text'],
+  ['disconnectedAt', 'disconnected_at', 'text'],
+  ['lastEventAt', 'last_event_at', 'text'],
+  ['lastTestAt', 'last_test_at', 'text'],
+]);
+const IMPORTS = spec<TransactionImport>('transaction_imports', [
+  ...OWNED,
+  ['transactionId', 'transaction_id', 'text'],
+  ['integrationId', 'integration_id', 'text'],
+  ['externalEventId', 'external_event_id', 'text'],
+  ['importStatus', 'import_status', 'text'],
+  ['reviewedAt', 'reviewed_at', 'text'],
+  ['paymentMethod', 'payment_method', 'text'],
+  ['rawMerchant', 'raw_merchant', 'text'],
+  ['suggestedCategoryId', 'suggested_category_id', 'text'],
+  ['categoryConfidence', 'category_confidence', 'real'],
+  ['latitude', 'latitude', 'real'],
+  ['longitude', 'longitude', 'real'],
+  ['locationAccuracy', 'location_accuracy', 'real'],
+  ['formattedAddress', 'formatted_address', 'text'],
+  ['receivedAt', 'received_at', 'text'],
+]);
+const MERCHANT_RULES = spec<MerchantRule>('merchant_rules', [
+  ...OWNED,
+  ['pattern', 'pattern', 'text'],
+  ['normalizedMerchant', 'normalized_merchant', 'text'],
+  ['categoryId', 'category_id', 'text'],
+  ['source', 'source', 'text'],
+  ['hits', 'hits', 'int'],
+]);
 const NOTIFICATIONS = spec<Notification>('notifications', [
   ...OWNED,
   ['recipientUserId', 'recipient_user_id', 'text'],
@@ -240,6 +282,7 @@ function decode(kind: Kind, value: SqlValue | undefined): unknown {
   if (value === null || value === undefined) return kind === 'json' ? [] : kind === 'object' ? {} : null;
   switch (kind) {
     case 'int':
+    case 'real':
       return Number(value);
     case 'money':
     case 'fixed8':
@@ -409,6 +452,9 @@ export class SqliteStore implements IdentityRepository, LedgerStore {
             .map((r) => fromRow(AUDIT, r)),
       },
       notifications: this.notifications(ws),
+      transactionImports: this.scoped(IMPORTS, ws),
+      merchantRules: this.scoped(MERCHANT_RULES, ws),
+      shortcutIntegrations: this.scoped(INTEGRATIONS, ws),
     };
   }
 

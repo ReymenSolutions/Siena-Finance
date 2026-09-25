@@ -16,6 +16,9 @@ export const SCOPES = [
   'investments:write',
   'portfolio:read',
   'safe_to_spend:read',
+  /** Only thing an iOS Shortcut token can do: send purchases through its integration. */
+  'shortcuts:import',
+  'integrations:manage',
   'members:manage',
   'tokens:manage',
   'workspace:manage',

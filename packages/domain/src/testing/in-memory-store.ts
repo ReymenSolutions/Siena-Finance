@@ -5,6 +5,7 @@ import type { Budget } from '../budgets/model';
 import type { IdentityRepository, User, Workspace, WorkspaceMembership } from '../identity/model';
 import type { Asset, InvestmentTransaction, PriceSnapshot } from '../investments/model';
 import type { Account, Category, Tag, Transaction } from '../ledger/model';
+import type { MerchantRule, ShortcutIntegration, TransactionImport } from '../imports/model';
 import type { Notification, NotificationRepository } from '../notifications/model';
 import type { LedgerStore, ScopedRepository, TransactionRepository, WorkspaceRepositories } from '../ledger/repositories';
 import { assertOwnedBy } from '../ledger/scoping';
@@ -38,6 +39,9 @@ export class InMemoryStore implements IdentityRepository, LedgerStore {
   private readonly settings = new Map<string, WorkspaceSettings>();
   private readonly audit: AuditEvent[] = [];
   private readonly notifications = new Map<string, Notification>();
+  private readonly imports = new Map<string, TransactionImport>();
+  private readonly merchantRules = new Map<string, MerchantRule>();
+  private readonly integrations = new Map<string, ShortcutIntegration>();
 
   async getUser(id: UserId) {
     return this.users.get(id) ?? null;
@@ -70,7 +74,7 @@ export class InMemoryStore implements IdentityRepository, LedgerStore {
   }
 
   async atomically<T>(work: () => Promise<T>): Promise<T> {
-    const tables = [this.accounts, this.categories, this.tags, this.transactions, this.budgets, this.rules, this.rates, this.assets, this.investmentTxs, this.prices, this.settings, this.notifications] as Map<string, unknown>[];
+    const tables = [this.accounts, this.categories, this.tags, this.transactions, this.budgets, this.rules, this.rates, this.assets, this.investmentTxs, this.prices, this.settings, this.notifications, this.imports, this.merchantRules, this.integrations] as Map<string, unknown>[];
     const saved = tables.map((t) => new Map(t));
     const auditLength = this.audit.length;
     try {
@@ -143,6 +147,23 @@ export class InMemoryStore implements IdentityRepository, LedgerStore {
         list: async (limit) => this.audit.filter((e) => e.workspaceId === ws).slice(-limit).reverse(),
       },
       notifications: this.notificationRepo(ws),
+      // Mirrors UNIQUE (workspace_id, integration_id, external_event_id) and FK to transactions.
+      transactionImports: this.scoped(this.imports, ws, (r) => {
+        ref(this.transactions, r.transactionId);
+        for (const other of this.imports.values()) {
+          if (other.id !== r.id && other.workspaceId === ws && other.integrationId === r.integrationId && other.externalEventId === r.externalEventId) {
+            throw new DomainError('CONFLICT', 'El registro ya existe');
+          }
+        }
+      }),
+      // Mirrors UNIQUE (workspace_id, pattern).
+      merchantRules: this.scoped(this.merchantRules, ws, (r) => {
+        ref(this.categories, r.categoryId);
+        for (const other of this.merchantRules.values()) {
+          if (other.id !== r.id && other.workspaceId === ws && other.pattern === r.pattern) throw new DomainError('CONFLICT', 'El registro ya existe');
+        }
+      }),
+      shortcutIntegrations: this.scoped(this.integrations, ws, (i) => ref(this.accounts, i.accountId)),
     };
   }
 

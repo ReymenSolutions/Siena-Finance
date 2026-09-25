@@ -1,6 +1,7 @@
 import type { AccessContext } from '../access/access-context';
 import type { AuditEvent } from '../audit/model';
 import type { Budget } from '../budgets/model';
+import type { MerchantRule, ShortcutIntegration, TransactionImport } from '../imports/model';
 import type { NotificationRepository } from '../notifications/model';
 import type { Asset, InvestmentTransaction, PriceSnapshot } from '../investments/model';
 import type { RecurringRule } from '../recurring/model';
@@ -18,6 +19,9 @@ import type {
   TagId,
   TransactionId,
   WorkspaceId,
+  MerchantRuleId,
+  ShortcutIntegrationId,
+  TransactionImportId,
 } from '../shared/ids';
 import type { Account, Category, Tag, Transaction } from './model';
 
@@ -71,6 +75,11 @@ export interface WorkspaceRepositories {
   readonly settings: SettingsRepository;
   readonly audit: AuditRepository;
   readonly notifications: NotificationRepository;
+  /** Unique (integrationId, externalEventId): saving a second one throws CONFLICT. */
+  readonly transactionImports: ScopedRepository<TransactionImport, TransactionImportId>;
+  /** Unique pattern per workspace. */
+  readonly merchantRules: ScopedRepository<MerchantRule, MerchantRuleId>;
+  readonly shortcutIntegrations: ScopedRepository<ShortcutIntegration, ShortcutIntegrationId>;
 }
 
 /**

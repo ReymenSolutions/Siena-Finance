@@ -1,4 +1,5 @@
 import type { AccessContext } from '../access/access-context';
+import { requireScope } from '../access/access-context';
 import type { LedgerServiceDeps } from '../ledger/deps';
 import { touch } from '../ledger/deps';
 import type { WorkspaceRepositories } from '../ledger/repositories';
@@ -60,17 +61,19 @@ export async function publishNotification(
 }
 
 /**
- * The notification center. Everyone reads only their own notifications, so no
- * extra scope is needed beyond access to the workspace.
+ * The notification center. Everyone reads only their own notifications; a
+ * narrow token (e.g. an iOS Shortcut's) cannot read any.
  */
 export class NotificationService {
   constructor(private readonly deps: LedgerServiceDeps) {}
 
   async list(ctx: AccessContext, options: { limit?: number; unreadOnly?: boolean } = {}): Promise<Notification[]> {
+    requireScope(ctx, 'transactions:read');
     return this.deps.store.forWorkspace(ctx).notifications.listFor(ctx.userId, options);
   }
 
   async unreadCount(ctx: AccessContext): Promise<number> {
+    requireScope(ctx, 'transactions:read');
     return this.deps.store.forWorkspace(ctx).notifications.countUnread(ctx.userId);
   }
 
@@ -83,6 +86,7 @@ export class NotificationService {
   }
 
   async markAllRead(ctx: AccessContext): Promise<number> {
+    requireScope(ctx, 'transactions:read');
     const repos = this.deps.store.forWorkspace(ctx);
     return this.deps.store.atomically(async () => {
       const unread = await repos.notifications.listFor(ctx.userId, { unreadOnly: true });
@@ -93,6 +97,7 @@ export class NotificationService {
   }
 
   private async setRead(ctx: AccessContext, id: NotificationId, read: boolean): Promise<Notification> {
+    requireScope(ctx, 'transactions:read');
     const repos = this.deps.store.forWorkspace(ctx);
     const n = await repos.notifications.get(id);
     if (!n || n.deletedAt !== null || n.recipientUserId !== (ctx.userId as UserId)) throw new DomainError('NOT_FOUND', 'Notificación no encontrada');

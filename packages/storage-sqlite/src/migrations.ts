@@ -360,6 +360,74 @@ CREATE UNIQUE INDEX notifications_dedupe ON notifications (workspace_id, recipie
 CREATE INDEX notifications_inbox ON notifications (workspace_id, recipient_user_id, read_at, created_at);
 `,
   },
+  {
+    version: 4,
+    name: 'shortcut_imports',
+    sql: `
+-- iOS Shortcuts / Apple Pay imports. transactions is unchanged: provenance,
+-- review state and optional location live beside it, 1:1. No card data.
+CREATE TABLE shortcut_integrations (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces (id),
+  created_by TEXT NOT NULL,
+  name TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  save_location INTEGER NOT NULL DEFAULT 0 CHECK (save_location IN (0, 1)),
+  notify INTEGER NOT NULL DEFAULT 1 CHECK (notify IN (0, 1)),
+  relay_url TEXT,
+  remote_integration_id TEXT,
+  token_preview TEXT CHECK (token_preview IS NULL OR length(token_preview) <= 8),
+  connected_at TEXT NOT NULL,
+  disconnected_at TEXT,
+  last_event_at TEXT,
+  last_test_at TEXT,
+  ${SYNC_COLUMNS},
+  UNIQUE (workspace_id, id),
+  FOREIGN KEY (workspace_id, account_id) REFERENCES accounts (workspace_id, id)
+);
+
+CREATE TABLE transaction_imports (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces (id),
+  created_by TEXT NOT NULL,
+  transaction_id TEXT NOT NULL,
+  -- Provenance only (no FK): the record outlives a removed integration.
+  integration_id TEXT NOT NULL,
+  external_event_id TEXT NOT NULL CHECK (length(external_event_id) BETWEEN 8 AND 100),
+  import_status TEXT NOT NULL CHECK (import_status IN ('AUTO_CONFIRMED', 'NEEDS_REVIEW')),
+  reviewed_at TEXT,
+  payment_method TEXT NOT NULL CHECK (payment_method IN ('APPLE_PAY', 'MANUAL')),
+  raw_merchant TEXT CHECK (raw_merchant IS NULL OR length(raw_merchant) <= 120),
+  suggested_category_id TEXT,
+  category_confidence REAL CHECK (category_confidence IS NULL OR category_confidence BETWEEN 0 AND 1),
+  latitude REAL CHECK (latitude IS NULL OR latitude BETWEEN -90 AND 90),
+  longitude REAL CHECK (longitude IS NULL OR longitude BETWEEN -180 AND 180),
+  location_accuracy REAL,
+  formatted_address TEXT,
+  received_at TEXT NOT NULL,
+  ${SYNC_COLUMNS},
+  UNIQUE (workspace_id, id),
+  UNIQUE (workspace_id, integration_id, external_event_id),
+  FOREIGN KEY (workspace_id, transaction_id) REFERENCES transactions (workspace_id, id)
+);
+CREATE INDEX transaction_imports_review ON transaction_imports (workspace_id, import_status, reviewed_at);
+
+CREATE TABLE merchant_rules (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces (id),
+  created_by TEXT NOT NULL,
+  pattern TEXT NOT NULL CHECK (length(pattern) BETWEEN 1 AND 120),
+  normalized_merchant TEXT NOT NULL,
+  category_id TEXT,
+  source TEXT NOT NULL CHECK (source IN ('USER', 'SYSTEM')),
+  hits INTEGER NOT NULL DEFAULT 0,
+  ${SYNC_COLUMNS},
+  UNIQUE (workspace_id, id),
+  UNIQUE (workspace_id, pattern),
+  FOREIGN KEY (workspace_id, category_id) REFERENCES categories (workspace_id, id)
+);
+`,
+  },
 ];
 
 export function migrate(db: SqlDriver, migrations: readonly Migration[] = MIGRATIONS): number[] {
