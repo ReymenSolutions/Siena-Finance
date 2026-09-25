@@ -1,6 +1,7 @@
 import { runLedgerStoreContract } from '@siena/domain/testing';
 import { describe, expect, it } from 'vitest';
-import { MIGRATIONS, migrate, openNodeSqlite, SqliteStore } from '../src';
+import { MIGRATIONS, migrate, SqliteStore } from '../src';
+import { openNodeSqlite } from '../src/node-driver';
 
 runLedgerStoreContract('SqliteStore', async () => {
   const db = openNodeSqlite();

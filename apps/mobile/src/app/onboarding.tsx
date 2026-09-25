@@ -1,0 +1,95 @@
+import { router } from 'expo-router';
+import { useState } from 'react';
+import { View } from 'react-native';
+import { errorMessage } from '../data/errors';
+import { useSession } from '../data/session';
+import { MoneyInput } from '../ui/money';
+import { Banner, Button, Chip, ChipGroup, Field, Input, Screen, Text } from '../ui/primitives';
+import { space } from '../ui/theme';
+
+const CURRENCIES = ['MXN', 'USD', 'EUR'];
+
+/** Short onboarding (spec §113): nothing is mandatory. */
+export default function Onboarding() {
+  const session = useSession();
+  const [step, setStep] = useState<0 | 1>(0);
+  const [name, setName] = useState('');
+  const [currency, setCurrency] = useState('MXN');
+  const [accountName, setAccountName] = useState('Cuenta principal');
+  const [balance, setBalance] = useState('');
+  const [cash, setCash] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const start = async (withAccounts: boolean) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const s = session.services;
+      await session.onboard({ displayName: name.trim() || 'Yo', baseCurrency: currency }, async (ctx) => {
+        await s.categories.seedDefaults(ctx);
+        if (!withAccounts) return;
+        let defaultAccountId: string | null = null;
+        if (accountName.trim()) {
+          const main = await s.accounts.createAccount(ctx, { name: accountName.trim(), type: 'DEBIT', currency, openingBalance: balance || '0' });
+          defaultAccountId = main.id;
+        }
+        if (cash) {
+          const wallet = await s.accounts.createAccount(ctx, { name: 'Efectivo', type: 'CASH', currency, openingBalance: cash });
+          defaultAccountId ??= wallet.id;
+        }
+        if (defaultAccountId) await s.settings.updateSettings(ctx, { defaultAccountId });
+      });
+      router.replace('/');
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (step === 0) {
+    return (
+      <Screen scroll={false}>
+        <View style={{ flex: 1, justifyContent: 'center', gap: space.lg }}>
+          <Text variant="caption" tone="accent" style={{ letterSpacing: 2 }}>SIENA</Text>
+          <Text variant="display">Tu dinero, más claro.</Text>
+          <Text tone="muted" variant="heading" style={{ fontWeight: '400' }}>
+            Controla gastos, presupuestos, inversiones y cuánto puedes gastar realmente.
+          </Text>
+          <Text tone="faint" variant="caption">Tus datos se guardan solo en este dispositivo.</Text>
+        </View>
+        <View style={{ paddingBottom: space.xxl }}>
+          <Button label="Continuar" onPress={() => setStep(1)} />
+        </View>
+      </Screen>
+    );
+  }
+
+  return (
+    <Screen title="Empecemos">
+      <Field label="¿Cómo te llamas?" hint="Opcional">
+        <Input value={name} onChangeText={setName} placeholder="Tu nombre" autoCapitalize="words" />
+      </Field>
+      <Field label="Moneda principal" hint="Los totales se muestran en esta moneda.">
+        <ChipGroup>
+          {CURRENCIES.map((c) => (
+            <Chip key={c} label={c} selected={currency === c} onPress={() => setCurrency(c)} />
+          ))}
+        </ChipGroup>
+      </Field>
+      <Field label="Cuenta principal (débito o banco)" hint="Opcional. Puedes agregar más cuentas después.">
+        <Input value={accountName} onChangeText={setAccountName} placeholder="BBVA Débito" />
+      </Field>
+      <Field label="Saldo actual de esa cuenta">
+        <MoneyInput value={balance} onChange={setBalance} currency={currency} />
+      </Field>
+      <Field label="Efectivo en tu cartera" hint="Opcional">
+        <MoneyInput value={cash} onChange={setCash} currency={currency} />
+      </Field>
+      {error ? <Banner tone="negative">{error}</Banner> : null}
+      <Button label="Empezar" busy={busy} onPress={() => void start(true)} />
+      <Button kind="ghost" label="Configurar después" disabled={busy} onPress={() => void start(false)} />
+    </Screen>
+  );
+}

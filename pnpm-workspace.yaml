@@ -1,3 +1,5 @@
 packages:
   - "packages/*"
   - "apps/*"
+patchedDependencies:
+  expo-sqlite@57.0.3: patches/expo-sqlite@57.0.3.patch
