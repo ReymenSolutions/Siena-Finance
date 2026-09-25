@@ -11,3 +11,22 @@ services:
     env_file: .env
     ports:
       - "127.0.0.1:8090:8080"
+    depends_on:
+      - relay
+
+  # Buzón HTTPS para Atajos de iOS (docs/apple-pay-shortcuts.md). Sin puerto
+  # publicado: solo se llega a través de siena-web en /api/shortcuts/.
+  relay:
+    build:
+      context: ../..
+      dockerfile: deploy/siena/Dockerfile.relay
+    image: siena-relay:latest
+    container_name: siena-relay
+    restart: unless-stopped
+    environment:
+      SIENA_RELAY_PAIRING_CODE: ${SIENA_RELAY_PAIRING_CODE:?define SIENA_RELAY_PAIRING_CODE en .env}
+    volumes:
+      - siena-relay-data:/data
+
+volumes:
+  siena-relay-data:
