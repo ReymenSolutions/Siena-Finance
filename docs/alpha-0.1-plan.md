@@ -138,6 +138,8 @@ Verificación: 49 tests de dominio y 14 de SQLite (incluida la suite de aislamie
 
 Todas las funciones de «SIENA ALPHA 0.1 — CORE» (§133): onboarding, dashboard, cuentas, efectivo, movimientos, gastos, ingresos, transferencias, categorías, etiquetas, búsqueda, registro rápido, presupuestos, recurrentes, estadísticas básicas, Disponible para gastar, local-first, modo oscuro y claro, seguridad básica, exportación CSV, tests financieros. De inversiones manuales: cuentas brokerage, activos, BUY, SELL, fracciones, lotes, costo promedio, posición, ganancia realizada y no realizada, registro rápido de compra y venta, precio manual e integración al patrimonio.
 
+Resumen financiero en PDF (§57): Exportar → «Generar PDF» (mes, mes anterior o año). En el teléfono genera y comparte un PDF; en la web abre el diálogo de impresión con «Guardar como PDF».
+
 Backup JSON y restauración (§56): ver [local-first.md](local-first.md#copia-de-seguridad-56).
 
 Adelantado de fases posteriores porque el modelo lo requería: dividendos, comisiones, splits, suscripciones, multimoneda con tipos manuales, auditoría y detección de duplicados.
@@ -150,7 +152,6 @@ Adelantado de fases posteriores porque el modelo lo requería: dividendos, comis
 | Metas, deudas, calendario, proyección de fin de mes | Alpha 0.3; aparecen como «Próximamente». |
 | Precios y tipos de cambio en línea | Alpha 0.4; hoy son manuales. |
 | Notificaciones, widgets, Siri/App Intents, Shortcuts, servidor/API, sync, PWA instalable | Alpha 0.5. La arquitectura y el esquema de servidor ya están preparados. |
-| Resumen PDF | Pendiente. |
 | Gestos de swipe en listas (§112) | Pendiente. Hoy se usan el detalle y la hoja de confirmación. |
 | Personalizar el menú `+` y convertir un movimiento en recurrente desde su detalle | Pendiente. |
 | Lint (ESLint) | No configurado. El control actual es TypeScript estricto + tests. |

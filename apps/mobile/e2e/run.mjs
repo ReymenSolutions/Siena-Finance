@@ -42,4 +42,4 @@ try {
 await browser.close();
 if (errors.length) console.error(errors.join('\n'));
 if (failed || errors.length) process.exit(1);
-console.log('smoke flow passed');
+console.log('flow passed');
