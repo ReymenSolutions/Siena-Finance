@@ -1,8 +1,9 @@
 import * as LocalAuthentication from 'expo-local-authentication';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Platform, View } from 'react-native';
+import { AppState, Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { lockTimeoutMs } from '../data/prefs';
 import { useSession } from '../data/session';
 import type { IconName } from '../ui/Icon';
 import { Icon } from '../ui/Icon';
@@ -10,7 +11,6 @@ import { Button, Text } from '../ui/primitives';
 import { SienaLoader } from '../ui/SienaLoader';
 import { space, usePalette } from '../ui/theme';
 
-const RELOCK_AFTER_MS = 30_000;
 /** How long the SIENA loader shows after a successful unlock. */
 const ENTER_MS = 900;
 
@@ -78,10 +78,16 @@ type LockState = 'locked' | 'entering' | 'open';
  * Touch ID / huella or the phone's passcode; after unlocking, the SIENA loader
  * plays while the ledger appears. While locked, and while the app is in the
  * background, balances are never rendered (spec §53).
+ *
+ * The login, the loader and the privacy cover are drawn *over* the app, never
+ * instead of it: the navigation stack stays mounted, so coming back from
+ * Atajos (or any app) lands on the same screen, with the same form state.
+ * Face ID is asked again only after `prefs.lockTimeout` in the background.
  */
 export function LockGate({ children }: { children: ReactNode }) {
   const { prefs, user } = useSession();
   const enabled = prefs.lockEnabled && Platform.OS !== 'web';
+  const relockAfter = lockTimeoutMs(prefs.lockTimeout);
   const [state, setState] = useState<LockState>(enabled ? 'locked' : 'open');
   const [covered, setCovered] = useState(false);
   const [method, setMethod] = useState<LockMethod>(NONE);
@@ -89,8 +95,11 @@ export function LockGate({ children }: { children: ReactNode }) {
   const [message, setMessage] = useState<string | null>(null);
   const backgroundedAt = useRef<number | null>(null);
   const enterTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const authenticating = useRef(false);
 
   const unlock = useCallback(async (mode: 'biometric' | 'device') => {
+    if (authenticating.current) return;
+    authenticating.current = true;
     setBusy(true);
     setMessage(null);
     try {
@@ -102,6 +111,7 @@ export function LockGate({ children }: { children: ReactNode }) {
         setMessage(result.message);
       }
     } finally {
+      authenticating.current = false;
       setBusy(false);
     }
   }, []);
@@ -128,23 +138,46 @@ export function LockGate({ children }: { children: ReactNode }) {
     const sub = AppState.addEventListener('change', (next) => {
       if (next === 'active') {
         setCovered(false);
-        if (enabled && backgroundedAt.current !== null && Date.now() - backgroundedAt.current > RELOCK_AFTER_MS) {
+        const away = backgroundedAt.current;
+        backgroundedAt.current = null;
+        if (enabled && away !== null && relockAfter !== null && Date.now() - away >= relockAfter) {
           setState('locked');
           void unlock(method.kind === 'code' ? 'device' : 'biometric');
         }
-        backgroundedAt.current = null;
-      } else {
-        setCovered(prefs.privacy !== 'normal' || enabled);
-        backgroundedAt.current ??= Date.now();
+        return;
       }
+      // «inactive» (app switcher, Control Center, the Face ID sheet itself)
+      // only covers the screen; the relock clock starts in the background.
+      setCovered(prefs.privacy !== 'normal' || enabled);
+      if (next === 'background') backgroundedAt.current ??= Date.now();
     });
     return () => sub.remove();
-  }, [enabled, prefs.privacy, unlock, method.kind]);
+  }, [enabled, relockAfter, prefs.privacy, unlock, method.kind]);
 
-  if (covered) return <PrivacyCover />;
-  if (!enabled || state === 'open') return <>{children}</>;
-  if (state === 'entering') return <SienaLoader label="Entrando a Siena" />;
-  return <LoginScreen name={user?.displayName ?? null} method={method} busy={busy} message={message} onUnlock={unlock} />;
+  const locked = enabled && state !== 'open';
+  return (
+    <View style={{ flex: 1 }}>
+      {/* Hidden from screen readers and touches while something covers it. */}
+      <View style={{ flex: 1 }} importantForAccessibility={locked || covered ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={locked || covered} pointerEvents={locked || covered ? 'none' : 'auto'}>
+        {children}
+      </View>
+      {locked && state === 'entering' ? (
+        <View style={StyleSheet.absoluteFill}>
+          <SienaLoader label="Entrando a Siena" />
+        </View>
+      ) : null}
+      {locked && state === 'locked' ? (
+        <View style={StyleSheet.absoluteFill}>
+          <LoginScreen name={user?.displayName ?? null} method={method} busy={busy} message={message} onUnlock={unlock} />
+        </View>
+      ) : null}
+      {covered ? (
+        <View style={StyleSheet.absoluteFill}>
+          <PrivacyCover />
+        </View>
+      ) : null}
+    </View>
+  );
 }
 
 function LoginScreen({

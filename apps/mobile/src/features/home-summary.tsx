@@ -165,7 +165,7 @@ export function SafeToSpendCard({ o }: { o: PeriodOverview }) {
           <Eyebrow>Seguro para gastar</Eyebrow>
           <Text variant="caption" tone="accent">¿Cómo se calculó?</Text>
         </Row>
-        <Amount minor={s.monthMinor} currency={c} variant="title" tone="positive" />
+        <Amount minor={s.monthMinor} currency={c} variant="title" tone="accent" />
         <Row style={{ justifyContent: 'space-between' }}>
           <Text variant="caption" tone="muted" style={{ flex: 1 }}>
             <Amount minor={s.todayMinor} currency={c} variant="caption" tone="muted" /> / día · {s.daysLeftInMonth} {s.daysLeftInMonth === 1 ? 'día restante' : 'días restantes'}
