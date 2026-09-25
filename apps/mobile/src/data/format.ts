@@ -48,7 +48,8 @@ export function formatPrice(p: bigint): string {
 export function formatPercent(value: number | null, signed = true): string {
   if (value === null || !Number.isFinite(value)) return '—';
   const pct = value * 100;
-  const text = Math.abs(pct).toFixed(Math.abs(pct) < 10 ? 2 : 1).replace(/\.0+$/, '').replace(/(\.\d*?)0+$/, '$1');
+  // UI rounds to 2 decimals; the engine keeps full precision (spec §130).
+  const text = Math.abs(pct).toFixed(2).replace(/\.?0+$/, '');
   const sign = pct < 0 ? '-' : signed && pct > 0 ? '+' : '';
   return `${sign}${text}%`;
 }

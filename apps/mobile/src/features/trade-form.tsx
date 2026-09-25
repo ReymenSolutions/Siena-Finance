@@ -1,0 +1,243 @@
+import type { SalePreview } from '@siena/domain';
+import { isDomainError, multiplyToMinor, parseFixed8, parseMoney, positionKey, previewSale, quantityForAmount } from '@siena/domain';
+import { router } from 'expo-router';
+import { useEffect, useMemo, useState } from 'react';
+import { View } from 'react-native';
+import { errorMessage } from '../data/errors';
+import { formatPercent, formatQuantity } from '../data/format';
+import { useData, useReady } from '../data/session';
+import { hapticSuccess, useToast } from '../ui/feedback';
+import { Amount, MoneyInput, QuantityInput } from '../ui/money';
+import { Banner, Button, Card, Chip, ChipGroup, Field, Input, Loading, Row, Screen, Segmented, Text } from '../ui/primitives';
+import { space } from '../ui/theme';
+import { today } from './lookups';
+import { AccountPicker, DatePicker } from './pickers';
+
+/**
+ * "Comprar acción" / "Vender acción" (spec §64–§72): ticker, quantity (or
+ * amount), price, save. Siena is not a broker (spec §168): this only records
+ * an operation that already happened.
+ */
+export function TradeForm({ side, initial }: { side: 'BUY' | 'SELL'; initial: Record<string, string> }) {
+  const session = useReady();
+  const toast = useToast();
+  const day = today();
+  const { data } = useData(async (s) => {
+    const snapshot = await s.services.finance.snapshot(s.ctx);
+    return snapshot;
+  });
+  const [symbol, setSymbol] = useState((initial.symbol ?? '').toUpperCase());
+  const [mode, setMode] = useState<'quantity' | 'amount'>(initial.amount && !initial.quantity ? 'amount' : 'quantity');
+  const [quantity, setQuantity] = useState(initial.quantity ?? '');
+  const [amount, setAmount] = useState(initial.amount ?? '');
+  const [price, setPrice] = useState(initial.price ?? '');
+  const [fees, setFees] = useState('');
+  const [accountId, setAccountId] = useState<string | null>(initial.accountId ?? null);
+  const [date, setDate] = useState(day);
+  const [assetType, setAssetType] = useState<'STOCK' | 'ETF'>('STOCK');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [cashWarning, setCashWarning] = useState<bigint | null>(null);
+
+  const brokers = useMemo(() => (data?.accounts ?? []).filter((a) => (a.type === 'BROKERAGE' || a.type === 'INVESTMENT') && a.archivedAt === null), [data]);
+  useEffect(() => {
+    if (!accountId && brokers[0]) setAccountId(brokers[0].id);
+  }, [brokers, accountId]);
+
+  if (!data) return <Screen back title="…"><Loading /></Screen>;
+  const account = brokers.find((a) => a.id === accountId);
+  const currency = account?.currency ?? 'USD';
+  const asset = data.assets.find((a) => a.symbol === symbol.trim().toUpperCase());
+  const position = asset && account ? data.positions.get(positionKey(account.id, asset.id)) : undefined;
+  const heldAssets = [...data.positions.values()].filter((p) => p.quantity > 0n).map((p) => data.assets.find((a) => a.id === p.assetId)).filter(Boolean);
+  const favorites = data.assets.filter((a) => a.isFavorite);
+  const recent = [...new Set([...data.investmentTransactions].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)).map((t) => t.assetId))]
+    .map((id) => data.assets.find((a) => a.id === id))
+    .filter(Boolean)
+    .slice(0, 6);
+  const suggestions = side === 'SELL' ? heldAssets : [...new Map([...favorites, ...recent].map((a) => [a!.id, a!])).values()];
+
+  let gross: bigint | null = null;
+  let qty: bigint | null = null;
+  let preview: SalePreview | null = null;
+  let calcError: string | null = null;
+  try {
+    if (price) {
+      const p = parseFixed8(price, 'Precio');
+      if (mode === 'quantity' && quantity) {
+        qty = parseFixed8(quantity);
+        gross = multiplyToMinor(qty, p, currency);
+      } else if (mode === 'amount' && amount) {
+        gross = parseMoney(amount, currency).amountMinor;
+        qty = quantityForAmount(gross, p, currency);
+      }
+    }
+    if (side === 'SELL' && position && qty !== null && gross !== null) {
+      preview = previewSale(position, qty, gross, fees ? parseMoney(fees, currency).amountMinor : 0n);
+    }
+  } catch (e) {
+    calcError = isDomainError(e) ? e.message : null;
+  }
+
+  const save = async (allowNegativeCash = false) => {
+    if (!accountId) return setError('Primero crea una cuenta de brokerage');
+    setBusy(true);
+    setError(null);
+    try {
+      const input = {
+        accountId,
+        symbol,
+        unitPrice: price,
+        fees: fees || '0',
+        occurredOn: date,
+        source: (initial.source === 'QUICK_ENTRY' ? 'QUICK_ENTRY' : 'MANUAL') as 'MANUAL',
+        allowNegativeCash,
+        assetType,
+        ...(mode === 'quantity' ? { quantity } : { amount }),
+      };
+      const tx = side === 'BUY' ? await session.services.investments.recordBuy(session.ctx, input) : await session.services.investments.recordSell(session.ctx, input);
+      hapticSuccess();
+      toast({
+        message: `${side === 'BUY' ? 'Compra' : 'Venta'} registrada · ${symbol.toUpperCase()}`,
+        action: { label: 'Deshacer', onPress: () => void session.services.investments.deleteTransaction(session.ctx, tx.id).then(session.refresh) },
+      });
+      session.refresh();
+      router.back();
+    } catch (e) {
+      if (isDomainError(e, 'INSUFFICIENT_BROKER_CASH')) {
+        setCashWarning(BigInt(String(e.details?.shortfallMinor ?? '0')));
+      } else {
+        setError(errorMessage(e));
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (brokers.length === 0) {
+    return (
+      <Screen back title={side === 'BUY' ? 'Comprar acción' : 'Vender acción'}>
+        <Card>
+          <Text variant="heading">Necesitas una cuenta de inversión</Text>
+          <Text tone="muted">Crea una cuenta tipo Brokerage (por ejemplo GBM o Interactive Brokers) para registrar compras y ventas.</Text>
+          <Button label="Crear cuenta de brokerage" onPress={() => router.replace({ pathname: '/accounts/new', params: { type: 'BROKERAGE' } } as never)} />
+        </Card>
+      </Screen>
+    );
+  }
+
+  return (
+    <Screen
+      back
+      title={side === 'BUY' ? 'Comprar acción' : 'Vender acción'}
+      footer={
+        cashWarning !== null ? (
+          <View style={{ gap: space.sm }}>
+            <Banner tone="warning">
+              El efectivo del broker quedaría negativo por{' '}
+              <Amount minor={cashWarning} currency={currency} variant="caption" tone="warning" />. ¿Olvidaste registrar el depósito? Si es una posición previa, puedes registrarla de todos modos.
+            </Banner>
+            <Button label="Registrar de todos modos" busy={busy} onPress={() => void save(true)} />
+            <Button kind="secondary" label="Registrar depósito primero" onPress={() => router.push({ pathname: '/transfer/new', params: { to: accountId ?? '' } } as never)} />
+          </View>
+        ) : (
+          <Button label={side === 'BUY' ? 'Registrar compra' : 'Registrar venta'} busy={busy} disabled={!symbol || !price || (!quantity && !amount)} onPress={() => void save()} />
+        )
+      }
+    >
+      <Field label="Ticker">
+        <Input value={symbol} onChangeText={(t) => setSymbol(t.toUpperCase())} autoFocus={!symbol} autoCapitalize="characters" autoCorrect={false} placeholder="NBIS" accessibilityLabel="Ticker" />
+      </Field>
+      {suggestions.length > 0 ? (
+        <ChipGroup>
+          {suggestions.map((a) => (
+            <Chip key={a!.id} label={`${a!.isFavorite ? '★ ' : ''}${a!.symbol}`} selected={symbol === a!.symbol} onPress={() => setSymbol(a!.symbol)} />
+          ))}
+        </ChipGroup>
+      ) : null}
+      {side === 'BUY' && symbol && !asset ? (
+        <Field label="Tipo de activo" hint={`${symbol} se agregará a tus activos.`}>
+          <ChipGroup>
+            <Chip label="Acción" selected={assetType === 'STOCK'} onPress={() => setAssetType('STOCK')} />
+            <Chip label="ETF" selected={assetType === 'ETF'} onPress={() => setAssetType('ETF')} />
+          </ChipGroup>
+        </Field>
+      ) : null}
+      {side === 'SELL' && position ? (
+        <Text variant="caption" tone="muted">Tienes {formatQuantity(position.quantity)} {symbol}.</Text>
+      ) : null}
+      {side === 'BUY' ? (
+        <Segmented
+          options={[
+            { value: 'quantity', label: 'Por cantidad' },
+            { value: 'amount', label: 'Por monto' },
+          ]}
+          value={mode}
+          onChange={setMode}
+        />
+      ) : null}
+      <Row gap={space.md}>
+        <View style={{ flex: 1 }}>
+          {mode === 'quantity' ? (
+            <Field label="Cantidad">
+              <QuantityInput value={quantity} onChange={setQuantity} />
+            </Field>
+          ) : (
+            <Field label={`Monto (${currency})`}>
+              <QuantityInput value={amount} onChange={setAmount} placeholder="200" accessibilityLabel="Monto a invertir" />
+            </Field>
+          )}
+        </View>
+        <View style={{ flex: 1 }}>
+          <Field label={`Precio (${currency})`}>
+            <QuantityInput value={price} onChange={setPrice} placeholder="239" accessibilityLabel="Precio por acción" />
+          </Field>
+        </View>
+      </Row>
+      {side === 'SELL' && position ? <Button kind="ghost" label={`Vender todo (${formatQuantity(position.quantity)})`} onPress={() => setQuantity(formatQuantity(position.quantity).replace(/,/g, ''))} /> : null}
+      <Field label="Comisión" hint="Opcional. Se suma al costo en compras y se descuenta en ventas.">
+        <MoneyInput value={fees} onChange={setFees} currency={currency} accessibilityLabel="Comisión" />
+      </Field>
+      {brokers.length > 1 ? (
+        <Field label="Cuenta">
+          <AccountPicker accounts={brokers} value={accountId} onChange={setAccountId} />
+        </Field>
+      ) : null}
+      <Field label="Fecha">
+        <DatePicker value={date} onChange={setDate} today={day} />
+      </Field>
+
+      {gross !== null && qty !== null ? (
+        <Card>
+          <Text variant="label" tone="muted">Resumen</Text>
+          <Text>
+            {symbol} · {formatQuantity(qty)} × ${price} = <Amount minor={gross} currency={currency} />
+          </Text>
+          {side === 'BUY' && fees ? (
+            <Text tone="muted">Desembolso total: <Amount minor={gross + (parseMoneySafe(fees, currency) ?? 0n)} currency={currency} /></Text>
+          ) : null}
+          {preview ? (
+            <>
+              <Text tone="muted">Costo FIFO correspondiente: <Amount minor={preview.costMinor} currency={currency} /></Text>
+              <Text tone="muted">Venta neta: <Amount minor={preview.proceedsMinor} currency={currency} /></Text>
+              <Text variant="heading" tone={preview.gainMinor < 0n ? 'negative' : 'positive'}>
+                Ganancia: <Amount minor={preview.gainMinor} currency={currency} signed variant="heading" tone={preview.gainMinor < 0n ? 'negative' : 'positive'} /> ({formatPercent(preview.gainRatio)})
+              </Text>
+            </>
+          ) : null}
+        </Card>
+      ) : null}
+      {calcError ? <Banner tone="warning">{calcError}</Banner> : null}
+      {error ? <Banner tone="negative">{error}</Banner> : null}
+      <Text variant="caption" tone="faint">Siena registra operaciones que ya hiciste en tu broker; no ejecuta órdenes.</Text>
+    </Screen>
+  );
+}
+
+function parseMoneySafe(v: string, currency: string): bigint | null {
+  try {
+    return parseMoney(v, currency).amountMinor;
+  } catch {
+    return null;
+  }
+}

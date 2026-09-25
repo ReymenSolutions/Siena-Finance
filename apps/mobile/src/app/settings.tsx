@@ -1,0 +1,130 @@
+import { formatMinor } from '@siena/domain';
+import { useEffect, useState } from 'react';
+import { Platform, Switch, View } from 'react-native';
+import { errorMessage } from '../data/errors';
+import { formatLongDate } from '../data/format';
+import type { PrivacyLevel, ThemePref } from '../data/prefs';
+import { useData, useReady } from '../data/session';
+import { authenticate, biometricsAvailable } from '../features/lock';
+import { AccountPicker } from '../features/pickers';
+import { useToast } from '../ui/feedback';
+import { MoneyInput } from '../ui/money';
+import { Banner, Button, Card, Chip, ChipGroup, Divider, Field, Input, ListItem, Loading, Row, Screen, Segmented, SectionTitle, Text } from '../ui/primitives';
+import { space } from '../ui/theme';
+
+export default function Settings() {
+  const session = useReady();
+  const toast = useToast();
+  const [reserve, setReserve] = useState<string | null>(null);
+  const [rateCurrency, setRateCurrency] = useState('USD');
+  const [rate, setRate] = useState('');
+  const [bio, setBio] = useState<boolean | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const { data } = useData(async (s) => ({
+    settings: await s.services.settings.getSettings(s.ctx),
+    rates: await s.services.settings.listRates(s.ctx),
+    accounts: await s.services.accounts.listAccounts(s.ctx),
+  }));
+  useEffect(() => void biometricsAvailable().then(setBio), []);
+  useEffect(() => {
+    if (data && reserve === null) setReserve(formatMinor(data.settings.protectedReserveMinor, session.workspace.baseCurrency));
+  }, [data, reserve, session.workspace.baseCurrency]);
+  if (!data) return <Screen back title="Configuración"><Loading /></Screen>;
+  const base = session.workspace.baseCurrency;
+
+  const update = async (fn: () => Promise<unknown>, message: string) => {
+    setError(null);
+    try {
+      await fn();
+      toast({ message });
+      session.refresh();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+
+  return (
+    <Screen back title="Configuración">
+      <SectionTitle title="Apariencia" />
+      <Segmented<ThemePref>
+        options={[{ value: 'system', label: 'Sistema' }, { value: 'light', label: 'Claro' }, { value: 'dark', label: 'Oscuro' }]}
+        value={session.prefs.theme}
+        onChange={(v) => session.setPref('theme', v)}
+      />
+
+      <SectionTitle title="Privacidad y seguridad" />
+      <Card>
+        <Text variant="label" tone="muted">Modo privacidad</Text>
+        <Segmented<PrivacyLevel>
+          options={[{ value: 'normal', label: 'Normal' }, { value: 'amounts', label: 'Ocultar montos' }, { value: 'full', label: 'Completa' }]}
+          value={session.prefs.privacy}
+          onChange={(v) => session.setPref('privacy', v)}
+        />
+        <Text variant="caption" tone="muted">
+          Ocultar montos muestra $****. Privacidad completa además oculta nombres de cuentas y porcentajes de inversión, y cubre la app en el selector de apps.
+        </Text>
+        <Divider />
+        <Row style={{ justifyContent: 'space-between' }}>
+          <View style={{ flex: 1 }}>
+            <Text>Bloqueo con Face ID / huella</Text>
+            <Text variant="caption" tone="muted">
+              {Platform.OS === 'web' ? 'Disponible en la app para iPhone y Android.' : bio === false ? 'Configura Face ID, Touch ID o huella en tu dispositivo.' : 'Se pide al abrir y tras 30 s en segundo plano.'}
+            </Text>
+          </View>
+          <Switch
+            value={session.prefs.lockEnabled}
+            disabled={!bio}
+            accessibilityLabel="Bloqueo biométrico"
+            onValueChange={async (v) => {
+              if (v && !(await authenticate())) return;
+              session.setPref('lockEnabled', v);
+            }}
+          />
+        </Row>
+      </Card>
+
+      <SectionTitle title="Disponible para gastar" />
+      <Card>
+        <Field label="Reserva mínima protegida" hint="Dinero que Siena nunca considera disponible para gastar.">
+          <MoneyInput value={reserve ?? ''} onChange={setReserve} />
+        </Field>
+        <Button kind="secondary" label="Guardar reserva" onPress={() => void update(() => session.services.settings.updateSettings(session.ctx, { protectedReserve: reserve || '0' }), 'Reserva actualizada')} />
+        <Field label="Cuenta predeterminada para registrar">
+          <AccountPicker
+            accounts={data.accounts.filter((a) => a.type !== 'BROKERAGE' && a.type !== 'INVESTMENT')}
+            value={data.settings.defaultAccountId}
+            onChange={(id) => void update(() => session.services.settings.updateSettings(session.ctx, { defaultAccountId: id }), 'Cuenta predeterminada actualizada')}
+          />
+        </Field>
+      </Card>
+
+      <SectionTitle title="Tipos de cambio" />
+      <Card>
+        <Text variant="caption" tone="muted">
+          Moneda principal: {base}. Siena no inventa tipos de cambio: registra el que uses. Los movimientos guardan el tipo vigente al registrarse y no cambian después.
+        </Text>
+        {data.rates.map((r) => (
+          <ListItem key={r.id} title={`1 ${r.currency} = ${r.rate} ${base}`} subtitle={`Desde ${formatLongDate(r.effectiveOn)}`} />
+        ))}
+        <Row gap={space.sm}>
+          <ChipGroup>
+            {['USD', 'EUR', 'MXN'].filter((c) => c !== base).map((c) => <Chip key={c} label={c} selected={rateCurrency === c} onPress={() => setRateCurrency(c)} />)}
+          </ChipGroup>
+        </Row>
+        <Field label={`1 ${rateCurrency} = ? ${base}`}>
+          <Input value={rate} onChangeText={(t) => setRate(t.replace(/[^0-9.]/g, ''))} keyboardType="decimal-pad" placeholder="18.20" />
+        </Field>
+        <Button kind="secondary" label="Agregar tipo de cambio" disabled={!rate} onPress={() => void update(async () => { await session.services.settings.addRate(session.ctx, { currency: rateCurrency, rate }); setRate(''); }, 'Tipo de cambio guardado')} />
+      </Card>
+      {error ? <Banner tone="negative">{error}</Banner> : null}
+
+      <SectionTitle title="Tus datos" />
+      <Card>
+        <Text variant="caption" tone="muted">
+          Siena guarda todo en este dispositivo (SQLite). No hay cuenta en la nube ni sincronización en esta versión, y no se envía nada a servicios externos.
+        </Text>
+        <Text variant="caption" tone="faint">Espacio: {session.workspace.name} · {session.user?.displayName}</Text>
+      </Card>
+    </Screen>
+  );
+}

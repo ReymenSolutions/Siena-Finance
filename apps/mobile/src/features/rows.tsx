@@ -8,7 +8,6 @@ import { Amount } from '../ui/money';
 import { Card, ListItem, ProgressBar, Row, Text } from '../ui/primitives';
 import { radius, usePalette } from '../ui/theme';
 import type { Lookups } from './lookups';
-import { categoryLabel } from './lookups';
 
 function Glyph({ text, color }: { text: string; color?: string }) {
   const p = usePalette();
@@ -45,7 +44,13 @@ export function TransactionRow({ tx, lookups, today }: { tx: Transaction; lookup
       break;
     default:
       title = tx.merchantName ?? category?.name ?? (tx.type === 'INCOME' ? 'Ingreso' : 'Gasto');
-      subtitle = `${tx.type === 'REFUND' ? 'Reembolso · ' : ''}${categoryLabel(tx.categoryId, lookups).split(' / ').pop()} · ${formatDay(tx.occurredOn, today)}`;
+      subtitle = [
+        tx.type === 'REFUND' ? 'Reembolso' : null,
+        tx.merchantName ? category?.name ?? 'Sin categoría' : tx.type === 'INCOME' ? 'Ingreso' : tx.type === 'EXPENSE' ? 'Gasto' : null,
+        formatDay(tx.occurredOn, today),
+      ]
+        .filter(Boolean)
+        .join(' · ');
       sign = tx.type === 'EXPENSE' ? -1 : 1;
   }
   return (
@@ -77,7 +82,7 @@ const INV_LABELS: Record<InvestmentTransaction['type'], string> = {
 };
 
 /** Investment operation in a list: "NBIS · 1 × $239" (spec §103, §110). */
-export function InvestmentRow({ tx, lookups, today }: { tx: InvestmentTransaction; lookups: Lookups; today: string }) {
+export function InvestmentRow({ tx, lookups, today, onPress }: { tx: InvestmentTransaction; lookups: Lookups; today: string; onPress?: () => void }) {
   const asset = tx.assetId ? lookups.assets.get(tx.assetId) : undefined;
   const detail =
     tx.type === 'BUY' || tx.type === 'SELL'
@@ -92,7 +97,7 @@ export function InvestmentRow({ tx, lookups, today }: { tx: InvestmentTransactio
       title={`${INV_LABELS[tx.type]} · ${asset?.symbol ?? 'Cuenta'}`}
       subtitle={`${detail ? `${detail} · ` : ''}${formatDay(tx.occurredOn, today)}`}
       leading={<Glyph text={tx.type === 'SELL' ? '↗' : tx.type === 'DIVIDEND' ? '✦' : '▲'} />}
-      onPress={asset ? () => router.push(`/asset/${asset.symbol}`) : undefined}
+      onPress={onPress ?? (asset ? () => router.push(`/asset/${asset.symbol}`) : undefined)}
       right={cash !== 0n ? <Amount minor={cash} currency={tx.currency} signed tone={cash > 0n ? 'positive' : 'default'} /> : null}
     />
   );

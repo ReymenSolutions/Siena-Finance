@@ -40,14 +40,14 @@ export function AddMenu({ visible, onClose }: { visible: boolean; onClose: () =>
               backgroundColor: p.surface,
               borderWidth: 1,
               borderColor: p.border,
-              padding: space.md,
+              padding: space.sm + 2,
               justifyContent: 'space-between',
               opacity: a.soon ? 0.45 : pressed ? 0.75 : 1,
             })}
           >
             <Text variant="title" tone="accent">{a.glyph}</Text>
             <View>
-              <Text variant="label" numberOfLines={2}>{a.label}</Text>
+              <Text variant="label" numberOfLines={2} style={{ fontSize: 12 }}>{a.label}</Text>
               {a.soon ? <Text variant="caption" tone="faint">{a.soon}</Text> : null}
             </View>
           </Pressable>

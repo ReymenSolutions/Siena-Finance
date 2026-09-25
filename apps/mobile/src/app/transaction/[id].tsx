@@ -1,0 +1,113 @@
+import { formatMinor, TRANSACTION_SOURCE_LABELS } from '@siena/domain';
+import type { TransactionId } from '@siena/domain';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
+import { View } from 'react-native';
+import { errorMessage } from '../../data/errors';
+import { formatLongDate } from '../../data/format';
+import { useData, useReady } from '../../data/session';
+import { buildLookups, categoryLabel } from '../../features/lookups';
+import { TransactionForm } from '../../features/transaction-form';
+import { ConfirmSheet, useToast } from '../../ui/feedback';
+import { Amount } from '../../ui/money';
+import { Banner, Button, Card, Divider, ListItem, Loading, Screen, Text } from '../../ui/primitives';
+
+const TYPE_LABEL = { EXPENSE: 'Gasto', INCOME: 'Ingreso', TRANSFER: 'Transferencia', REFUND: 'Reembolso', ADJUSTMENT: 'Ajuste de saldo' } as const;
+
+/** Movement detail (spec §111): edit, duplicate, delete with undo. */
+export default function TransactionDetail() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const session = useReady();
+  const toast = useToast();
+  const [editing, setEditing] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { data } = useData(async (s) => {
+    const snapshot = await s.services.finance.snapshot(s.ctx);
+    return { tx: snapshot.transactions.find((t) => t.id === id && t.deletedAt === null) ?? null, lookups: buildLookups(snapshot) };
+  }, [id]);
+
+  if (!data) return <Screen back title="Movimiento"><Loading /></Screen>;
+  const tx = data.tx;
+  if (!tx) return <Screen back title="Movimiento"><Text tone="muted">Este movimiento ya no existe.</Text></Screen>;
+  if (editing && tx.type !== 'TRANSFER') return <TransactionForm kind={tx.type === 'INCOME' ? 'INCOME' : 'EXPENSE'} existing={tx} />;
+
+  const l = data.lookups;
+  const account = l.accounts.get(tx.accountId);
+  const dest = tx.destinationAccountId ? l.accounts.get(tx.destinationAccountId) : undefined;
+  const negative = tx.type === 'EXPENSE' || (tx.type === 'ADJUSTMENT' && tx.adjustmentDirection === 'DECREASE');
+  const tags = tx.tagIds.map((t) => l.tags.get(t)?.name).filter(Boolean).map((n) => `#${n}`).join(' ');
+
+  const remove = async () => {
+    setConfirm(false);
+    try {
+      await session.services.transactions.deleteTransaction(session.ctx, tx.id as TransactionId);
+      toast({ message: 'Movimiento eliminado', action: { label: 'Deshacer', onPress: () => void session.services.transactions.restoreTransaction(session.ctx, tx.id).then(session.refresh) } });
+      session.refresh();
+      router.back();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+
+  const rows: [string, string | null][] = [
+    ['Tipo', TYPE_LABEL[tx.type]],
+    ['Fecha', `${formatLongDate(tx.occurredOn)} · ${new Date(tx.occurredAt).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}`],
+    ['Cuenta', dest ? `${account?.name} → ${dest.name}` : account?.name ?? null],
+    ['Categoría', tx.type === 'TRANSFER' ? null : categoryLabel(tx.categoryId, l)],
+    ['Comercio', tx.merchantName],
+    ['Etiquetas', tags || null],
+    ['Notas', tx.note],
+    ['Origen', TRANSACTION_SOURCE_LABELS[tx.source]],
+    ['Tipo de cambio', tx.exchangeRate ? `${tx.exchangeRate} ${session.workspace.baseCurrency}/${tx.currency}` : null],
+  ];
+
+  return (
+    <Screen back title="Movimiento">
+      <Card>
+        <Text variant="label" tone="muted">{tx.merchantName ?? TYPE_LABEL[tx.type]}</Text>
+        <Amount minor={negative ? -tx.amountMinor : tx.amountMinor} currency={tx.currency} signed={tx.type !== 'TRANSFER'} variant="display" />
+        {tx.destinationAmountMinor !== null && dest && dest.currency !== tx.currency ? (
+          <Text tone="muted">Recibido: <Amount minor={tx.destinationAmountMinor} currency={dest.currency} /></Text>
+        ) : null}
+        {tx.baseAmountMinor !== null && tx.currency !== session.workspace.baseCurrency ? (
+          <Text tone="muted">≈ <Amount minor={tx.baseAmountMinor} currency={session.workspace.baseCurrency} /> al registrarse</Text>
+        ) : null}
+      </Card>
+      <Card>
+        {rows
+          .filter(([, v]) => v)
+          .map(([label, value], i) => (
+            <View key={label}>
+              {i > 0 ? <Divider /> : null}
+              <ListItem title={value!} subtitle={label} />
+            </View>
+          ))}
+      </Card>
+      {error ? <Banner tone="negative">{error}</Banner> : null}
+      {tx.type === 'EXPENSE' || tx.type === 'INCOME' || tx.type === 'REFUND' ? <Button kind="secondary" icon="gear" label="Editar" onPress={() => setEditing(true)} /> : null}
+      {tx.type === 'EXPENSE' || tx.type === 'INCOME' ? (
+        <Button
+          kind="secondary"
+          label="Duplicar"
+          onPress={() =>
+            router.push({
+              pathname: tx.type === 'INCOME' ? '/income/new' : '/expense/new',
+              params: { amount: formatMinor(tx.amountMinor, tx.currency), merchant: tx.merchantName ?? '', categoryId: tx.categoryId ?? '', accountId: tx.accountId },
+            } as never)
+          }
+        />
+      ) : null}
+      {tx.type === 'TRANSFER' ? <Text variant="caption" tone="muted">Para corregir una transferencia, elimínala y regístrala de nuevo.</Text> : null}
+      <Button kind="danger" icon="trash" label="Eliminar" onPress={() => setConfirm(true)} />
+      <ConfirmSheet
+        visible={confirm}
+        title="¿Eliminar movimiento?"
+        message="Se recalcularán saldos, presupuestos y patrimonio. Podrás deshacerlo durante unos segundos."
+        confirmLabel="Eliminar"
+        onConfirm={remove}
+        onClose={() => setConfirm(false)}
+      />
+    </Screen>
+  );
+}
