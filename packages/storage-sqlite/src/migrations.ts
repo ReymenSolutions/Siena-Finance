@@ -352,3 +352,34 @@ export function migrate(db: SqlDriver, migrations: readonly Migration[] = MIGRAT
   }
   return ran;
 }
+
+/** Async variant of the driver, used where synchronous calls are costly (expo-sqlite on web). */
+export interface AsyncSqlDriver {
+  exec(sql: string): Promise<void>;
+  all(sql: string): Promise<Record<string, unknown>[]>;
+  run(sql: string, params: readonly (string | number)[]): Promise<void>;
+}
+
+/**
+ * Same semantics as `migrate`, over an async connection. Each migration runs
+ * in its own transaction.
+ */
+export async function migrateAsync(db: AsyncSqlDriver, migrations: readonly Migration[] = MIGRATIONS): Promise<number[]> {
+  await db.exec('CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)');
+  const applied = new Set((await db.all('SELECT version FROM schema_migrations')).map((r) => Number(r.version)));
+  const ran: number[] = [];
+  for (const m of [...migrations].sort((a, b) => a.version - b.version)) {
+    if (applied.has(m.version)) continue;
+    await db.exec('BEGIN');
+    try {
+      await db.exec(m.sql);
+      await db.run('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)', [m.version, m.name, new Date().toISOString()]);
+      await db.exec('COMMIT');
+    } catch (error) {
+      await db.exec('ROLLBACK');
+      throw error;
+    }
+    ran.push(m.version);
+  }
+  return ran;
+}

@@ -1,6 +1,6 @@
 import { runLedgerStoreContract } from '@siena/domain/testing';
 import { describe, expect, it } from 'vitest';
-import { MIGRATIONS, migrate, SqliteStore } from '../src';
+import { MIGRATIONS, migrate, migrateAsync, SqliteStore } from '../src';
 import { openNodeSqlite } from '../src/node-driver';
 
 runLedgerStoreContract('SqliteStore', async () => {
@@ -59,5 +59,17 @@ describe('SQLite schema', () => {
     const liquidity = db.all('SELECT id, include_in_liquidity FROM accounts ORDER BY id').map((r) => Number(r.include_in_liquidity));
     expect(liquidity).toEqual([1, 0]);
     expect(Number(db.get('PRAGMA foreign_key_check')?.length ?? 0)).toBe(0);
+  });
+
+  it('migrates identically through the async path', async () => {
+    const db = openNodeSqlite();
+    const asyncDb = {
+      exec: async (sql: string) => db.exec(sql),
+      all: async (sql: string) => db.all(sql),
+      run: async (sql: string, params: readonly (string | number)[]) => void db.run(sql, params),
+    };
+    expect(await migrateAsync(asyncDb)).toEqual([1, 2]);
+    expect(await migrateAsync(asyncDb)).toEqual([]);
+    expect(migrate(db)).toEqual([]);
   });
 });

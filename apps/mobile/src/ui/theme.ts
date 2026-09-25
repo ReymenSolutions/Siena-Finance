@@ -21,7 +21,10 @@ export interface Palette {
   readonly accentSoft: string;
   /** Accent used as foreground on bg/surface (text, links, icons, borders); always ≥ 4.5:1. */
   readonly accentInk: string;
+  /** Financial gains and income. Kept apart from the lime brand accent. */
   readonly positive: string;
+  /** Decorative highlight, e.g. the quick-entry bolt. */
+  readonly highlight: string;
   readonly warning: string;
   readonly negative: string;
   readonly overlay: string;
@@ -29,21 +32,23 @@ export interface Palette {
 
 export const light: Palette = {
   scheme: 'light',
-  bg: '#F7F6F3',
+  bg: '#F7F5F0',
   surface: '#FFFFFF',
-  surface2: '#F0EEE9',
-  border: '#E6E2DA',
-  text: '#1D2125',
+  surface2: '#EFECE6',
+  border: '#E7E2DA',
+  text: '#1D2022',
   textMuted: '#5F6670',
   textFaint: '#8E949B',
-  // Pistacho suave. #B7E000 is too light to be read as text (1.4:1 on bg),
-  // so foreground uses accentInk, a darker pistachio of the same hue (5.0:1).
-  accent: '#B7E000',
-  accentPressed: '#9ACD00',
-  accentText: '#1F2937',
-  accentSoft: '#F0F9D7',
+  // Lima (pistacho). Too light to be read as text on cream, so accent-coloured
+  // foreground uses accentInk, a deeper lime of the same hue (5.0:1).
+  accent: '#A7DF00',
+  accentPressed: '#95C900',
+  accentText: '#1D2022',
+  accentSoft: '#EFF8D1',
   accentInk: '#587300',
-  positive: '#1F7A45',
+  // #22C77A family, deepened for text on cream (4.9:1; #22C77A itself is 2.0:1).
+  positive: '#0F7A4B',
+  highlight: '#F2B233',
   warning: '#A15C07',
   negative: '#C24141',
   overlay: 'rgba(20,22,24,0.38)',
@@ -51,20 +56,21 @@ export const light: Palette = {
 
 export const dark: Palette = {
   scheme: 'dark',
-  bg: '#0C0D0E',
-  surface: '#16181A',
-  surface2: '#1E2124',
-  border: '#2A2E32',
-  text: '#F1F1EE',
+  bg: '#0B0D0E',
+  surface: '#171A1C',
+  surface2: '#1F2325',
+  border: '#2A2E31',
+  text: '#F4F4F2',
   textMuted: '#A3A9B0',
   textFaint: '#72787F',
-  // Verde neón: readable as text on the dark surfaces (15.8:1), so it is also the ink.
-  accent: '#A7FF3F',
-  accentPressed: '#84E700',
-  accentText: '#1F2937',
-  accentSoft: 'rgba(167,255,63,0.14)',
-  accentInk: '#A7FF3F',
-  positive: '#5BD68A',
+  // Lima neón: readable as text on the dark surfaces (15.9:1), so it is also the ink.
+  accent: '#AFFF2F',
+  accentPressed: '#9CE621',
+  accentText: '#1D2022',
+  accentSoft: '#223015',
+  accentInk: '#AFFF2F',
+  positive: '#22C77A',
+  highlight: '#F2B233',
   warning: '#F4B740',
   negative: '#F08080',
   overlay: 'rgba(0,0,0,0.6)',

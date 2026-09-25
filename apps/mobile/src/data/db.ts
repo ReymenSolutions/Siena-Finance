@@ -1,6 +1,7 @@
 import type { SqlDriver, SqlValue } from '@siena/storage-sqlite';
-import { migrate, SqliteStore } from '@siena/storage-sqlite';
+import { migrate, migrateAsync, SqliteStore } from '@siena/storage-sqlite';
 import { openDatabaseAsync, openDatabaseSync } from 'expo-sqlite';
+import Storage from 'expo-sqlite/kv-store';
 import { Platform } from 'react-native';
 
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
@@ -34,14 +35,21 @@ export function openExpoDriver(name = 'siena.db'): SqlDriver {
 }
 
 /**
- * On web, expo-sqlite runs in a worker; its synchronous API times out if the
- * very first call has to wait for the WebAssembly engine to boot, so the
- * worker is warmed up asynchronously first.
+ * On web, expo-sqlite runs in a worker and each synchronous call only waits a
+ * few milliseconds before failing with "Sync operation timeout". Anything slow
+ * (booting the WebAssembly engine, creating the schema on a fresh database)
+ * therefore runs through the async API first; only fast queries use the sync API.
  */
 export async function openStore(name = 'siena.db'): Promise<SqliteStore> {
   if (Platform.OS === 'web') {
     const warm = await openDatabaseAsync(name);
     await warm.execAsync('PRAGMA foreign_keys = ON;');
+    await migrateAsync({
+      exec: (sql) => warm.execAsync(sql),
+      all: (sql) => warm.getAllAsync<Record<string, unknown>>(sql),
+      run: async (sql, params) => void (await warm.runAsync(sql, [...params])),
+    });
+    await Storage.getItemAsync('siena.userId');
   }
   const driver = openExpoDriver(name);
   migrate(driver);

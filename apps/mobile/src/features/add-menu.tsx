@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { Pressable, View } from 'react-native';
 import { Sheet } from '../ui/feedback';
+import { Icon } from '../ui/Icon';
 import { Text } from '../ui/primitives';
 import { radius, space, usePalette } from '../ui/theme';
 
@@ -10,7 +11,7 @@ const ACTIONS: { label: string; glyph: string; href?: string; soon?: string }[] 
   { label: 'Transferencia', glyph: '⇄', href: '/transfer/new' },
   { label: 'Compra de acción', glyph: '▲', href: '/investment/buy' },
   { label: 'Venta de acción', glyph: '↗', href: '/investment/sell' },
-  { label: 'Registro rápido', glyph: '⚡', href: '/quick' },
+  { label: 'Registro rápido', glyph: 'bolt', href: '/quick' },
   { label: 'Frecuente', glyph: '★', href: '/frequent' },
   { label: 'Hablar con Siena', glyph: '🎙', soon: 'Alpha 0.2' },
   { label: 'Escanear recibo', glyph: '⌗', soon: 'Alpha 0.2' },
@@ -45,7 +46,7 @@ export function AddMenu({ visible, onClose }: { visible: boolean; onClose: () =>
               opacity: a.soon ? 0.45 : pressed ? 0.75 : 1,
             })}
           >
-            <Text variant="title" tone="accent">{a.glyph}</Text>
+            {a.glyph === 'bolt' ? <Icon name="bolt" size={26} color={p.highlight} /> : <Text variant="title" tone="accent">{a.glyph}</Text>}
             <View>
               <Text variant="label" numberOfLines={2} style={{ fontSize: 12 }}>{a.label}</Text>
               {a.soon ? <Text variant="caption" tone="faint">{a.soon}</Text> : null}

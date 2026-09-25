@@ -13,7 +13,7 @@ import { radius, space, usePalette } from '../../ui/theme';
 
 const NEXT_PRIVACY: Record<PrivacyLevel, PrivacyLevel> = { normal: 'amounts', amounts: 'full', full: 'normal' };
 
-function QuickAction({ label, glyph, href }: { label: string; glyph: string; href: string }) {
+function QuickAction({ label, glyph, href, icon }: { label: string; glyph?: string; href: string; icon?: 'bolt' }) {
   const p = usePalette();
   return (
     <Pressable
@@ -22,7 +22,7 @@ function QuickAction({ label, glyph, href }: { label: string; glyph: string; hre
       onPress={() => router.push(href as never)}
       style={({ pressed }) => ({ flex: 1, alignItems: 'center', gap: 6, paddingVertical: space.md, borderRadius: radius.md, backgroundColor: p.surface, borderWidth: 1, borderColor: p.border, opacity: pressed ? 0.75 : 1 })}
     >
-      <Text variant="heading" tone="accent">{glyph}</Text>
+      {icon ? <Icon name={icon} size={22} color={p.highlight} /> : <Text variant="heading" tone="accent">{glyph}</Text>}
       <Text variant="caption">{label}</Text>
     </Pressable>
   );
@@ -119,7 +119,7 @@ export default function Home() {
             <QuickAction label="Gasto" glyph="−" href="/expense/new" />
             <QuickAction label="Ingreso" glyph="+" href="/income/new" />
             <QuickAction label="Acción" glyph="▲" href="/investment/buy" />
-            <QuickAction label="Rápido" glyph="⚡" href="/quick" />
+            <QuickAction label="Rápido" icon="bolt" href="/quick" />
           </Row>
 
           <Card onPress={() => router.push('/stats')} accessibilityLabel="Resumen del mes">

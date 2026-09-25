@@ -17,7 +17,7 @@
     "android": {
       "package": "app.siena.finance",
       "adaptiveIcon": {
-        "backgroundColor": "#B7E000",
+        "backgroundColor": "#A7DF00",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -29,8 +29,8 @@
       "output": "single",
       "name": "Siena",
       "shortName": "Siena",
-      "themeColor": "#B7E000",
-      "backgroundColor": "#F7F6F3",
+      "themeColor": "#A7DF00",
+      "backgroundColor": "#F7F5F0",
       "display": "standalone"
     },
     "plugins": [
