@@ -10,6 +10,7 @@ import { parseMoney } from '../shared/money';
 import { amountField, localDateField } from '../shared/schemas';
 import { newSyncMetadata } from '../shared/sync';
 import { parseInput } from '../shared/validation';
+import { evaluateBudgetAlerts, todayFor } from './alerts';
 import type { Budget } from './model';
 import { BUDGET_PERIODS } from './model';
 
@@ -49,9 +50,12 @@ export class BudgetService {
       ...fields,
       ...newSyncMetadata(this.deps.clock),
     };
-    await repos.budgets.save(budget);
-    await recordAudit(this.deps, ctx, repos, 'CREATE', 'budget', budget.id);
-    return budget;
+    return this.deps.store.atomically(async () => {
+      await repos.budgets.save(budget);
+      await recordAudit(this.deps, ctx, repos, 'CREATE', 'budget', budget.id);
+      await this.alert(ctx, budget);
+      return budget;
+    });
   }
 
   async updateBudget(ctx: AccessContext, id: BudgetId, input: z.input<typeof budgetInput>): Promise<Budget> {
@@ -60,9 +64,13 @@ export class BudgetService {
     const budget = await repos.budgets.get(id);
     if (!budget || budget.deletedAt !== null) throw new DomainError('NOT_FOUND', 'Presupuesto no encontrado');
     const updated = touch(budget, this.deps.clock, await this.validate(ctx, input));
-    await repos.budgets.save(updated);
-    await recordAudit(this.deps, ctx, repos, 'UPDATE', 'budget', id);
-    return updated;
+    return this.deps.store.atomically(async () => {
+      await repos.budgets.save(updated);
+      await recordAudit(this.deps, ctx, repos, 'UPDATE', 'budget', id);
+      // A lower amount or a new threshold can already be reached.
+      await this.alert(ctx, updated);
+      return updated;
+    });
   }
 
   async deleteBudget(ctx: AccessContext, id: BudgetId): Promise<void> {
@@ -72,6 +80,12 @@ export class BudgetService {
     if (!budget || budget.deletedAt !== null) throw new DomainError('NOT_FOUND', 'Presupuesto no encontrado');
     await repos.budgets.save(touch(budget, this.deps.clock, { deletedAt: this.deps.clock.now().toISOString() }));
     await recordAudit(this.deps, ctx, repos, 'DELETE', 'budget', id);
+  }
+
+  /** Alerts for the current period (or the custom range) of a budget that was just created or edited. */
+  private async alert(ctx: AccessContext, budget: Budget): Promise<void> {
+    const dates = [todayFor(this.deps), ...(budget.customStart ? [budget.customStart] : [])];
+    await evaluateBudgetAlerts(this.deps, ctx, this.deps.store.forWorkspace(ctx), dates);
   }
 
   private async validate(ctx: AccessContext, input: z.input<typeof budgetInput>) {

@@ -1,7 +1,7 @@
 import { applyAmountEdit, formatAmountInput, minorUnitExponent, missingAmountDecimals } from '@siena/domain';
-import { useRef, useState } from 'react';
+import { useReducer, useRef, useState } from 'react';
 import type { StyleProp, TextStyle } from 'react-native';
-import { Platform, Pressable, Text as RNText, TextInput } from 'react-native';
+import { Platform, Pressable, Text as RNText, TextInput, View } from 'react-native';
 import { useSession } from '../data/session';
 import { formatMoney, maskMoney } from '../data/format';
 import { Input, Text } from './primitives';
@@ -59,10 +59,17 @@ function decimalsFor(currency: string): number {
 /**
  * Amount-first input (spec §161). The person types plain digits; the field
  * shows `$5,000.00 MXN` as they go: thousands separators are live, the
- * decimals not typed yet and the currency code are drawn around the text in
- * the muted tone, so they are never part of what is edited. `value` and
- * `onChange` carry the canonical raw amount (`5000.5`), which the services
- * turn into integer minor units.
+ * decimals not typed yet and the currency code are drawn in the muted tone,
+ * so they are never part of what is edited. `value` and `onChange` carry the
+ * canonical raw amount (`5000.5`), which the services turn into integer minor
+ * units.
+ *
+ * No flicker: what the eye sees is a Text drawn in the same render as the
+ * value. The real TextInput sits underneath with transparent text and only
+ * provides the caret and the keyboard, so the native field's intermediate
+ * states (the unformatted `5000` before JS answers, a rejected letter) are
+ * never visible, nothing is measured after layout, and the caret is only
+ * moved when an edit happens in the middle of the number.
  */
 export function MoneyInput({
   value,
@@ -86,7 +93,8 @@ export function MoneyInput({
   const input = useRef<TextInput>(null);
   const [focused, setFocused] = useState(false);
   const [selection, setSelection] = useState<{ start: number; end: number } | undefined>(undefined);
-  const [textWidth, setTextWidth] = useState(0);
+  // Re-render once when a keystroke is rejected, so the native field drops it.
+  const [, reconcile] = useReducer((n: number) => n + 1, 0);
 
   const formatted = formatAmountInput(value);
   const missing = missingAmountDecimals(value, decimals);
@@ -94,6 +102,7 @@ export function MoneyInput({
   const fontSize = amountFontSize(1 + formatted.length + missing.length + 1 + code.length);
   const font = { fontSize, fontWeight: '700' as const, fontVariant: ['tabular-nums' as const] };
   const autoTone = empty || focused ? p.textFaint : p.text;
+  const webFocus = focused && Platform.OS === 'web';
 
   return (
     <Pressable
@@ -102,65 +111,58 @@ export function MoneyInput({
       style={{
         minHeight: 72,
         borderRadius: radius.md,
-        borderWidth: focused && Platform.OS === 'web' ? 2 : 1,
-        borderColor: focused && Platform.OS === 'web' ? p.text : p.border,
+        borderWidth: webFocus ? 2 : 1,
+        borderColor: webFocus ? p.text : p.border,
         backgroundColor: p.surface,
-        paddingHorizontal: focused && Platform.OS === 'web' ? space.md - 1 : space.md,
+        paddingHorizontal: webFocus ? space.md - 1 : space.md,
         flexDirection: 'row',
         alignItems: 'center',
         overflow: 'hidden',
       }}
     >
       <RNText style={[font, { color: empty ? p.textFaint : p.text }]} maxFontSizeMultiplier={1.4}>$</RNText>
-      <TextInput
-        ref={input}
-        value={formatted}
-        autoFocus={autoFocus}
-        accessibilityLabel={accessibilityLabel}
-        accessibilityHint={`Monto en ${code}`}
-        keyboardType={allowNegative ? 'numbers-and-punctuation' : 'decimal-pad'}
-        inputMode="decimal"
-        maxFontSizeMultiplier={1.4}
-        selection={selection}
-        onSelectionChange={(e) => setSelection(e.nativeEvent.selection)}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        onChangeText={(text) => {
-          const edit = applyAmountEdit(formatted, text, { decimals, allowNegative });
-          // Always re-render so a rejected character is removed from the native text.
-          setSelection({ start: edit.caret, end: edit.caret });
-          if (edit.raw !== value) onChange(edit.raw);
-        }}
-        style={[
-          font,
-          {
-            color: p.text,
-            padding: 0,
-            margin: 0,
-            // Grows with the text so the decimals and the currency sit right after it.
-            // (+2 leaves room for the caret at the end while editing.)
-            width: textWidth + 2,
-            maxWidth: '100%',
-          },
-          Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : null,
-        ]}
-      />
-      <RNText style={[font, { color: autoTone }]} maxFontSizeMultiplier={1.4} numberOfLines={1}>
-        {missing}
-        <RNText style={{ color: p.textFaint }}> {code}</RNText>
-      </RNText>
-      {/* Invisible copy of the text, measured to size the input. */}
-      <RNText
-        aria-hidden
-        importantForAccessibility="no-hide-descendants"
-        pointerEvents="none"
-        maxFontSizeMultiplier={1.4}
-        numberOfLines={1}
-        onLayout={(e) => setTextWidth(Math.ceil(e.nativeEvent.layout.width))}
-        style={[font, { position: 'absolute', left: 0, top: 0, opacity: 0 }]}
-      >
-        {formatted}
-      </RNText>
+      <View style={{ flex: 1, justifyContent: 'center' }}>
+        <RNText
+          aria-hidden
+          importantForAccessibility="no-hide-descendants"
+          pointerEvents="none"
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.4}
+          style={[font, { position: 'absolute', left: 0, right: 0, color: p.text }]}
+        >
+          {formatted}
+          <RNText style={{ color: autoTone }}>{missing}</RNText>
+          <RNText style={{ color: p.textFaint }}> {code}</RNText>
+        </RNText>
+        <TextInput
+          ref={input}
+          value={formatted}
+          autoFocus={autoFocus}
+          accessibilityLabel={accessibilityLabel}
+          accessibilityHint={`Monto en ${code}`}
+          keyboardType={allowNegative ? 'numbers-and-punctuation' : 'decimal-pad'}
+          inputMode="decimal"
+          maxFontSizeMultiplier={1.4}
+          selection={selection}
+          selectionColor={p.text}
+          cursorColor={p.text}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          onChangeText={(text) => {
+            const edit = applyAmountEdit(formatted, text, { decimals, allowNegative });
+            // Typing at the end (the usual case) leaves the caret alone; only a
+            // mid-number edit places it next to the digit just typed.
+            setSelection(edit.caret === edit.formatted.length ? undefined : { start: edit.caret, end: edit.caret });
+            if (edit.raw !== value) onChange(edit.raw);
+            else if (text !== edit.formatted) reconcile();
+          }}
+          style={[
+            font,
+            { color: 'transparent', padding: 0, margin: 0, width: '100%' },
+            Platform.OS === 'web' ? ({ outlineStyle: 'none', caretColor: p.text } as object) : null,
+          ]}
+        />
+      </View>
     </Pressable>
   );
 }

@@ -10,6 +10,9 @@ import { CategoryService } from '../ledger/category-service';
 import type { Transaction } from '../ledger/model';
 import type { LedgerStore } from '../ledger/repositories';
 import { TransactionService } from '../ledger/transaction-service';
+import { BudgetService } from '../budgets/service';
+import { NotificationService } from '../notifications/service';
+import type { NotificationId } from '../shared/ids';
 import { isDomainError } from '../shared/errors';
 import { createTestEnv } from './env';
 import { parseBackup, serializeBackup } from '../backup/format';
@@ -55,7 +58,9 @@ function setup(harness: StoreHarness) {
     return { user, workspace, ctx };
   }
 
-  return { ...harness, workspaces, accounts, categories, transactions, local, newOwner };
+  const budgets = new BudgetService(deps);
+  const notifications = new NotificationService(deps);
+  return { ...harness, workspaces, accounts, categories, transactions, budgets, notifications, local, newOwner };
 }
 
 /**
@@ -262,6 +267,7 @@ export function runLedgerStoreContract(name: string, makeHarness: () => Promise<
       const rule = await s.recurring.createRule(env.ctx, { name: 'Netflix', type: 'EXPENSE', amount: '299', accountId: bank.id, frequency: 'MONTHLY', startOn: '2026-09-10', isSubscription: true });
       await s.transactions.recordOccurrence(env.ctx, rule, '2026-09-10');
       await s.budgets.createBudget(env.ctx, { name: 'Comida', scope: 'CATEGORIES', categoryIds: [food.id], amount: '4000', period: 'MONTHLY' });
+      await s.budgets.createBudget(env.ctx, { name: 'General', scope: 'GLOBAL', amount: '3000', period: 'MONTHLY', alertThresholds: [50] });
       await s.investments.recordBuy(env.ctx, { accountId: ib.id, symbol: 'NBIS', quantity: '1.63519', unitPrice: '195', occurredOn: '2026-09-01' });
       await s.investments.recordSell(env.ctx, { accountId: ib.id, symbol: 'NBIS', quantity: '0.5', unitPrice: '247', occurredOn: '2026-09-05' });
       await s.investments.setPrice(env.ctx, 'NBIS', '239.123456');
@@ -293,6 +299,14 @@ export function runLedgerStoreContract(name: string, makeHarness: () => Promise<
       }
       expect([...sb.positions.values()]).toEqual([...sa.positions.values()]);
       expect(sb.settings).toMatchObject({ protectedReserveMinor: 500000n, defaultAccountId: a.bank.id });
+      // Notification history travels too, addressed to whoever restores it.
+      const [na, nb] = await Promise.all([a.env.services.notifications.list(a.env.ctx), b.services.notifications.list(b.ctx)]);
+      expect(na.map((n) => n.title)).toEqual(['Presupuesto de General al 50%']);
+      expect(nb.map((n) => [n.id, n.title, n.readAt])).toEqual(na.map((n) => [n.id, n.title, n.readAt]));
+      expect(nb.every((n) => n.recipientUserId === b.user.id)).toBe(true);
+      // The restored alert keeps counting as notified: the next expense does not repeat it.
+      await b.services.transactions.recordExpense(b.ctx, { accountId: a.bank.id, amount: '10' });
+      expect(await b.services.notifications.unreadCount(b.ctx)).toBe(1);
       // Soft-deleted rows travel too (so deletions propagate between devices).
       expect((await b.services.transactions.listTransactions(b.ctx, { includeDeleted: true })).some((t) => t.id === a.deleted.id && t.deletedAt !== null)).toBe(true);
     });
@@ -431,6 +445,178 @@ export function runLedgerStoreContract(name: string, makeHarness: () => Promise<
       await authorize(s.identity, principal, shared.id);
       await s.workspaces.revokeMember(aShared, b.user.id);
       await expectCode(authorize(s.identity, principal, shared.id), 'NOT_FOUND');
+    });
+  });
+
+  describe(`${name}: budget alerts and notifications`, () => {
+    async function budgetEnv() {
+      const s = setup(await makeHarness());
+      const a = await s.newOwner('Ana');
+      await s.categories.seedDefaults(a.ctx);
+      const bank = await s.accounts.createAccount(a.ctx, { name: 'BBVA', type: 'DEBIT', currency: 'MXN', openingBalance: '50000' });
+      const food = (await s.categories.listCategories(a.ctx)).find((c) => c.name === 'Comida')!;
+      const budget = await s.budgets.createBudget(a.ctx, {
+        name: 'Comida',
+        scope: 'CATEGORIES',
+        categoryIds: [food.id],
+        amount: '10000',
+        period: 'MONTHLY',
+        alertThresholds: [50, 75, 90, 100],
+      });
+      const spend = (amount: string, occurredOn = '2026-09-15') =>
+        s.transactions.recordExpense(a.ctx, { accountId: bank.id, categoryId: food.id, amount, occurredOn });
+      const inbox = async () => (await s.notifications.list(a.ctx)).map((n) => n.title).sort();
+      return { s, a, bank, food, budget, spend, inbox };
+    }
+
+    it('alerts once per threshold as spending crosses 50, 75, 90 and 100%', async () => {
+      const { s, a, budget, spend, inbox } = await budgetEnv();
+      await spend('4999.99');
+      expect(await s.notifications.unreadCount(a.ctx)).toBe(0);
+      await spend('0.01'); // exactly 5,000 → 50%
+      expect(await inbox()).toEqual(['Presupuesto de Comida al 50%']);
+      await spend('100'); // 51%: nothing new
+      expect(await s.notifications.unreadCount(a.ctx)).toBe(1);
+      await spend('2400'); // 75%
+      await spend('1500'); // 90%
+      await spend('1000'); // 100%
+      expect(await inbox()).toEqual([
+        'Presupuesto de Comida al 100%',
+        'Presupuesto de Comida al 50%',
+        'Presupuesto de Comida al 75%',
+        'Presupuesto de Comida al 90%',
+      ]);
+      const [latest] = await s.notifications.list(a.ctx, { limit: 1 });
+      expect(latest).toMatchObject({
+        type: 'BUDGET_THRESHOLD',
+        relatedEntityType: 'budget',
+        relatedEntityId: budget.id,
+        message: 'Has utilizado $10,000.00 MXN de tu presupuesto de $10,000.00 MXN.',
+        readAt: null,
+      });
+      await spend('450');
+      const exceeded = (await s.notifications.list(a.ctx)).find((n) => n.type === 'BUDGET_EXCEEDED')!;
+      expect(exceeded.title).toBe('Presupuesto de Comida excedido');
+      expect(exceeded.message).toContain('te pasaste por $450.00 MXN');
+      await spend('10');
+      expect(await s.notifications.unreadCount(a.ctx)).toBe(5);
+    });
+
+    it('reports every threshold crossed by a single movement', async () => {
+      const { s, a, spend, inbox } = await budgetEnv();
+      await spend('4000'); // 40%
+      await spend('4000'); // 80%
+      expect(await inbox()).toEqual(['Presupuesto de Comida al 50%', 'Presupuesto de Comida al 75%']);
+      expect(await s.notifications.unreadCount(a.ctx)).toBe(2);
+    });
+
+    it('respects only the enabled thresholds and ignores uncovered spending', async () => {
+      const { s, a, bank, budget, spend, inbox } = await budgetEnv();
+      await s.budgets.updateBudget(a.ctx, budget.id, {
+        name: 'Comida', scope: 'CATEGORIES', categoryIds: [...budget.categoryIds], amount: '10000', period: 'MONTHLY', alertThresholds: [90],
+      });
+      await s.transactions.recordExpense(a.ctx, { accountId: bank.id, amount: '9500' }); // uncategorised: not in this budget
+      await spend('8000');
+      expect(await inbox()).toEqual([]);
+      await spend('1000');
+      expect(await inbox()).toEqual(['Presupuesto de Comida al 90%']);
+    });
+
+    it('edits and deletes: new thresholds alert, lowered spending never duplicates', async () => {
+      const { s, a, spend, inbox } = await budgetEnv();
+      const tx = await spend('3000');
+      await s.transactions.updateTransaction(a.ctx, tx.id, { amount: '7600' }); // edit 30% → 76%
+      expect(await inbox()).toEqual(['Presupuesto de Comida al 50%', 'Presupuesto de Comida al 75%']);
+      await s.transactions.deleteTransaction(a.ctx, tx.id); // back to 0%
+      expect(await s.notifications.unreadCount(a.ctx)).toBe(2);
+      await s.transactions.restoreTransaction(a.ctx, tx.id); // 76% again: already notified
+      await spend('7600');
+      expect(await inbox()).toEqual([
+        'Presupuesto de Comida al 100%',
+        'Presupuesto de Comida al 50%',
+        'Presupuesto de Comida al 75%',
+        'Presupuesto de Comida al 90%',
+        'Presupuesto de Comida excedido',
+      ]);
+    });
+
+    it('moving a movement to another month evaluates both periods', async () => {
+      const { s, a, spend } = await budgetEnv();
+      const tx = await spend('6000', '2026-09-10');
+      await s.transactions.updateTransaction(a.ctx, tx.id, { occurredOn: '2026-10-05' });
+      const keys = (await s.notifications.list(a.ctx)).map((n) => String(n.metadata.periodStart)).sort();
+      expect(keys).toEqual(['2026-09-01', '2026-10-01']);
+    });
+
+    it('starts over in a new budget period', async () => {
+      const { s, a, spend, inbox } = await budgetEnv();
+      await spend('8000', '2026-09-20');
+      await spend('8000', '2026-10-02');
+      expect(await inbox()).toEqual([
+        'Presupuesto de Comida al 50%',
+        'Presupuesto de Comida al 50%',
+        'Presupuesto de Comida al 75%',
+        'Presupuesto de Comida al 75%',
+      ]);
+      const periods = (await s.notifications.list(a.ctx)).map((n) => `${String(n.metadata.periodStart)}:${String(n.metadata.threshold)}`);
+      expect(new Set(periods).size).toBe(4);
+    });
+
+    it('lowering a budget amount alerts right away', async () => {
+      const { s, a, budget, spend, inbox } = await budgetEnv();
+      await spend('4000');
+      await s.budgets.updateBudget(a.ctx, budget.id, {
+        name: 'Comida', scope: 'CATEGORIES', categoryIds: [...budget.categoryIds], amount: '5000', period: 'MONTHLY', alertThresholds: [50, 75, 90, 100],
+      });
+      expect(await inbox()).toEqual(['Presupuesto de Comida al 50%', 'Presupuesto de Comida al 75%']);
+    });
+
+    it('read state is persisted and the unread count is derived from the rows', async () => {
+      const { s, a, spend } = await budgetEnv();
+      await spend('9500');
+      const all = await s.notifications.list(a.ctx);
+      expect(all).toHaveLength(3);
+      expect(await s.notifications.unreadCount(a.ctx)).toBe(3);
+      await s.notifications.markRead(a.ctx, all[0]!.id);
+      await s.notifications.markRead(a.ctx, all[0]!.id); // idempotent
+      expect(await s.notifications.unreadCount(a.ctx)).toBe(2);
+      expect((await s.notifications.list(a.ctx, { unreadOnly: true })).map((n) => n.id)).not.toContain(all[0]!.id);
+      // A fresh service over the same store (app restart) sees the same state.
+      const again = new NotificationService({ store: s.store, identity: s.identity, ids: uuidv7Generator, clock });
+      expect(await again.unreadCount(a.ctx)).toBe(2);
+      await again.markUnread(a.ctx, all[0]!.id);
+      expect(await again.unreadCount(a.ctx)).toBe(3);
+      expect(await again.markAllRead(a.ctx)).toBe(3);
+      expect(await again.unreadCount(a.ctx)).toBe(0);
+      await expectCode(again.markRead(a.ctx, uuidv7Generator.next() as NotificationId), 'NOT_FOUND');
+    });
+
+    it('notifies every member of a shared workspace, each with their own read state', async () => {
+      const s = setup(await makeHarness());
+      const a = await s.newOwner('Ana');
+      const b = await s.newOwner('Beto');
+      const shared = await s.workspaces.createSharedWorkspace(a.user.id, { name: 'Casa', baseCurrency: 'MXN' });
+      const aShared = await authorize(s.identity, s.local(a.user.id), shared.id);
+      await s.workspaces.addMember(aShared, b.user.id, 'EDITOR');
+      const bShared = await authorize(s.identity, s.local(b.user.id), shared.id);
+      const acct = await s.accounts.createAccount(aShared, { name: 'Casa', type: 'DEBIT', currency: 'MXN', openingBalance: '10000' });
+      await s.budgets.createBudget(aShared, { name: 'Súper', scope: 'GLOBAL', amount: '1000', period: 'MONTHLY', alertThresholds: [50] });
+      await s.transactions.recordExpense(bShared, { accountId: acct.id, amount: '600' });
+      expect(await s.notifications.unreadCount(aShared)).toBe(1);
+      expect(await s.notifications.unreadCount(bShared)).toBe(1);
+      const [bn] = await s.notifications.list(bShared);
+      await s.notifications.markRead(bShared, bn!.id);
+      expect(await s.notifications.unreadCount(aShared)).toBe(1);
+      // Nobody can read someone else's notification, nor see it from another workspace.
+      await expectCode(s.notifications.markRead(aShared, bn!.id), 'NOT_FOUND');
+      expect(await s.notifications.unreadCount(a.ctx)).toBe(0);
+    });
+
+    it('a failed write leaves neither the movement nor its alert', async () => {
+      const { s, a, bank, spend } = await budgetEnv();
+      await spend('4000');
+      await expectCode(s.transactions.recordExpense(a.ctx, { accountId: bank.id, categoryId: 'no-such-category', amount: '5000' }), 'NOT_FOUND');
+      expect(await s.notifications.unreadCount(a.ctx)).toBe(0);
     });
   });
 }

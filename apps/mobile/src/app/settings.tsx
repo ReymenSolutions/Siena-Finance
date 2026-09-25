@@ -84,7 +84,7 @@ export default function Settings() {
         </Row>
       </Card>
 
-      <SectionTitle title="Disponible para gastar" />
+      <SectionTitle title="Seguro para gastar" />
       <Card>
         <Field label="Reserva mínima protegida" hint="Dinero que Siena nunca considera disponible para gastar.">
           <MoneyInput value={reserve} onChange={setReserve} />

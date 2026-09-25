@@ -41,11 +41,11 @@ export default async function ({ page, shot, base }) {
   await go('/add-menu-settings');
   await page.getByLabel('Mostrar Transferencia').click();
   await page.waitForTimeout(300);
-  await page.getByRole('button', { name: 'Subir Registro rápido' }).click();
-  await page.getByRole('button', { name: 'Subir Registro rápido' }).click();
-  await page.getByRole('button', { name: 'Subir Registro rápido' }).click();
-  await page.getByRole('button', { name: 'Subir Registro rápido' }).click();
-  await page.getByRole('button', { name: 'Subir Registro rápido' }).click();
+  await page.getByRole('button', { name: 'Subir Registro por frase' }).click();
+  await page.getByRole('button', { name: 'Subir Registro por frase' }).click();
+  await page.getByRole('button', { name: 'Subir Registro por frase' }).click();
+  await page.getByRole('button', { name: 'Subir Registro por frase' }).click();
+  await page.getByRole('button', { name: 'Subir Registro por frase' }).click();
   await page.waitForTimeout(300);
   await shot('r3-menu-settings');
   await go('/');
@@ -55,6 +55,6 @@ export default async function ({ page, shot, base }) {
   if ((await page.getByRole('button', { name: 'Transferencia', exact: true }).count()) !== 0) throw new Error('Transferencia sigue visible');
   // The sheet renders in a portal after the page, so its buttons are the last matches.
   const labels = await page.locator('[aria-label]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
-  if (labels.lastIndexOf('Registro rápido') > labels.lastIndexOf('Gasto')) throw new Error('Registro rápido no quedó primero');
+  if (labels.lastIndexOf('Registro por frase') > labels.lastIndexOf('Gasto')) throw new Error('Registro por frase no subió antes de Gasto');
   console.log('recurring + menu ok');
 }

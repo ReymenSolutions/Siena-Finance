@@ -43,7 +43,7 @@ export default function Recurring() {
   return (
     <Screen back title="Recurrentes" right={<Button kind="ghost" label="Nuevo" icon="plus" onPress={() => router.push('/recurring/new')} />}>
       {data.snapshot.rules.length === 0 ? (
-        <EmptyState title="Sin recurrentes" message="Renta, internet, Netflix, nómina… Siena te recordará cada pago y lo descontará de tu Disponible para gastar." action={{ label: 'Crear recurrente', onPress: () => router.push('/recurring/new') }} />
+        <EmptyState title="Sin recurrentes" message="Renta, internet, Netflix, nómina… Siena te recordará cada pago y lo descontará de tu Seguro para gastar." action={{ label: 'Crear recurrente', onPress: () => router.push('/recurring/new') }} />
       ) : null}
       {error ? <Banner tone="negative">{error}</Banner> : null}
       {data.pending.length > 0 ? (

@@ -155,6 +155,6 @@ Adelantado de fases posteriores porque el modelo lo requería: dividendos, comis
 | IA (texto libre, voz, OCR de recibos, asistente, insights) | Alpha 0.2. El menú `+` muestra «Hablar» y «Escanear» deshabilitados. |
 | Metas, deudas, calendario, proyección de fin de mes | Alpha 0.3; aparecen como «Próximamente». |
 | Precios y tipos de cambio en línea | Alpha 0.4; hoy son manuales. |
-| Notificaciones, widgets, Siri/App Intents, Shortcuts, servidor/API, sync, PWA instalable | Alpha 0.5. La arquitectura y el esquema de servidor ya están preparados. |
+| Notificaciones push del sistema, widgets, App Intents, servidor/API, sync, PWA instalable | Alpha 0.5. Ya existen el centro de notificaciones dentro de la app (campana, historial, alertas de presupuesto) y Gasto rápido para Atajos mediante enlace `siena://gasto-rapido` ([shortcuts.md](shortcuts.md)); el endpoint autenticado usará el mismo servicio. |
 | Probado en dispositivo físico iOS/Android | No en este entorno. Se verificó el build web; los módulos nativos (biometría, haptics, compartir) necesitan un development build. |
 | Recurrentes y presupuestos entre monedas distintas | Se rechazan con un mensaje claro. |

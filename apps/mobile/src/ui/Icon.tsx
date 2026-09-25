@@ -2,7 +2,7 @@ import Svg, { Circle, Path } from 'react-native-svg';
 
 export type IconName =
   | 'home' | 'list' | 'plus' | 'pie' | 'more' | 'eye' | 'eyeOff' | 'gear' | 'search' | 'chevron' | 'back'
-  | 'close' | 'check' | 'trend' | 'wallet' | 'repeat' | 'tag' | 'grid' | 'download' | 'lock' | 'chart' | 'spark' | 'trash' | 'bolt' | 'up' | 'down' | 'face' | 'fingerprint';
+  | 'close' | 'check' | 'trend' | 'wallet' | 'repeat' | 'tag' | 'grid' | 'download' | 'lock' | 'chart' | 'spark' | 'trash' | 'bolt' | 'up' | 'down' | 'face' | 'fingerprint' | 'bell' | 'alert';
 
 const PATHS: Record<IconName, string> = {
   face: 'M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9v1.5M15 9v1.5M12 9v3.5h-1M9.5 15.5a3.5 3.5 0 0 0 5 0',
@@ -26,6 +26,8 @@ const PATHS: Record<IconName, string> = {
   tag: 'M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8zM7.5 7.5h.01',
   grid: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
   download: 'M12 3v12M7 10l5 5 5-5M5 21h14',
+  bell: 'M6 9a6 6 0 1 1 12 0c0 5 2 6.5 2 6.5H4S6 14 6 9zM10 19a2 2 0 0 0 4 0',
+  alert: 'M12 3 2.5 20h19zM12 10v4.5M12 17.5h.01',
   lock: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4',
   chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
   spark: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z',

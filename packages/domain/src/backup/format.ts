@@ -7,6 +7,8 @@ import type { RecurringRule } from '../recurring/model';
 import type { ExchangeRate, WorkspaceSettings } from '../settings/model';
 import type { Asset, InvestmentTransaction, PriceSnapshot } from '../investments/model';
 import { ASSET_TYPES, INVESTMENT_TRANSACTION_TYPES } from '../investments/model';
+import type { Notification } from '../notifications/model';
+import { NOTIFICATION_TYPES } from '../notifications/model';
 import { isLocalDate } from '../shared/dates';
 import { DomainError } from '../shared/errors';
 import { isSupportedCurrency } from '../shared/money';
@@ -30,6 +32,8 @@ export interface BackupData {
   readonly assets: Asset[];
   readonly investmentTransactions: InvestmentTransaction[];
   readonly priceSnapshots: PriceSnapshot[];
+  /** Notification history (added after v1 shipped; optional in older files). */
+  readonly notifications: Notification[];
   readonly settings: WorkspaceSettings | null;
 }
 
@@ -187,6 +191,18 @@ const snapshotSchema = z.object({
   asOf: iso,
   source: z.enum(['MANUAL', 'PROVIDER']),
 });
+const notificationSchema = z.object({
+  ...owned,
+  recipientUserId: id,
+  type: z.enum(NOTIFICATION_TYPES),
+  title: z.string().min(1).max(200),
+  message: z.string().max(1000),
+  readAt: iso.nullable(),
+  relatedEntityType: text(40),
+  relatedEntityId: nullableId,
+  metadata: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])),
+  dedupeKey: text(200),
+});
 const settingsSchema = z.object({
   workspaceId: id,
   protectedReserveMinor: big,
@@ -213,6 +229,7 @@ const backupSchema = z.object({
     assets: z.array(assetSchema),
     investmentTransactions: z.array(investmentSchema),
     priceSnapshots: z.array(snapshotSchema),
+    notifications: z.array(notificationSchema).default([]),
     settings: settingsSchema.nullable(),
   }),
 });

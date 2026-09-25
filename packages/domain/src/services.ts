@@ -7,7 +7,9 @@ import { AccountService } from './ledger/account-service';
 import { CategoryService } from './ledger/category-service';
 import type { LedgerServiceDeps } from './ledger/deps';
 import { TagService } from './ledger/tag-service';
+import { QuickExpenseService } from './ledger/quick-expense';
 import { TransactionService } from './ledger/transaction-service';
+import { NotificationService } from './notifications/service';
 import { RecurringService } from './recurring/service';
 import { SettingsService } from './settings/service';
 
@@ -24,6 +26,8 @@ export interface SienaServices {
   readonly investments: InvestmentService;
   readonly finance: FinanceService;
   readonly backup: BackupService;
+  readonly notifications: NotificationService;
+  readonly quickExpense: QuickExpenseService;
 }
 
 export function createServices(deps: LedgerServiceDeps): SienaServices {
@@ -39,5 +43,7 @@ export function createServices(deps: LedgerServiceDeps): SienaServices {
     investments: new InvestmentService(deps),
     finance: new FinanceService(deps),
     backup: new BackupService(deps),
+    notifications: new NotificationService(deps),
+    quickExpense: new QuickExpenseService(deps),
   };
 }

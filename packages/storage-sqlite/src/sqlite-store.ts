@@ -23,6 +23,8 @@ import type {
   WorkspaceId,
   WorkspaceMembership,
   WorkspaceRepositories,
+  Notification,
+  NotificationRepository,
   WorkspaceSettings,
 } from '@siena/domain';
 import { DomainError, assertAccessContext, assertOwnedBy } from '@siena/domain';
@@ -38,7 +40,7 @@ import type { SqlDriver, SqlRow, SqlValue } from './driver';
  *  json   — arrays stored as JSON text
  *  day    — number 1–31 or the string 'LAST'
  */
-type Kind = 'text' | 'int' | 'money' | 'fixed8' | 'bool' | 'json' | 'day';
+type Kind = 'text' | 'int' | 'money' | 'fixed8' | 'bool' | 'json' | 'object' | 'day';
 type Field<T> = readonly [keyof T & string, string, Kind];
 
 interface TableSpec<T> {
@@ -221,8 +223,21 @@ const AUDIT: TableSpec<AuditEvent> = {
   ],
 };
 
+const NOTIFICATIONS = spec<Notification>('notifications', [
+  ...OWNED,
+  ['recipientUserId', 'recipient_user_id', 'text'],
+  ['type', 'type', 'text'],
+  ['title', 'title', 'text'],
+  ['message', 'message', 'text'],
+  ['readAt', 'read_at', 'text'],
+  ['relatedEntityType', 'related_entity_type', 'text'],
+  ['relatedEntityId', 'related_entity_id', 'text'],
+  ['metadata', 'metadata', 'object'],
+  ['dedupeKey', 'dedupe_key', 'text'],
+]);
+
 function decode(kind: Kind, value: SqlValue | undefined): unknown {
-  if (value === null || value === undefined) return kind === 'json' ? [] : null;
+  if (value === null || value === undefined) return kind === 'json' ? [] : kind === 'object' ? {} : null;
   switch (kind) {
     case 'int':
       return Number(value);
@@ -232,6 +247,7 @@ function decode(kind: Kind, value: SqlValue | undefined): unknown {
     case 'bool':
       return Number(value) === 1;
     case 'json':
+    case 'object':
       return JSON.parse(String(value));
     case 'day':
       return value === 'LAST' ? 'LAST' : Number(value);
@@ -241,11 +257,12 @@ function decode(kind: Kind, value: SqlValue | undefined): unknown {
 }
 
 function encode(kind: Kind, value: unknown): SqlValue {
-  if (value === null || value === undefined) return kind === 'json' ? '[]' : null;
+  if (value === null || value === undefined) return kind === 'json' ? '[]' : kind === 'object' ? '{}' : null;
   switch (kind) {
     case 'bool':
       return value ? 1 : 0;
     case 'json':
+    case 'object':
       return JSON.stringify(value);
     case 'fixed8':
       return (value as bigint).toString();
@@ -390,6 +407,39 @@ export class SqliteStore implements IdentityRepository, LedgerStore {
           this.db
             .all(`${select(AUDIT)} WHERE workspace_id = ? ORDER BY at DESC, id DESC LIMIT ?`, [ws, limit])
             .map((r) => fromRow(AUDIT, r)),
+      },
+      notifications: this.notifications(ws),
+    };
+  }
+
+  private notifications(ws: WorkspaceId): NotificationRepository {
+    const base = this.scoped(NOTIFICATIONS, ws);
+    const inbox = 'workspace_id = ? AND recipient_user_id = ? AND deleted_at IS NULL';
+    return {
+      ...base,
+      listFor: async (recipient, options = {}) =>
+        this.db
+          .all(
+            `${select(NOTIFICATIONS)} WHERE ${inbox}${options.unreadOnly ? ' AND read_at IS NULL' : ''} ORDER BY created_at DESC, id DESC${
+              options.limit !== undefined ? ' LIMIT ?' : ''
+            }`,
+            options.limit !== undefined ? [ws, recipient, options.limit] : [ws, recipient],
+          )
+          .map((r) => fromRow(NOTIFICATIONS, r)),
+      countUnread: async (recipient) => Number(this.db.get(`SELECT COUNT(*) AS n FROM notifications WHERE ${inbox} AND read_at IS NULL`, [ws, recipient])?.n ?? 0),
+      insertOnce: async (n) => {
+        assertOwnedBy(n, ws);
+        const columns = NOTIFICATIONS.fields.map(([, c]) => c);
+        try {
+          const { changes } = this.db.run(
+            `INSERT INTO notifications (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})
+             ON CONFLICT (workspace_id, recipient_user_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`,
+            toParams(NOTIFICATIONS, n),
+          );
+          return changes > 0;
+        } catch (error) {
+          translateConstraintError(error);
+        }
       },
     };
   }

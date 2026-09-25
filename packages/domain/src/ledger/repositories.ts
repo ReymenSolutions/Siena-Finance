@@ -1,6 +1,7 @@
 import type { AccessContext } from '../access/access-context';
 import type { AuditEvent } from '../audit/model';
 import type { Budget } from '../budgets/model';
+import type { NotificationRepository } from '../notifications/model';
 import type { Asset, InvestmentTransaction, PriceSnapshot } from '../investments/model';
 import type { RecurringRule } from '../recurring/model';
 import type { ExchangeRate, WorkspaceSettings } from '../settings/model';
@@ -69,6 +70,7 @@ export interface WorkspaceRepositories {
   readonly priceSnapshots: ScopedRepository<PriceSnapshot, PriceSnapshotId>;
   readonly settings: SettingsRepository;
   readonly audit: AuditRepository;
+  readonly notifications: NotificationRepository;
 }
 
 /**

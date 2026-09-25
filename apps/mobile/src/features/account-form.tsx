@@ -121,7 +121,7 @@ export function AccountForm({ existing, initialType }: { existing?: Account; ini
         <Row style={{ justifyContent: 'space-between' }}>
           <View style={{ flex: 1 }}>
             <Text>Cuenta líquida</Text>
-            <Text variant="caption" tone="muted">Cuenta para Liquidez y Disponible para gastar. Ahorro e inversiones normalmente no.</Text>
+            <Text variant="caption" tone="muted">Cuenta para Liquidez y Seguro para gastar. Ahorro e inversiones normalmente no.</Text>
           </View>
           <Toggle value={liquid} onValueChange={(v) => (setLiquid(v), setLiquidTouched(true))} accessibilityLabel="Cuenta líquida" />
         </Row>

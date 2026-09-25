@@ -85,7 +85,7 @@ export default function AccountDetail() {
             {account.paymentDueDay ? `Pago: día ${account.paymentDueDay}` : ''}
           </Text>
         ) : null}
-        {!account.includeInLiquidity && !isCard ? <Text variant="caption" tone="faint">No cuenta para Disponible para gastar.</Text> : null}
+        {!account.includeInLiquidity && !isCard ? <Text variant="caption" tone="faint">No cuenta para Seguro para gastar.</Text> : null}
       </Card>
       <Row gap={space.sm}>
         {isCard ? <Button label="Pagar tarjeta" onPress={() => router.push({ pathname: '/transfer/new', params: { to: account.id } } as never)} style={{ flex: 1 }} /> : null}

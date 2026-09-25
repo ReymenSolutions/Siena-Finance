@@ -19,7 +19,7 @@ export default function Budgets() {
       ) : data.length === 0 ? (
         <EmptyState
           title="Sin presupuestos"
-          message="Define un límite global o por categoría. Un presupuesto global también limita tu Disponible para gastar."
+          message="Define un límite global o por categoría. Un presupuesto global también limita tu Seguro para gastar."
           action={{ label: 'Crear presupuesto', onPress: () => router.push('/budget/new') }}
         />
       ) : (

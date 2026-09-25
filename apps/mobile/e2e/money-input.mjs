@@ -11,17 +11,9 @@ export default async function ({ page, shot, base }) {
   await shot('m1-empty');
 
   const balance = page.getByLabel('Monto').first();
-  const box = balance.locator('xpath=..');
-  // What the eye sees, left to right: visible text nodes and the input's value.
-  const shown = () =>
-    box.evaluate((el) =>
-      [...el.children]
-        .filter((c) => getComputedStyle(c).opacity !== '0')
-        .map((c) => (c.tagName === 'INPUT' ? c.value : c.textContent))
-        .join('')
-        .replace(/\s+/g, ' ')
-        .trim(),
-    );
+  const box = balance.locator('xpath=../..');
+  // What the eye sees: the "$" and the overlay text (the real input's text is transparent).
+  const shown = async () => (await box.evaluate((el) => el.textContent)).replace(/\s+/g, ' ').trim();
   const expectShown = async (want) => {
     await page.waitForTimeout(150);
     const got = await shown();
@@ -29,7 +21,19 @@ export default async function ({ page, shot, base }) {
   };
 
   await balance.click();
-  await page.keyboard.type('5000', { delay: 40 });
+  // Record every state that gets painted while typing: no intermediate
+  // unformatted or empty frames may appear (the flicker bug).
+  await box.evaluate((el) => {
+    window.__frames = [];
+    const overlay = el.querySelector('[aria-hidden="true"]');
+    new MutationObserver(() => window.__frames.push(overlay.textContent)).observe(overlay, { subtree: true, childList: true, characterData: true });
+  });
+  await page.keyboard.type('5000', { delay: 60 });
+  const frames = [...new Set(await page.evaluate(() => window.__frames))];
+  const want = ['5.00 MXN', '50.00 MXN', '500.00 MXN', '5,000.00 MXN'];
+  if (JSON.stringify(frames) !== JSON.stringify(want)) throw new Error(`estados pintados: ${JSON.stringify(frames)}`);
+  const color = await balance.evaluate((el) => getComputedStyle(el).color);
+  if (!/rgba\(0, 0, 0, 0\)|transparent/.test(color)) throw new Error(`el texto nativo es visible: ${color}`);
   if ((await balance.inputValue()) !== '5,000') throw new Error(`input: ${await balance.inputValue()}`);
   await expectShown('$5,000.00 MXN');
 

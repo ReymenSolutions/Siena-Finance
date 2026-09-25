@@ -332,6 +332,34 @@ CREATE TABLE audit_events (
 CREATE INDEX audit_events_workspace ON audit_events (workspace_id, at);
 `,
   },
+  {
+    version: 3,
+    name: 'notifications',
+    sql: `
+-- Notification center (budget alerts first; reusable by any module). One row
+-- per recipient; read state is per recipient. The unique dedupe key is what
+-- guarantees an event (e.g. "budget X, period P, 75%") is notified only once.
+CREATE TABLE notifications (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces (id),
+  created_by TEXT NOT NULL,
+  recipient_user_id TEXT NOT NULL,
+  type TEXT NOT NULL,
+  title TEXT NOT NULL,
+  message TEXT NOT NULL,
+  read_at TEXT,
+  related_entity_type TEXT,
+  related_entity_id TEXT,
+  metadata TEXT NOT NULL DEFAULT '{}',
+  dedupe_key TEXT,
+  ${SYNC_COLUMNS},
+  UNIQUE (workspace_id, id),
+  FOREIGN KEY (workspace_id, recipient_user_id) REFERENCES workspace_members (workspace_id, user_id) DEFERRABLE INITIALLY DEFERRED
+);
+CREATE UNIQUE INDEX notifications_dedupe ON notifications (workspace_id, recipient_user_id, dedupe_key) WHERE dedupe_key IS NOT NULL;
+CREATE INDEX notifications_inbox ON notifications (workspace_id, recipient_user_id, read_at, created_at);
+`,
+  },
 ];
 
 export function migrate(db: SqlDriver, migrations: readonly Migration[] = MIGRATIONS): number[] {

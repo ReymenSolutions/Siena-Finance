@@ -88,7 +88,7 @@ export default function QuickEntry() {
   return (
     <Screen
       back
-      title="Registro rápido"
+      title="Registro por frase"
       footer={flows.length > 0 ? <Button label={flows.length > 1 ? `Registrar ${flows.length} movimientos` : 'Registrar'} busy={busy} disabled={!ready} onPress={saveAll} /> : undefined}
     >
       <Input value={text} onChangeText={setText} autoFocus placeholder="340 gasolina" accessibilityLabel="Escribe tu movimiento" returnKeyType="done" style={{ fontSize: 20, minHeight: 56 }} />

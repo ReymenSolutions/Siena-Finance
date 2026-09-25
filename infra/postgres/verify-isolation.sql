@@ -1,5 +1,5 @@
 -- Smoke test for RLS + composite FKs. Run against a scratch database after
--- applying all migrations (0001, 0002):  psql -v ON_ERROR_STOP=1 -f verify-isolation.sql
+-- applying all migrations (0001, 0002, 0003):  psql -v ON_ERROR_STOP=1 -f verify-isolation.sql
 \set ON_ERROR_STOP 1
 BEGIN;
 INSERT INTO users VALUES
@@ -59,6 +59,39 @@ DO $$ BEGIN
   INSERT INTO price_snapshots (id, workspace_id, created_by, asset_id, unit_price, currency, as_of, source, created_at, updated_at)
   VALUES ('00000000-0000-7000-8000-000000000e01', '00000000-0000-7000-8000-0000000000bb', '00000000-0000-7000-8000-00000000000b', '00000000-0000-7000-8000-000000000c01', 239, 'USD', now(), 'MANUAL', now(), now());
   RAISE EXCEPTION 'price for another workspace asset should fail';
+EXCEPTION WHEN foreign_key_violation THEN NULL;
+END $$;
+
+-- Notifications (0003): workspace isolation + each member sees only their own.
+INSERT INTO workspace_members (id, workspace_id, user_id, role, status, created_at, updated_at) VALUES
+  ('00000000-0000-7000-8000-0000000000f1', '00000000-0000-7000-8000-0000000000aa', '00000000-0000-7000-8000-00000000000a', 'OWNER', 'ACTIVE', now(), now()),
+  ('00000000-0000-7000-8000-0000000000f2', '00000000-0000-7000-8000-0000000000aa', '00000000-0000-7000-8000-00000000000b', 'EDITOR', 'ACTIVE', now(), now())
+ON CONFLICT DO NOTHING;
+SET LOCAL ROLE siena_app;
+SELECT set_config('siena.workspace_id', '00000000-0000-7000-8000-0000000000aa', true),
+       set_config('siena.user_id', '00000000-0000-7000-8000-00000000000a', true);
+-- Ana's expense reaches both members.
+INSERT INTO notifications (id, workspace_id, created_by, recipient_user_id, type, title, message, dedupe_key, created_at, updated_at) VALUES
+  ('00000000-0000-7000-8000-000000000f01', '00000000-0000-7000-8000-0000000000aa', '00000000-0000-7000-8000-00000000000a', '00000000-0000-7000-8000-00000000000a', 'BUDGET_THRESHOLD', 'Presupuesto de Comida al 75%', 'x', 'budget:b:2026-09-01:75', now(), now()),
+  ('00000000-0000-7000-8000-000000000f02', '00000000-0000-7000-8000-0000000000aa', '00000000-0000-7000-8000-00000000000a', '00000000-0000-7000-8000-00000000000b', 'BUDGET_THRESHOLD', 'Presupuesto de Comida al 75%', 'x', 'budget:b:2026-09-01:75', now(), now());
+DO $$ BEGIN ASSERT (SELECT count(*) FROM notifications) = 1, 'a member sees only their own notifications'; END $$;
+DO $$ BEGIN
+  UPDATE notifications SET read_at = now() WHERE id = '00000000-0000-7000-8000-000000000f02';
+  ASSERT NOT FOUND, 'cannot mark someone else''s notification as read';
+END $$;
+DO $$ BEGIN
+  INSERT INTO notifications (id, workspace_id, created_by, recipient_user_id, type, title, message, dedupe_key, created_at, updated_at) VALUES
+    ('00000000-0000-7000-8000-000000000f03', '00000000-0000-7000-8000-0000000000aa', '00000000-0000-7000-8000-00000000000a', '00000000-0000-7000-8000-00000000000a', 'BUDGET_THRESHOLD', 'dup', 'x', 'budget:b:2026-09-01:75', now(), now());
+  RAISE EXCEPTION 'the same event must not be notified twice';
+EXCEPTION WHEN unique_violation THEN NULL;
+END $$;
+SELECT set_config('siena.workspace_id', '00000000-0000-7000-8000-0000000000bb', true);
+DO $$ BEGIN ASSERT (SELECT count(*) FROM notifications) = 0, 'other workspace sees no notifications'; END $$;
+RESET ROLE;
+DO $$ BEGIN
+  INSERT INTO notifications (id, workspace_id, created_by, recipient_user_id, type, title, message, created_at, updated_at) VALUES
+    ('00000000-0000-7000-8000-000000000f04', '00000000-0000-7000-8000-0000000000bb', '00000000-0000-7000-8000-00000000000b', '00000000-0000-7000-8000-00000000000a', 'SYSTEM', 'x', 'x', now(), now());
+  RAISE EXCEPTION 'recipient must be a member of the workspace';
 EXCEPTION WHEN foreign_key_violation THEN NULL;
 END $$;
 
