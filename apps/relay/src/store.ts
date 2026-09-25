@@ -171,7 +171,7 @@ export class RelayStore {
     return this.db
       .prepare(
         `SELECT i.id, i.integration_id, i.event_id, i.payload, i.received_at FROM inbox i
-         JOIN integrations g ON g.id = i.integration_id WHERE g.device_id = ? ORDER BY i.received_at, i.id LIMIT ?`,
+         JOIN integrations g ON g.id = i.integration_id WHERE g.device_id = ? ORDER BY i.received_at, i.rowid LIMIT ?`,
       )
       .all(deviceId, limit) as never;
   }
