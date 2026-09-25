@@ -5,6 +5,8 @@ import type { Budget } from '../budgets/model';
 import type { IdentityRepository, User, Workspace, WorkspaceMembership } from '../identity/model';
 import type { Asset, InvestmentTransaction, PriceSnapshot } from '../investments/model';
 import type { Account, Category, Tag, Transaction } from '../ledger/model';
+import type { MerchantRule, ShortcutIntegration, TransactionImport } from '../imports/model';
+import type { Notification, NotificationRepository } from '../notifications/model';
 import type { LedgerStore, ScopedRepository, TransactionRepository, WorkspaceRepositories } from '../ledger/repositories';
 import { assertOwnedBy } from '../ledger/scoping';
 import type { RecurringRule } from '../recurring/model';
@@ -36,6 +38,10 @@ export class InMemoryStore implements IdentityRepository, LedgerStore {
   private readonly prices = new Map<string, PriceSnapshot>();
   private readonly settings = new Map<string, WorkspaceSettings>();
   private readonly audit: AuditEvent[] = [];
+  private readonly notifications = new Map<string, Notification>();
+  private readonly imports = new Map<string, TransactionImport>();
+  private readonly merchantRules = new Map<string, MerchantRule>();
+  private readonly integrations = new Map<string, ShortcutIntegration>();
 
   async getUser(id: UserId) {
     return this.users.get(id) ?? null;
@@ -68,7 +74,7 @@ export class InMemoryStore implements IdentityRepository, LedgerStore {
   }
 
   async atomically<T>(work: () => Promise<T>): Promise<T> {
-    const tables = [this.accounts, this.categories, this.tags, this.transactions, this.budgets, this.rules, this.rates, this.assets, this.investmentTxs, this.prices, this.settings] as Map<string, unknown>[];
+    const tables = [this.accounts, this.categories, this.tags, this.transactions, this.budgets, this.rules, this.rates, this.assets, this.investmentTxs, this.prices, this.settings, this.notifications, this.imports, this.merchantRules, this.integrations] as Map<string, unknown>[];
     const saved = tables.map((t) => new Map(t));
     const auditLength = this.audit.length;
     try {
@@ -140,7 +146,60 @@ export class InMemoryStore implements IdentityRepository, LedgerStore {
         },
         list: async (limit) => this.audit.filter((e) => e.workspaceId === ws).slice(-limit).reverse(),
       },
+      notifications: this.notificationRepo(ws),
+      // Mirrors UNIQUE (workspace_id, integration_id, external_event_id) and FK to transactions.
+      transactionImports: this.scoped(this.imports, ws, (r) => {
+        ref(this.transactions, r.transactionId);
+        for (const other of this.imports.values()) {
+          if (other.id !== r.id && other.workspaceId === ws && other.integrationId === r.integrationId && other.externalEventId === r.externalEventId) {
+            throw new DomainError('CONFLICT', 'El registro ya existe');
+          }
+        }
+      }),
+      // Mirrors UNIQUE (workspace_id, pattern).
+      merchantRules: this.scoped(this.merchantRules, ws, (r) => {
+        ref(this.categories, r.categoryId);
+        for (const other of this.merchantRules.values()) {
+          if (other.id !== r.id && other.workspaceId === ws && other.pattern === r.pattern) throw new DomainError('CONFLICT', 'El registro ya existe');
+        }
+      }),
+      shortcutIntegrations: this.scoped(this.integrations, ws, (i) => ref(this.accounts, i.accountId)),
     };
+  }
+
+  private notificationRepo(ws: WorkspaceId): NotificationRepository {
+    // Mirrors the (workspace_id, recipient_user_id) → workspace_members foreign key.
+    const base = this.scoped(this.notifications, ws, (n) => {
+      if (!this.listMembersSync(ws).some((m) => m.userId === n.recipientUserId)) {
+        throw new DomainError('FORBIDDEN', 'El destinatario no pertenece a este espacio');
+      }
+    });
+    const mine = (recipient: UserId) =>
+      [...this.notifications.values()]
+        .filter((n) => n.workspaceId === ws && n.recipientUserId === recipient && n.deletedAt === null)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
+    return {
+      get: base.get,
+      list: base.list,
+      save: base.save,
+      listFor: async (recipient, options = {}) => {
+        const rows = mine(recipient).filter((n) => !options.unreadOnly || n.readAt === null);
+        return options.limit === undefined ? rows : rows.slice(0, options.limit);
+      },
+      countUnread: async (recipient) => mine(recipient).filter((n) => n.readAt === null).length,
+      insertOnce: async (n) => {
+        const taken = [...this.notifications.values()].some(
+          (x) => x.workspaceId === ws && x.recipientUserId === n.recipientUserId && n.dedupeKey !== null && x.dedupeKey === n.dedupeKey,
+        );
+        if (taken) return false;
+        await base.save(n);
+        return true;
+      },
+    };
+  }
+
+  private listMembersSync(ws: WorkspaceId): WorkspaceMembership[] {
+    return [...this.memberships.values()].filter((m) => m.workspaceId === ws);
   }
 
   private scoped<T extends Row>(

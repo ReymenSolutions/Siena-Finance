@@ -25,6 +25,10 @@ export type AssetId = Brand<string, 'AssetId'>;
 export type InvestmentTransactionId = Brand<string, 'InvestmentTransactionId'>;
 export type PriceSnapshotId = Brand<string, 'PriceSnapshotId'>;
 export type AuditEventId = Brand<string, 'AuditEventId'>;
+export type NotificationId = Brand<string, 'NotificationId'>;
+export type TransactionImportId = Brand<string, 'TransactionImportId'>;
+export type MerchantRuleId = Brand<string, 'MerchantRuleId'>;
+export type ShortcutIntegrationId = Brand<string, 'ShortcutIntegrationId'>;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 

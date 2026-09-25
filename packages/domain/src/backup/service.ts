@@ -3,7 +3,8 @@ import { requireScope } from '../access/access-context';
 import { replayPositions } from '../investments/engine';
 import type { LedgerServiceDeps } from '../ledger/deps';
 import { loadFx, recordAudit } from '../ledger/deps';
-import type { ScopedRepository } from '../ledger/repositories';
+import type { ScopedRepository, WorkspaceRepositories } from '../ledger/repositories';
+import type { Notification } from '../notifications/model';
 import { DomainError } from '../shared/errors';
 import type { UserId } from '../shared/ids';
 import type { Backup, BackupData } from './format';
@@ -35,6 +36,9 @@ const TABLES = [
   'assets',
   'investmentTransactions',
   'priceSnapshots',
+  'notifications',
+  'merchantRules',
+  'transactionImports',
 ] as const satisfies readonly Exclude<keyof BackupData, 'settings'>[];
 
 /**
@@ -64,6 +68,9 @@ export class BackupService {
       assets: await repos.assets.list(),
       investmentTransactions: await repos.investmentTransactions.list(),
       priceSnapshots: await repos.priceSnapshots.list(),
+      notifications: await repos.notifications.list(),
+      merchantRules: await repos.merchantRules.list(),
+      transactionImports: await repos.transactionImports.list(),
       settings: await repos.settings.get(),
     };
     return {
@@ -112,6 +119,9 @@ export class BackupService {
       assets: await rehome(backup.data.assets),
       investmentTransactions: await rehome(backup.data.investmentTransactions),
       priceSnapshots: await rehome(backup.data.priceSnapshots),
+      notifications: await this.rehomeNotifications(ctx, repos, await rehome(backup.data.notifications)),
+      merchantRules: await rehome(backup.data.merchantRules),
+      transactionImports: await rehome(backup.data.transactionImports),
     };
 
     const existing = {
@@ -125,6 +135,9 @@ export class BackupService {
       assets: await repos.assets.list(),
       investmentTransactions: await repos.investmentTransactions.list(),
       priceSnapshots: await repos.priceSnapshots.list(),
+      notifications: await repos.notifications.list(),
+      merchantRules: await repos.merchantRules.list(),
+      transactionImports: await repos.transactionImports.list(),
     };
 
     // Decide the winner per id, then validate the merged result before writing.
@@ -188,6 +201,22 @@ export class BackupService {
     return { tables, totalWritten: TABLES.reduce((n, t) => n + plans[t].write.length, 0) + (writeSettings ? 1 : 0) };
   }
 
+  /**
+   * Notifications go to their recipient when that person is a member here,
+   * otherwise to the restoring user. An event this device already notified
+   * (same recipient and dedupe key, different id) is skipped rather than
+   * duplicated.
+   */
+  private async rehomeNotifications(ctx: AccessContext, repos: WorkspaceRepositories, rows: Notification[]): Promise<Notification[]> {
+    const members = new Set((await this.deps.identity.listMembers(ctx.workspaceId)).map((m) => m.userId as string));
+    const here = await repos.notifications.list();
+    const taken = new Set(here.filter((n) => n.dedupeKey !== null).map((n) => `${n.recipientUserId}|${n.dedupeKey}`));
+    const ids = new Set(here.map((n) => n.id as string));
+    return rows
+      .map((n) => (members.has(n.recipientUserId) ? n : { ...n, recipientUserId: ctx.userId }))
+      .filter((n) => ids.has(n.id) || n.dedupeKey === null || !taken.has(`${n.recipientUserId}|${n.dedupeKey}`));
+  }
+
   private validateReferences(m: Record<(typeof TABLES)[number], Map<string, Row>>): void {
     const missing: string[] = [];
     const need = (table: keyof typeof m, refId: unknown, what: string) => {
@@ -214,6 +243,8 @@ export class BackupService {
       need('assets', tx.assetId, 'activo de una operación');
     }
     for (const s of m.priceSnapshots.values()) need('assets', (s as unknown as { assetId: string }).assetId, 'activo de un precio');
+    for (const r of m.transactionImports.values()) need('transactions', (r as unknown as { transactionId: string }).transactionId, 'movimiento de una compra importada');
+    for (const r of m.merchantRules.values()) need('categories', (r as unknown as { categoryId: string | null }).categoryId, 'categoría de una regla de comercio');
     if (missing.length > 0) {
       throw new DomainError('VALIDATION_FAILED', `El backup está incompleto: falta ${missing[0]}${missing.length > 1 ? ` (y ${missing.length - 1} referencia(s) más)` : ''}. No se restauró nada.`);
     }

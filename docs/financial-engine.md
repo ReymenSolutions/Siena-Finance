@@ -38,3 +38,32 @@ Es conservador a propósito: no suma ingresos futuros e ignora el valor de las i
 ## Tests
 
 `packages/domain/test/ledger-features.test.ts`, `dates-decimal.test.ts` y la suite de contrato cubren: transferencias, tarjetas, reembolsos, ajustes, fin de mes, bisiestos, quincenas, multimoneda, presupuestos, disponible y estadísticas.
+
+## Inicio por periodo (`calculatePeriodOverview`)
+
+`FinanceService.periodOverview(ctx, mes, hoy)` alimenta la pantalla de inicio. Reutiliza los mismos motores que el resto de Siena: resumen del periodo, liquidez y seguro para gastar. No tiene reglas propias.
+
+| Cifra | Definición |
+| --- | --- |
+| Saldo anterior | Dinero líquido al cierre del mes anterior. |
+| Balance disponible | Dinero líquido al cierre del mes, incluidos los movimientos ya registrados con fecha futura dentro del mes. |
+| Ingresos / Gastos | `calculatePeriodSummary`: montos en moneda base congelados al registrar; gastos netos de reembolsos, incluidos los de tarjeta. Transferencias e inversiones no son gastos. |
+| Otros movimientos | `Balance − (Saldo anterior + Ingresos − Gastos)`: tarjetas aún no pagadas, transferencias a ahorro o inversión, ajustes y saldos iniciales. Se muestra en «¿Cómo se calculó?», nunca se oculta. |
+| Disponible % | `Balance ÷ (Saldo anterior + Ingresos)`, acotado a 0–100 %. |
+| Seguro para gastar | `calculateSafeToSpend` (solo en el mes en curso): liquidez − pagos recurrentes pendientes − ahorro programado − deuda de tarjetas − reserva protegida, acotado por el presupuesto global. Diario = mensual ÷ días restantes, contando hoy. Un recurrente ya registrado deja de estar pendiente: nunca se descuenta dos veces. |
+| Proyección | Balance con lo ya registrado + ingresos recurrentes por llegar − pagos recurrentes pendientes − ahorro programado − ritmo diario variable × días después de hoy. El ritmo variable excluye los recurrentes. Siempre se etiqueta como estimación. |
+| Patrimonio neto | `calculateNetWorth`: activos − pasivos, con inversiones, deudas y tipos de cambio. Es una cifra aparte que no se mezcla con las anteriores. |
+
+## Alertas de presupuesto y notificaciones
+
+`evaluateBudgetAlerts` corre dentro de cada escritura que puede cambiar lo que cuenta un presupuesto:
+
+- crear, editar, eliminar o restaurar gastos y reembolsos;
+- crear o editar presupuestos.
+
+Evalúa los periodos que contienen las fechas afectadas; si editas la fecha de un movimiento, evalúa el periodo anterior y el nuevo.
+
+- **Umbrales alcanzados:** cada umbral activo con `gastado × 100 ≥ monto × umbral` genera una notificación. Si un solo movimiento cruza varios (de 40 % a 80 %), se registran todos. Si el gasto supera el 100 %, se agrega además «excedido».
+- **Una vez por periodo:** cada evento tiene la llave `budget:<id>:<inicio del periodo>:<umbral>`, con índice único por destinatario. Repetirse es imposible a nivel de base de datos. Un periodo nuevo tiene llaves nuevas, así que las alertas vuelven a empezar.
+- **Bajar el gasto no retracta nada:** editar o eliminar a la baja no borra alertas enviadas (quedan en el historial) ni permite que el mismo umbral se repita en el periodo.
+- **Atómico:** el movimiento y su alerta se confirman juntos o no se guarda ninguno.

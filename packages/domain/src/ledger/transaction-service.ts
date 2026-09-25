@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import type { AccessContext } from '../access/access-context';
-import { requireScope } from '../access/access-context';
+import { assertAccessContext, hasScope, requireScope } from '../access/access-context';
 import { calculateAccountBalance } from '../engine/balances';
 import type { FxTable } from '../engine/fx';
 import { convertMinor, findRate } from '../engine/fx';
+import { evaluateBudgetAlerts } from '../budgets/alerts';
 import type { RecurringRule } from '../recurring/model';
 import type { LocalDate } from '../shared/dates';
 import { parts, toLocalDate } from '../shared/dates';
@@ -288,9 +289,12 @@ export class TransactionService {
       version: existing.version + 1,
       updatedAt: this.deps.clock.now().toISOString(),
     };
-    await repos.transactions.save(updated);
-    await recordAudit(this.deps, ctx, repos, 'UPDATE', 'transaction', id);
-    return updated;
+    return this.deps.store.atomically(async () => {
+      await repos.transactions.save(updated);
+      await recordAudit(this.deps, ctx, repos, 'UPDATE', 'transaction', id);
+      await this.afterChange(ctx, repos, [existing, updated]);
+      return updated;
+    });
   }
 
   async getTransaction(ctx: AccessContext, id: TransactionId): Promise<Transaction | null> {
@@ -310,8 +314,11 @@ export class TransactionService {
     const repos = this.deps.store.forWorkspace(ctx);
     const tx = await repos.transactions.get(id);
     if (!tx || tx.deletedAt !== null) throw new DomainError('NOT_FOUND', 'Movimiento no encontrado');
-    await repos.transactions.save(touch(tx, this.deps.clock, { deletedAt: this.deps.clock.now().toISOString() }));
-    await recordAudit(this.deps, ctx, repos, 'DELETE', 'transaction', id);
+    await this.deps.store.atomically(async () => {
+      await repos.transactions.save(touch(tx, this.deps.clock, { deletedAt: this.deps.clock.now().toISOString() }));
+      await recordAudit(this.deps, ctx, repos, 'DELETE', 'transaction', id);
+      await this.afterChange(ctx, repos, [tx]);
+    });
   }
 
   async restoreTransaction(ctx: AccessContext, id: TransactionId): Promise<void> {
@@ -319,12 +326,28 @@ export class TransactionService {
     const repos = this.deps.store.forWorkspace(ctx);
     const tx = await repos.transactions.get(id);
     if (!tx || tx.deletedAt === null) throw new DomainError('NOT_FOUND', 'Movimiento no encontrado');
-    await repos.transactions.save(touch(tx, this.deps.clock, { deletedAt: null }));
-    await recordAudit(this.deps, ctx, repos, 'RESTORE', 'transaction', id);
+    await this.deps.store.atomically(async () => {
+      await repos.transactions.save(touch(tx, this.deps.clock, { deletedAt: null }));
+      await recordAudit(this.deps, ctx, repos, 'RESTORE', 'transaction', id);
+      await this.afterChange(ctx, repos, [tx]);
+    });
   }
 
-  private async recordFlow(ctx: AccessContext, type: 'EXPENSE' | 'INCOME' | 'REFUND', input: FlowInput): Promise<Transaction> {
-    requireScope(ctx, 'transactions:write');
+  /**
+   * Expense created by an import (iOS Shortcuts). Allowed with the narrow
+   * `shortcuts:import` scope, which permits nothing else: a Shortcut token can
+   * create purchases through its integration but not read, edit or delete.
+   */
+  importExpense(ctx: AccessContext, input: FlowInput): Promise<Transaction> {
+    assertAccessContext(ctx);
+    if (!hasScope(ctx, 'transactions:write') && !hasScope(ctx, 'shortcuts:import')) {
+      throw new DomainError('FORBIDDEN', 'No tienes permiso para realizar esta acción');
+    }
+    return this.recordFlow(ctx, 'EXPENSE', { ...input, source: 'SHORTCUT' }, true);
+  }
+
+  private async recordFlow(ctx: AccessContext, type: 'EXPENSE' | 'INCOME' | 'REFUND', input: FlowInput, scopeChecked = false): Promise<Transaction> {
+    if (!scopeChecked) requireScope(ctx, 'transactions:write');
     const data = parseInput(flowInput, input);
     const repos = this.deps.store.forWorkspace(ctx);
     const account = await requireAccount(repos, data.accountId);
@@ -352,9 +375,22 @@ export class TransactionService {
   }
 
   private async insert(ctx: AccessContext, repos: WorkspaceRepositories, tx: Transaction): Promise<Transaction> {
-    await repos.transactions.save(tx);
-    await recordAudit(this.deps, ctx, repos, 'CREATE', 'transaction', tx.id);
-    return tx;
+    return this.deps.store.atomically(async () => {
+      await repos.transactions.save(tx);
+      await recordAudit(this.deps, ctx, repos, 'CREATE', 'transaction', tx.id);
+      await this.afterChange(ctx, repos, [tx]);
+      return tx;
+    });
+  }
+
+  /**
+   * Single hook after every ledger write (app form, Gasto rápido, Shortcuts,
+   * recurring occurrences): budget alerts for the periods the movement was
+   * and is in. Runs inside the same atomic unit as the write.
+   */
+  private async afterChange(ctx: AccessContext, repos: WorkspaceRepositories, versions: readonly Transaction[]): Promise<void> {
+    const counted = versions.filter((t) => t.type === 'EXPENSE' || t.type === 'REFUND');
+    if (counted.length > 0) await evaluateBudgetAlerts(this.deps, ctx, repos, counted.map((t) => t.occurredOn));
   }
 
   private async build(

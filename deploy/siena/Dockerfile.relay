@@ -1,0 +1,20 @@
+# Siena relay for iOS Shortcuts (apps/relay). Build context: repository root.
+ARG NODE_IMAGE=node:22-bookworm-slim
+
+FROM ${NODE_IMAGE} AS build
+WORKDIR /repo
+RUN corepack enable
+COPY . .
+RUN pnpm install --frozen-lockfile
+RUN cd apps/relay && pnpm build
+
+FROM ${NODE_IMAGE}
+ENV NODE_ENV=production PORT=8787 SIENA_RELAY_DB=/data/relay.db
+WORKDIR /app
+COPY --from=build /repo/apps/relay/dist/relay.mjs ./relay.mjs
+RUN mkdir -p /data && chown node:node /data
+USER node
+VOLUME ["/data"]
+EXPOSE 8787
+HEALTHCHECK --interval=30s --timeout=3s CMD node -e "fetch('http://127.0.0.1:8787/api/shortcuts/v1/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+CMD ["node", "--disable-warning=ExperimentalWarning", "relay.mjs"]

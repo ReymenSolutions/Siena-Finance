@@ -5,6 +5,8 @@ import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { SessionProvider, useSession } from '../data/session';
 import { LockGate } from '../features/lock';
+import { InboxSync } from '../features/inbox-sync';
+import { NotificationPopups } from '../features/notifications';
 import { ToastProvider } from '../ui/feedback';
 import { Text } from '../ui/primitives';
 import { SienaLoader } from '../ui/SienaLoader';
@@ -33,10 +35,12 @@ function Gate() {
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: p.bg } }}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
-          {['expense/new', 'income/new', 'transfer/new', 'quick', 'investment/buy', 'investment/sell', 'investment/dividend', 'frequent'].map((name) => (
+          {['expense/new', 'income/new', 'transfer/new', 'quick', 'gasto-rapido', 'investment/buy', 'investment/sell', 'investment/dividend', 'frequent'].map((name) => (
             <Stack.Screen key={name} name={name} options={{ presentation: 'modal' }} />
           ))}
         </Stack>
+        <NotificationPopups />
+        <InboxSync />
       </ToastProvider>
     </LockGate>
   );

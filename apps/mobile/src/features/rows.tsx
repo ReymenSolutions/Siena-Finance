@@ -150,7 +150,7 @@ export function BudgetCard({ usage, baseCurrency, compact }: { usage: BudgetUsag
     <Card onPress={() => router.push(`/budget/${usage.budget.id}`)} accessibilityLabel={`Presupuesto ${usage.budget.name}`}>
       <Row style={{ justifyContent: 'space-between' }}>
         <Text variant="heading" numberOfLines={1} style={{ flex: 1 }}>{usage.budget.name}</Text>
-        <Text variant="label" tone={over ? 'negative' : 'muted'}>{formatPercent(usage.usedRatio, false)}</Text>
+        <Text variant="label" tone={over ? 'negative' : 'muted'}>{over ? `Excedido · ${formatPercent(usage.usedRatio, false)}` : formatPercent(usage.usedRatio, false)}</Text>
       </Row>
       <ProgressBar value={usage.usedRatio} tone={tone} />
       {compact ? null : (

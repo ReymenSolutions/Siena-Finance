@@ -7,6 +7,10 @@ import type { RecurringRule } from '../recurring/model';
 import type { ExchangeRate, WorkspaceSettings } from '../settings/model';
 import type { Asset, InvestmentTransaction, PriceSnapshot } from '../investments/model';
 import { ASSET_TYPES, INVESTMENT_TRANSACTION_TYPES } from '../investments/model';
+import type { MerchantRule, TransactionImport } from '../imports/model';
+import { IMPORT_STATUSES, PAYMENT_METHODS } from '../imports/model';
+import type { Notification } from '../notifications/model';
+import { NOTIFICATION_TYPES } from '../notifications/model';
 import { isLocalDate } from '../shared/dates';
 import { DomainError } from '../shared/errors';
 import { isSupportedCurrency } from '../shared/money';
@@ -30,6 +34,11 @@ export interface BackupData {
   readonly assets: Asset[];
   readonly investmentTransactions: InvestmentTransaction[];
   readonly priceSnapshots: PriceSnapshot[];
+  /** Notification history (added after v1 shipped; optional in older files). */
+  readonly notifications: Notification[];
+  /** Merchant learning and Shortcut import provenance (optional in older files). */
+  readonly merchantRules: MerchantRule[];
+  readonly transactionImports: TransactionImport[];
   readonly settings: WorkspaceSettings | null;
 }
 
@@ -187,6 +196,43 @@ const snapshotSchema = z.object({
   asOf: iso,
   source: z.enum(['MANUAL', 'PROVIDER']),
 });
+const notificationSchema = z.object({
+  ...owned,
+  recipientUserId: id,
+  type: z.enum(NOTIFICATION_TYPES),
+  title: z.string().min(1).max(200),
+  message: z.string().max(1000),
+  readAt: iso.nullable(),
+  relatedEntityType: text(40),
+  relatedEntityId: nullableId,
+  metadata: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])),
+  dedupeKey: text(200),
+});
+const merchantRuleSchema = z.object({
+  ...owned,
+  pattern: z.string().min(1).max(120),
+  normalizedMerchant: z.string().min(1).max(120),
+  categoryId: nullableId,
+  source: z.enum(['USER', 'SYSTEM']),
+  hits: z.number().int().min(0),
+});
+const importSchema = z.object({
+  ...owned,
+  transactionId: id,
+  integrationId: id,
+  externalEventId: z.string().regex(/^[A-Za-z0-9._:-]{8,100}$/),
+  importStatus: z.enum(IMPORT_STATUSES),
+  reviewedAt: iso.nullable(),
+  paymentMethod: z.enum(PAYMENT_METHODS),
+  rawMerchant: text(120),
+  suggestedCategoryId: nullableId,
+  categoryConfidence: z.number().min(0).max(1).nullable(),
+  latitude: z.number().min(-90).max(90).nullable(),
+  longitude: z.number().min(-180).max(180).nullable(),
+  locationAccuracy: z.number().min(0).nullable(),
+  formattedAddress: text(200),
+  receivedAt: iso,
+});
 const settingsSchema = z.object({
   workspaceId: id,
   protectedReserveMinor: big,
@@ -213,6 +259,9 @@ const backupSchema = z.object({
     assets: z.array(assetSchema),
     investmentTransactions: z.array(investmentSchema),
     priceSnapshots: z.array(snapshotSchema),
+    notifications: z.array(notificationSchema).default([]),
+    merchantRules: z.array(merchantRuleSchema).default([]),
+    transactionImports: z.array(importSchema).default([]),
     settings: settingsSchema.nullable(),
   }),
 });

@@ -55,3 +55,23 @@ Los lotes (`InvestmentLot`, §75) **no se guardan**: se reconstruyen reproducien
 
 - SQLite: `packages/storage-sqlite/src/migrations.ts`. Versionadas, append-only y registradas en `schema_migrations`. La migración 2 reconstruye `transactions` y conserva los datos (hay un test que actualiza de v1 a v2).
 - Postgres: `infra/postgres/migrations/0001…`, `0002…` con RLS. Se verifican con `verify-isolation.sql`.
+
+## Notificaciones
+
+Tabla `notifications` (SQLite v3, Postgres `0003_notifications.sql`). Es un modelo genérico, no exclusivo de presupuestos:
+
+- `id`, `workspace_id`, `created_by`;
+- `recipient_user_id`: un registro por destinatario;
+- `type`: `BUDGET_THRESHOLD`, `BUDGET_EXCEEDED`, `RECURRING_DUE`, `PAYMENT_OVERDUE`, `SAVINGS_GOAL`, `LARGE_TRANSACTION`, `INVESTMENT`, `NET_WORTH`, `REMINDER` o `SYSTEM`;
+- `title`, `message`, `read_at`;
+- `related_entity_type` y `related_entity_id`, para abrir la pantalla relacionada;
+- `metadata` (JSON), `dedupe_key` y los metadatos de sincronización.
+
+Reglas:
+
+- **Leído / no leído:** `isRead` se deriva de `read_at`. El contador de la campana es un `COUNT` sobre las filas no leídas y nunca se guarda aparte.
+- **Duplicados:** el índice único `(workspace_id, recipient_user_id, dedupe_key)` garantiza que un evento se notifique una sola vez.
+- **Aislamiento en Postgres:** política RLS por espacio más una política restrictiva por destinatario (`siena.user_id`). En un espacio compartido, cada miembro ve y marca como leídas solo sus notificaciones.
+- **Backup:** las notificaciones viajan en el backup (campo opcional, compatible con archivos anteriores). Al restaurar, se asignan a quien restaura y los eventos ya notificados no se duplican.
+
+`publishNotification(deps, ctx, repos, input)` es la forma de publicar desde cualquier módulo.

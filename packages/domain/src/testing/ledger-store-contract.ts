@@ -10,6 +10,10 @@ import { CategoryService } from '../ledger/category-service';
 import type { Transaction } from '../ledger/model';
 import type { LedgerStore } from '../ledger/repositories';
 import { TransactionService } from '../ledger/transaction-service';
+import { BudgetService } from '../budgets/service';
+import { NotificationService } from '../notifications/service';
+import { ShortcutIntegrationService, TransactionImportService } from '../imports/service';
+import type { NotificationId } from '../shared/ids';
 import { isDomainError } from '../shared/errors';
 import { createTestEnv } from './env';
 import { parseBackup, serializeBackup } from '../backup/format';
@@ -55,7 +59,11 @@ function setup(harness: StoreHarness) {
     return { user, workspace, ctx };
   }
 
-  return { ...harness, workspaces, accounts, categories, transactions, local, newOwner };
+  const budgets = new BudgetService(deps);
+  const notifications = new NotificationService(deps);
+  const imports = new TransactionImportService(deps);
+  const integrations = new ShortcutIntegrationService(deps);
+  return { ...harness, workspaces, accounts, categories, transactions, budgets, notifications, imports, integrations, local, newOwner };
 }
 
 /**
@@ -262,6 +270,7 @@ export function runLedgerStoreContract(name: string, makeHarness: () => Promise<
       const rule = await s.recurring.createRule(env.ctx, { name: 'Netflix', type: 'EXPENSE', amount: '299', accountId: bank.id, frequency: 'MONTHLY', startOn: '2026-09-10', isSubscription: true });
       await s.transactions.recordOccurrence(env.ctx, rule, '2026-09-10');
       await s.budgets.createBudget(env.ctx, { name: 'Comida', scope: 'CATEGORIES', categoryIds: [food.id], amount: '4000', period: 'MONTHLY' });
+      await s.budgets.createBudget(env.ctx, { name: 'General', scope: 'GLOBAL', amount: '3000', period: 'MONTHLY', alertThresholds: [50] });
       await s.investments.recordBuy(env.ctx, { accountId: ib.id, symbol: 'NBIS', quantity: '1.63519', unitPrice: '195', occurredOn: '2026-09-01' });
       await s.investments.recordSell(env.ctx, { accountId: ib.id, symbol: 'NBIS', quantity: '0.5', unitPrice: '247', occurredOn: '2026-09-05' });
       await s.investments.setPrice(env.ctx, 'NBIS', '239.123456');
@@ -293,6 +302,14 @@ export function runLedgerStoreContract(name: string, makeHarness: () => Promise<
       }
       expect([...sb.positions.values()]).toEqual([...sa.positions.values()]);
       expect(sb.settings).toMatchObject({ protectedReserveMinor: 500000n, defaultAccountId: a.bank.id });
+      // Notification history travels too, addressed to whoever restores it.
+      const [na, nb] = await Promise.all([a.env.services.notifications.list(a.env.ctx), b.services.notifications.list(b.ctx)]);
+      expect(na.map((n) => n.title)).toEqual(['Presupuesto de General al 50%']);
+      expect(nb.map((n) => [n.id, n.title, n.readAt])).toEqual(na.map((n) => [n.id, n.title, n.readAt]));
+      expect(nb.every((n) => n.recipientUserId === b.user.id)).toBe(true);
+      // The restored alert keeps counting as notified: the next expense does not repeat it.
+      await b.services.transactions.recordExpense(b.ctx, { accountId: a.bank.id, amount: '10' });
+      expect(await b.services.notifications.unreadCount(b.ctx)).toBe(1);
       // Soft-deleted rows travel too (so deletions propagate between devices).
       expect((await b.services.transactions.listTransactions(b.ctx, { includeDeleted: true })).some((t) => t.id === a.deleted.id && t.deletedAt !== null)).toBe(true);
     });
@@ -431,6 +448,373 @@ export function runLedgerStoreContract(name: string, makeHarness: () => Promise<
       await authorize(s.identity, principal, shared.id);
       await s.workspaces.revokeMember(aShared, b.user.id);
       await expectCode(authorize(s.identity, principal, shared.id), 'NOT_FOUND');
+    });
+  });
+
+  describe(`${name}: budget alerts and notifications`, () => {
+    async function budgetEnv() {
+      const s = setup(await makeHarness());
+      const a = await s.newOwner('Ana');
+      await s.categories.seedDefaults(a.ctx);
+      const bank = await s.accounts.createAccount(a.ctx, { name: 'BBVA', type: 'DEBIT', currency: 'MXN', openingBalance: '50000' });
+      const food = (await s.categories.listCategories(a.ctx)).find((c) => c.name === 'Comida')!;
+      const budget = await s.budgets.createBudget(a.ctx, {
+        name: 'Comida',
+        scope: 'CATEGORIES',
+        categoryIds: [food.id],
+        amount: '10000',
+        period: 'MONTHLY',
+        alertThresholds: [50, 75, 90, 100],
+      });
+      const spend = (amount: string, occurredOn = '2026-09-15') =>
+        s.transactions.recordExpense(a.ctx, { accountId: bank.id, categoryId: food.id, amount, occurredOn });
+      const inbox = async () => (await s.notifications.list(a.ctx)).map((n) => n.title).sort();
+      return { s, a, bank, food, budget, spend, inbox };
+    }
+
+    it('alerts once per threshold as spending crosses 50, 75, 90 and 100%', async () => {
+      const { s, a, budget, spend, inbox } = await budgetEnv();
+      await spend('4999.99');
+      expect(await s.notifications.unreadCount(a.ctx)).toBe(0);
+      await spend('0.01'); // exactly 5,000 → 50%
+      expect(await inbox()).toEqual(['Presupuesto de Comida al 50%']);
+      await spend('100'); // 51%: nothing new
+      expect(await s.notifications.unreadCount(a.ctx)).toBe(1);
+      await spend('2400'); // 75%
+      await spend('1500'); // 90%
+      await spend('1000'); // 100%
+      expect(await inbox()).toEqual([
+        'Presupuesto de Comida al 100%',
+        'Presupuesto de Comida al 50%',
+        'Presupuesto de Comida al 75%',
+        'Presupuesto de Comida al 90%',
+      ]);
+      const [latest] = await s.notifications.list(a.ctx, { limit: 1 });
+      expect(latest).toMatchObject({
+        type: 'BUDGET_THRESHOLD',
+        relatedEntityType: 'budget',
+        relatedEntityId: budget.id,
+        message: 'Has utilizado $10,000.00 MXN de tu presupuesto de $10,000.00 MXN.',
+        readAt: null,
+      });
+      await spend('450');
+      const exceeded = (await s.notifications.list(a.ctx)).find((n) => n.type === 'BUDGET_EXCEEDED')!;
+      expect(exceeded.title).toBe('Presupuesto de Comida excedido');
+      expect(exceeded.message).toContain('te pasaste por $450.00 MXN');
+      await spend('10');
+      expect(await s.notifications.unreadCount(a.ctx)).toBe(5);
+    });
+
+    it('reports every threshold crossed by a single movement', async () => {
+      const { s, a, spend, inbox } = await budgetEnv();
+      await spend('4000'); // 40%
+      await spend('4000'); // 80%
+      expect(await inbox()).toEqual(['Presupuesto de Comida al 50%', 'Presupuesto de Comida al 75%']);
+      expect(await s.notifications.unreadCount(a.ctx)).toBe(2);
+    });
+
+    it('respects only the enabled thresholds and ignores uncovered spending', async () => {
+      const { s, a, bank, budget, spend, inbox } = await budgetEnv();
+      await s.budgets.updateBudget(a.ctx, budget.id, {
+        name: 'Comida', scope: 'CATEGORIES', categoryIds: [...budget.categoryIds], amount: '10000', period: 'MONTHLY', alertThresholds: [90],
+      });
+      await s.transactions.recordExpense(a.ctx, { accountId: bank.id, amount: '9500' }); // uncategorised: not in this budget
+      await spend('8000');
+      expect(await inbox()).toEqual([]);
+      await spend('1000');
+      expect(await inbox()).toEqual(['Presupuesto de Comida al 90%']);
+    });
+
+    it('edits and deletes: new thresholds alert, lowered spending never duplicates', async () => {
+      const { s, a, spend, inbox } = await budgetEnv();
+      const tx = await spend('3000');
+      await s.transactions.updateTransaction(a.ctx, tx.id, { amount: '7600' }); // edit 30% → 76%
+      expect(await inbox()).toEqual(['Presupuesto de Comida al 50%', 'Presupuesto de Comida al 75%']);
+      await s.transactions.deleteTransaction(a.ctx, tx.id); // back to 0%
+      expect(await s.notifications.unreadCount(a.ctx)).toBe(2);
+      await s.transactions.restoreTransaction(a.ctx, tx.id); // 76% again: already notified
+      await spend('7600');
+      expect(await inbox()).toEqual([
+        'Presupuesto de Comida al 100%',
+        'Presupuesto de Comida al 50%',
+        'Presupuesto de Comida al 75%',
+        'Presupuesto de Comida al 90%',
+        'Presupuesto de Comida excedido',
+      ]);
+    });
+
+    it('moving a movement to another month evaluates both periods', async () => {
+      const { s, a, spend } = await budgetEnv();
+      const tx = await spend('6000', '2026-09-10');
+      await s.transactions.updateTransaction(a.ctx, tx.id, { occurredOn: '2026-10-05' });
+      const keys = (await s.notifications.list(a.ctx)).map((n) => String(n.metadata.periodStart)).sort();
+      expect(keys).toEqual(['2026-09-01', '2026-10-01']);
+    });
+
+    it('starts over in a new budget period', async () => {
+      const { s, a, spend, inbox } = await budgetEnv();
+      await spend('8000', '2026-09-20');
+      await spend('8000', '2026-10-02');
+      expect(await inbox()).toEqual([
+        'Presupuesto de Comida al 50%',
+        'Presupuesto de Comida al 50%',
+        'Presupuesto de Comida al 75%',
+        'Presupuesto de Comida al 75%',
+      ]);
+      const periods = (await s.notifications.list(a.ctx)).map((n) => `${String(n.metadata.periodStart)}:${String(n.metadata.threshold)}`);
+      expect(new Set(periods).size).toBe(4);
+    });
+
+    it('lowering a budget amount alerts right away', async () => {
+      const { s, a, budget, spend, inbox } = await budgetEnv();
+      await spend('4000');
+      await s.budgets.updateBudget(a.ctx, budget.id, {
+        name: 'Comida', scope: 'CATEGORIES', categoryIds: [...budget.categoryIds], amount: '5000', period: 'MONTHLY', alertThresholds: [50, 75, 90, 100],
+      });
+      expect(await inbox()).toEqual(['Presupuesto de Comida al 50%', 'Presupuesto de Comida al 75%']);
+    });
+
+    it('read state is persisted and the unread count is derived from the rows', async () => {
+      const { s, a, spend } = await budgetEnv();
+      await spend('9500');
+      const all = await s.notifications.list(a.ctx);
+      expect(all).toHaveLength(3);
+      expect(await s.notifications.unreadCount(a.ctx)).toBe(3);
+      await s.notifications.markRead(a.ctx, all[0]!.id);
+      await s.notifications.markRead(a.ctx, all[0]!.id); // idempotent
+      expect(await s.notifications.unreadCount(a.ctx)).toBe(2);
+      expect((await s.notifications.list(a.ctx, { unreadOnly: true })).map((n) => n.id)).not.toContain(all[0]!.id);
+      // A fresh service over the same store (app restart) sees the same state.
+      const again = new NotificationService({ store: s.store, identity: s.identity, ids: uuidv7Generator, clock });
+      expect(await again.unreadCount(a.ctx)).toBe(2);
+      await again.markUnread(a.ctx, all[0]!.id);
+      expect(await again.unreadCount(a.ctx)).toBe(3);
+      expect(await again.markAllRead(a.ctx)).toBe(3);
+      expect(await again.unreadCount(a.ctx)).toBe(0);
+      await expectCode(again.markRead(a.ctx, uuidv7Generator.next() as NotificationId), 'NOT_FOUND');
+    });
+
+    it('notifies every member of a shared workspace, each with their own read state', async () => {
+      const s = setup(await makeHarness());
+      const a = await s.newOwner('Ana');
+      const b = await s.newOwner('Beto');
+      const shared = await s.workspaces.createSharedWorkspace(a.user.id, { name: 'Casa', baseCurrency: 'MXN' });
+      const aShared = await authorize(s.identity, s.local(a.user.id), shared.id);
+      await s.workspaces.addMember(aShared, b.user.id, 'EDITOR');
+      const bShared = await authorize(s.identity, s.local(b.user.id), shared.id);
+      const acct = await s.accounts.createAccount(aShared, { name: 'Casa', type: 'DEBIT', currency: 'MXN', openingBalance: '10000' });
+      await s.budgets.createBudget(aShared, { name: 'Súper', scope: 'GLOBAL', amount: '1000', period: 'MONTHLY', alertThresholds: [50] });
+      await s.transactions.recordExpense(bShared, { accountId: acct.id, amount: '600' });
+      expect(await s.notifications.unreadCount(aShared)).toBe(1);
+      expect(await s.notifications.unreadCount(bShared)).toBe(1);
+      const [bn] = await s.notifications.list(bShared);
+      await s.notifications.markRead(bShared, bn!.id);
+      expect(await s.notifications.unreadCount(aShared)).toBe(1);
+      // Nobody can read someone else's notification, nor see it from another workspace.
+      await expectCode(s.notifications.markRead(aShared, bn!.id), 'NOT_FOUND');
+      expect(await s.notifications.unreadCount(a.ctx)).toBe(0);
+    });
+
+    it('a failed write leaves neither the movement nor its alert', async () => {
+      const { s, a, bank, spend } = await budgetEnv();
+      await spend('4000');
+      await expectCode(s.transactions.recordExpense(a.ctx, { accountId: bank.id, categoryId: 'no-such-category', amount: '5000' }), 'NOT_FOUND');
+      expect(await s.notifications.unreadCount(a.ctx)).toBe(0);
+    });
+  });
+
+  describe(`${name}: iOS Shortcuts imports (Apple Pay)`, () => {
+    let seq = 0;
+    const eventId = () => `evt-${Date.now()}-${++seq}-abcdef`;
+
+    async function importEnv(options: { saveLocation?: boolean } = {}) {
+      const s = setup(await makeHarness());
+      const a = await s.newOwner('Ana');
+      await s.categories.seedDefaults(a.ctx);
+      const card = await s.accounts.createAccount(a.ctx, { name: 'Tarjeta BBVA', type: 'CREDIT_CARD', currency: 'MXN', creditLimit: '50000' });
+      const integration = await s.integrations.connect(a.ctx, { name: 'iPhone de Ana', accountId: card.id, saveLocation: options.saveLocation ?? false, tokenPreview: 'x9Q2' });
+      const cat = async (id: string | null) => (await s.categories.listCategories(a.ctx)).find((c) => c.id === id)?.name ?? null;
+      const send = (payload: Record<string, unknown>) => s.imports.import(a.ctx, integration.id, { eventId: eventId(), ...payload });
+      return { s, a, card, integration, cat, send };
+    }
+
+    it('valid Apple Pay purchase from a known brand: AUTO_CONFIRMED, normalised and classified', async () => {
+      const { s, a, card, cat, send } = await importEnv();
+      const r = await send({ amount: '$349.90', merchant: 'STARBUCKS STORE 12451', paymentMethod: 'APPLE_PAY', transactionDate: clock.now().toISOString() });
+      if (r.status !== 'CREATED') throw new Error(r.status);
+      expect(r.transaction).toMatchObject({ type: 'EXPENSE', amountMinor: 34_990n, currency: 'MXN', accountId: card.id, merchantName: 'Starbucks', source: 'SHORTCUT' });
+      expect(await cat(r.transaction.categoryId)).toBe('Restaurantes');
+      expect(r.record).toMatchObject({ importStatus: 'AUTO_CONFIRMED', paymentMethod: 'APPLE_PAY', rawMerchant: 'STARBUCKS STORE 12451', categoryConfidence: 0.92, latitude: null });
+      expect(r.notification).toMatchObject({ type: 'TRANSACTION_IMPORTED', title: 'Siena detectó un gasto de $349.90 MXN', message: 'Starbucks · Tarjeta BBVA', relatedEntityId: r.transaction.id });
+      expect((await s.store.forWorkspace(a.ctx).audit.list(20)).map((e) => e.action)).toContain('SHORTCUT_TRANSACTION_RECEIVED');
+      expect(await s.imports.pendingReviews(a.ctx)).toHaveLength(0);
+    });
+
+    it('unknown merchant or missing merchant: NEEDS_REVIEW, suggestion not applied', async () => {
+      const { s, a, send } = await importEnv();
+      const unknown = await send({ amount: 185, merchant: 'TACOS EL GUERO SA DE CV' });
+      const noMerchant = await send({ amount: '99.50' });
+      if (unknown.status !== 'CREATED' || noMerchant.status !== 'CREATED') throw new Error('not created');
+      expect(unknown.transaction).toMatchObject({ merchantName: 'Tacos El Guero', categoryId: null });
+      expect(unknown.record.importStatus).toBe('NEEDS_REVIEW');
+      expect(unknown.notification!.message).toBe('Tacos El Guero · Tarjeta BBVA · Toca para revisar');
+      expect(noMerchant.transaction.merchantName).toBeNull();
+      expect(noMerchant.record.importStatus).toBe('NEEDS_REVIEW');
+      expect((await s.imports.pendingReviews(a.ctx)).map((p) => p.transaction.id).sort()).toEqual([unknown.transaction.id, noMerchant.transaction.id].sort());
+    });
+
+    it('low-confidence keyword match is only a suggestion (NEEDS_REVIEW)', async () => {
+      const { cat, send } = await importEnv();
+      const r = await send({ amount: 450, merchant: 'FARMACIA LA ESQUINA' });
+      if (r.status !== 'CREATED') throw new Error(r.status);
+      expect(r.transaction.categoryId).toBeNull();
+      expect(r.record).toMatchObject({ importStatus: 'NEEDS_REVIEW', categoryConfidence: 0.6 });
+      expect(await cat(r.record.suggestedCategoryId)).toBe('Salud');
+    });
+
+    it('confirming a review learns the merchant: next time it is AUTO_CONFIRMED', async () => {
+      const { s, a, cat, send } = await importEnv();
+      const first = await send({ amount: 185, merchant: 'TACOS EL GUERO SA DE CV' });
+      if (first.status !== 'CREATED') throw new Error(first.status);
+      const restaurants = (await s.categories.listCategories(a.ctx)).find((c) => c.name === 'Restaurantes')!;
+      await s.imports.confirm(a.ctx, first.transaction.id, { categoryId: restaurants.id });
+      expect(await s.imports.pendingReviews(a.ctx)).toHaveLength(0);
+      expect(await s.notifications.unreadCount(a.ctx)).toBe(0); // its notification was read
+      expect((await s.imports.merchantRules(a.ctx)).map((r) => [r.pattern, r.normalizedMerchant, r.source])).toContainEqual(['tacos el guero', 'Tacos El Guero', 'USER']);
+      const again = await send({ amount: 210, merchant: 'TACOS EL GUERO' });
+      if (again.status !== 'CREATED') throw new Error(again.status);
+      expect(again.record).toMatchObject({ importStatus: 'AUTO_CONFIRMED', categoryConfidence: 0.99 });
+      expect(await cat(again.transaction.categoryId)).toBe('Restaurantes');
+    });
+
+    it('the same event twice never creates two expenses', async () => {
+      const { s, a, integration } = await importEnv();
+      const payload = { eventId: 'wallet-2026-09-15-0001', amount: '120', merchant: 'OXXO 1234' };
+      const one = await s.imports.import(a.ctx, integration.id, payload);
+      const two = await s.imports.import(a.ctx, integration.id, payload);
+      if (one.status !== 'CREATED' || two.status !== 'DUPLICATE') throw new Error(`${one.status} ${two.status}`);
+      expect(two.transaction.id).toBe(one.transaction.id);
+      expect(two.reason).toBe('EVENT_ID');
+      expect(await s.transactions.listTransactions(a.ctx)).toHaveLength(1);
+      expect((await s.store.forWorkspace(a.ctx).audit.list(20)).map((e) => e.action)).toContain('SHORTCUT_TRANSACTION_DUPLICATE');
+    });
+
+    it('secondary dedupe: same amount and merchant within 2 minutes is the same purchase', async () => {
+      const { s, a, send } = await importEnv();
+      const at = new Date(clock.now().getTime() - 10 * 60_000);
+      const iso = (ms: number) => new Date(at.getTime() + ms).toISOString();
+      const one = await send({ amount: '87', merchant: 'STARBUCKS 99', transactionDate: iso(0) });
+      const two = await send({ amount: '87.00', merchant: 'Starbucks', transactionDate: iso(60_000) });
+      const three = await send({ amount: '87', merchant: 'STARBUCKS', transactionDate: iso(5 * 60_000) });
+      expect([one.status, two.status, three.status]).toEqual(['CREATED', 'DUPLICATE', 'CREATED']);
+      expect(two.status === 'DUPLICATE' && two.reason).toBe('SIMILAR');
+      expect(await s.transactions.listTransactions(a.ctx)).toHaveLength(2);
+    });
+
+    it('location: optional, never blocks, only stored when enabled, and erasable', async () => {
+      const off = await importEnv();
+      const r1 = await off.send({ amount: 50, merchant: 'OXXO', location: { latitude: 25.67, longitude: -100.31, accuracy: 20 } });
+      if (r1.status !== 'CREATED') throw new Error(r1.status);
+      expect(r1.record.latitude).toBeNull();
+
+      const on = await importEnv({ saveLocation: true });
+      const absent = await on.send({ amount: 51, merchant: 'OXXO' });
+      const invalid = await on.send({ amount: 52, merchant: 'OXXO', location: { latitude: 200, longitude: 'x' } });
+      const valid = await on.send({ amount: 53, merchant: 'OXXO', location: { latitude: '25.67', longitude: -100.31, accuracy: 20, formattedAddress: 'Av. Constitución, Monterrey' } });
+      if (absent.status !== 'CREATED' || invalid.status !== 'CREATED' || valid.status !== 'CREATED') throw new Error('not created');
+      expect(absent.record.latitude).toBeNull();
+      expect(invalid.record.latitude).toBeNull();
+      expect(valid.record).toMatchObject({ latitude: 25.67, longitude: -100.31, locationAccuracy: 20, formattedAddress: 'Av. Constitución, Monterrey' });
+      await on.s.imports.clearLocation(on.a.ctx, valid.transaction.id);
+      expect((await on.s.imports.forTransaction(on.a.ctx, valid.transaction.id))!.latitude).toBeNull();
+      await on.send({ amount: 54, merchant: 'OXXO', location: { latitude: 1, longitude: 2 } });
+      expect(await on.s.imports.clearAllLocations(on.a.ctx)).toBe(1);
+    });
+
+    it('rejects invalid or incomplete payloads without writing anything', async () => {
+      const { s, a, send, integration } = await importEnv();
+      for (const bad of [{ amount: 'abc' }, { amount: '-5' }, { amount: 0 }, { amount: 2_000_000 }, { amount: '12.3456' }, {}, { amount: 10, currency: 'XX1' }]) {
+        await expectCode(send(bad), 'VALIDATION_FAILED');
+      }
+      await expectCode(s.imports.import(a.ctx, integration.id, { amount: 10 }), 'VALIDATION_FAILED'); // no eventId
+      await expectCode(s.imports.import(a.ctx, integration.id, { eventId: 'bad id with spaces', amount: 10 }), 'VALIDATION_FAILED');
+      expect(await s.transactions.listTransactions(a.ctx)).toHaveLength(0);
+    });
+
+    it('a purchase in another currency is not converted by guesswork: rejected with a notice', async () => {
+      const { s, a, send } = await importEnv();
+      const r = await send({ amount: 'US$12.00', merchant: 'Target' });
+      expect(r).toMatchObject({ status: 'REJECTED' });
+      expect(await s.transactions.listTransactions(a.ctx)).toHaveLength(0);
+      const [n] = await s.notifications.list(a.ctx);
+      expect(n).toMatchObject({ type: 'SYSTEM', title: 'No pudimos registrar un gasto en USD' });
+    });
+
+    it('a test event goes all the way but never touches the ledger', async () => {
+      const { s, a, integration, send } = await importEnv();
+      expect(await send({ amount: 1, merchant: 'Prueba', isTest: true })).toEqual({ status: 'TEST' });
+      expect(await s.transactions.listTransactions(a.ctx)).toHaveLength(0);
+      expect(await s.notifications.unreadCount(a.ctx)).toBe(0);
+      expect((await s.integrations.list(a.ctx)).find((i) => i.id === integration.id)!.lastTestAt).not.toBeNull();
+    });
+
+    it('imported expenses go through the single write path: budget alerts fire', async () => {
+      const { s, a, send } = await importEnv();
+      await s.budgets.createBudget(a.ctx, { name: 'General', scope: 'GLOBAL', amount: '500', period: 'MONTHLY', alertThresholds: [50] });
+      await send({ amount: 300, merchant: 'COSTCO' });
+      expect((await s.notifications.list(a.ctx)).map((n) => n.type).sort()).toEqual(['BUDGET_THRESHOLD', 'TRANSACTION_IMPORTED']);
+    });
+
+    it('a Shortcut token can import through its integration and do nothing else', async () => {
+      const { s, a, integration } = await importEnv();
+      const token = {
+        id: uuidv7Generator.next() as ApiTokenId,
+        userId: a.user.id,
+        workspaceId: a.workspace.id,
+        name: 'Atajo',
+        scopes: ['shortcuts:import'] as const,
+        tokenHash: 'hash',
+        createdAt: clock.now().toISOString(),
+        lastUsedAt: null,
+        expiresAt: null,
+        revokedAt: null,
+      };
+      const ctx = await authorize(s.identity, principalFromApiToken({ ...token, scopes: [...token.scopes] }, clock.now()), a.workspace.id);
+      const r = await s.imports.import(ctx, integration.id, { eventId: 'tok-000000001', amount: 20, merchant: 'OXXO' });
+      if (r.status !== 'CREATED') throw new Error(r.status);
+      await expectCode(s.transactions.listTransactions(ctx), 'FORBIDDEN');
+      await expectCode(s.transactions.recordExpense(ctx, { accountId: integration.accountId, amount: '1' }), 'FORBIDDEN');
+      await expectCode(s.transactions.updateTransaction(ctx, r.transaction.id, { amount: '1' }), 'FORBIDDEN');
+      await expectCode(s.transactions.deleteTransaction(ctx, r.transaction.id), 'FORBIDDEN');
+      await expectCode(s.accounts.listAccounts(ctx), 'FORBIDDEN');
+      await expectCode(s.notifications.list(ctx), 'FORBIDDEN');
+      await expectCode(s.imports.pendingReviews(ctx), 'FORBIDDEN');
+      await expectCode(s.imports.confirm(ctx, r.transaction.id), 'FORBIDDEN');
+      await expectCode(s.integrations.list(ctx), 'FORBIDDEN');
+      await expectCode(s.integrations.disconnect(ctx, integration.id), 'FORBIDDEN');
+      await expectCode(s.budgets.listBudgets(ctx), 'FORBIDDEN');
+    });
+
+    it("user A's token or integration can never write into user B's ledger", async () => {
+      const { s, a, integration } = await importEnv();
+      const b = await s.newOwner('Beto');
+      const bCard = await s.accounts.createAccount(b.ctx, { name: 'Amex', type: 'CREDIT_CARD', currency: 'MXN' });
+      const bIntegration = await s.integrations.connect(b.ctx, { name: 'iPhone de Beto', accountId: bCard.id });
+      // A's context with B's integration id: not found in A's workspace.
+      await expectCode(s.imports.import(a.ctx, bIntegration.id, { eventId: 'cross-0000001', amount: 10 }), 'NOT_FOUND');
+      // B's context with A's integration id: same.
+      await expectCode(s.imports.import(b.ctx, integration.id, { eventId: 'cross-0000002', amount: 10 }), 'NOT_FOUND');
+      // A cannot point an integration at B's account.
+      await expectCode(s.integrations.connect(a.ctx, { name: 'x', accountId: bCard.id }), 'NOT_FOUND');
+      expect(await s.transactions.listTransactions(b.ctx)).toHaveLength(0);
+      expect(await s.transactions.listTransactions(a.ctx)).toHaveLength(0);
+    });
+
+    it('a disconnected integration stops accepting purchases', async () => {
+      const { s, a, integration } = await importEnv();
+      await s.integrations.disconnect(a.ctx, integration.id);
+      await expectCode(s.imports.import(a.ctx, integration.id, { eventId: 'after-disconnect', amount: 10 }), 'NOT_FOUND');
+      expect((await s.store.forWorkspace(a.ctx).audit.list(20)).map((e) => e.action)).toContain('SHORTCUT_TOKEN_REVOKED');
     });
   });
 }

@@ -68,6 +68,7 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Real-IP $remote_addr;
     }
 }
 ```
@@ -116,6 +117,23 @@ Crea un *proxy host* para `siena.reymen.mx` hacia `http://127.0.0.1:8090` (o hac
 
 1. Abre `https://siena.reymen.mx` e inicia sesión con el usuario y la contraseña.
 2. **iPhone:** en Safari toca Compartir → «Agregar a pantalla de inicio». **Android:** en Chrome toca el menú ⋮ → «Instalar app».
+
+## Atajos de iOS (Apple Pay)
+
+El `docker-compose.yml` levanta también `siena-relay`, el buzón donde tus atajos de iPhone dejan las compras. Así se registran sin abrir Siena (ver `docs/apple-pay-shortcuts.md`).
+
+1. En `deploy/siena/.env` define el código de emparejamiento:
+
+   ```sh
+   echo "SIENA_RELAY_PAIRING_CODE=$(openssl rand -base64 24)" >> deploy/siena/.env
+   ```
+
+2. `docker compose -f deploy/siena/docker-compose.yml up -d --build`.
+3. El relay no publica puertos. Se llega a él por `https://siena.reymen.mx/api/shortcuts/`, sin Basic Auth, porque usa sus propios tokens.
+4. **HTTPS es obligatorio**: el relay rechaza cualquier petición cuyo proxy no envíe `X-Forwarded-Proto: https`. Con las configuraciones de la sección 4 esto ya ocurre.
+5. En Siena: **Configuración → Integraciones → iOS Shortcuts**. Escribe `https://siena.reymen.mx` y el código, elige la cuenta y copia el token (se muestra una sola vez).
+
+Los datos del relay (dispositivos y tokens en hash, compras pendientes hasta que el teléfono las descarga) viven en el volumen `siena-relay-data`. Las compras entregadas se borran; los ids de evento se guardan 30 días para evitar duplicados.
 
 ## Actualizar
 

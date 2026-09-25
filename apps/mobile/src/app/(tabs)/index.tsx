@@ -1,4 +1,5 @@
-import { NET_WORTH_GROUP_LABELS } from '@siena/domain';
+import { startOfMonth } from '@siena/domain';
+import { useState } from 'react';
 import { router } from 'expo-router';
 import { Pressable, View } from 'react-native';
 import { formatDay, formatPercent, formatRelative, greeting } from '../../data/format';
@@ -6,6 +7,8 @@ import type { PrivacyLevel } from '../../data/prefs';
 import { useData, useReady } from '../../data/session';
 import { daysSince } from '../../features/backup';
 import { buildLookups, today } from '../../features/lookups';
+import { BalanceCard, NetWorthCard, PeriodSelector, SafeToSpendCard } from '../../features/home-summary';
+import { NotificationBell } from '../../features/notifications';
 import { BudgetCard, TransactionRow } from '../../features/rows';
 import { Icon } from '../../ui/Icon';
 import { Amount } from '../../ui/money';
@@ -33,10 +36,16 @@ export default function Home() {
   const session = useReady();
   const p = usePalette();
   const day = today();
+  const [month, setMonth] = useState(() => startOfMonth(day));
   const { data, error } = useData(async (s) => {
-    const [overview, snapshot] = await Promise.all([s.services.finance.overview(s.ctx, day), s.services.finance.snapshot(s.ctx)]);
-    return { overview, lookups: buildLookups(snapshot) };
-  }, [day]);
+    const [overview, period, snapshot, pending] = await Promise.all([
+      s.services.finance.overview(s.ctx, day),
+      s.services.finance.periodOverview(s.ctx, month, day),
+      s.services.finance.snapshot(s.ctx),
+      s.services.imports.pendingReviews(s.ctx),
+    ]);
+    return { overview, period, lookups: buildLookups(snapshot), pending };
+  }, [day, month]);
   const base = session.workspace.baseCurrency;
   const privacy = session.prefs.privacy;
 
@@ -48,6 +57,7 @@ export default function Home() {
           <Text variant="title">{session.user?.displayName ?? 'Siena'}</Text>
         </View>
         <Row gap={0}>
+          <NotificationBell />
           <IconButton
             icon={privacy === 'normal' ? 'eye' : 'eyeOff'}
             label={`Privacidad: ${privacy === 'normal' ? 'normal' : privacy === 'amounts' ? 'montos ocultos' : 'completa'}. Cambiar`}
@@ -68,53 +78,29 @@ export default function Home() {
         />
       ) : (
         <>
-          <Card onPress={() => router.push('/accounts')} accessibilityLabel="Patrimonio">
-            <Text variant="label" tone="muted">Patrimonio</Text>
-            <Amount minor={data.overview.netWorth.netWorthMinor} currency={base} variant="display" />
-            <Row style={{ flexWrap: 'wrap' }} gap={space.md}>
-              {(['LIQUIDITY', 'SAVINGS', 'INVESTMENTS', 'DEBT'] as const)
-                .filter((g) => data.overview.netWorth.groups[g] !== 0n)
-                .map((g) => (
-                  <Text key={g} variant="caption" tone="muted">
-                    {NET_WORTH_GROUP_LABELS[g]} <Amount minor={data.overview.netWorth.groups[g]} currency={base} variant="caption" tone="muted" />
-                  </Text>
-                ))}
-            </Row>
-            {data.overview.netWorth.unconverted.length > 0 ? (
-              <Text variant="caption" tone="warning">
-                {data.overview.netWorth.unconverted.length} cuenta(s) sin tipo de cambio no se incluyen. Agrégalo en Configuración.
-              </Text>
-            ) : null}
-          </Card>
+          <PeriodSelector month={month} onChange={setMonth} earliest={data.period.earliestMonth} latest={data.period.latestMonth} />
+          <BalanceCard o={data.period} />
+          <SafeToSpendCard o={data.period} />
 
-          <Row gap={space.md} style={{ alignItems: 'stretch' }}>
-            <Card style={{ flex: 1 }}>
-              <Text variant="label" tone="muted">Liquidez</Text>
-              <Amount minor={data.overview.liquidMinor} currency={base} variant="heading" />
-              <Text variant="caption" tone="faint">Dinero de uso diario</Text>
-            </Card>
-            <Card style={{ flex: 1 }} onPress={() => router.push('/safe-to-spend')} accessibilityLabel="Disponible para gastar hoy. Ver cálculo">
-              <Text variant="label" tone="muted">Disponible hoy</Text>
-              <Amount minor={data.overview.safeToSpend.todayMinor} currency={base} variant="heading" tone="accent" />
-              <Text variant="caption" tone="accent">¿Cómo se calculó?</Text>
-            </Card>
-          </Row>
-
-          <Card onPress={() => router.push('/safe-to-spend')} accessibilityLabel="Disponible para gastar">
-            <Text variant="label" tone="muted">Disponible para gastar</Text>
-            <Row style={{ justifyContent: 'space-between' }}>
-              {[
-                ['Hoy', data.overview.safeToSpend.todayMinor],
-                ['Esta semana', data.overview.safeToSpend.weekMinor],
-                ['Este mes', data.overview.safeToSpend.monthMinor],
-              ].map(([label, value]) => (
-                <View key={label as string} style={{ gap: 2 }}>
-                  <Text variant="caption" tone="muted">{label as string}</Text>
-                  <Amount minor={value as bigint} currency={base} variant="heading" />
+          {data.pending.length > 0 ? (
+            <Card accessibilityLabel={`${data.pending.length} compras por revisar`}>
+              <Row style={{ justifyContent: 'space-between' }}>
+                <Text variant="label" tone="warning">Por revisar ({data.pending.length})</Text>
+                <Text variant="caption" tone="muted">Compras de Apple Pay</Text>
+              </Row>
+              {data.pending.slice(0, 3).map(({ transaction: t }, i) => (
+                <View key={t.id}>
+                  {i > 0 ? <Divider /> : null}
+                  <ListItem
+                    title={t.merchantName ?? 'Comercio sin nombre'}
+                    subtitle={`${formatDay(t.occurredOn, day)} · Toca para confirmar`}
+                    onPress={() => router.push(`/review/${t.id}`)}
+                    right={<Amount minor={-t.amountMinor} currency={t.currency} signed />}
+                  />
                 </View>
               ))}
-            </Row>
-          </Card>
+            </Card>
+          ) : null}
 
           {data.overview.recent.length > 0 && (daysSince(session.prefs.lastBackupAt) ?? Infinity) > 30 ? (
             <Card onPress={() => router.push('/backup')} accessibilityLabel="Hacer una copia de seguridad">
@@ -129,27 +115,10 @@ export default function Home() {
             <QuickAction label="Gasto" glyph="−" href="/expense/new" />
             <QuickAction label="Ingreso" glyph="+" href="/income/new" />
             <QuickAction label="Acción" glyph="▲" href="/investment/buy" />
-            <QuickAction label="Rápido" icon="bolt" href="/quick" />
+            <QuickAction label="Gasto rápido" icon="bolt" href="/gasto-rapido" />
           </Row>
 
-          <Card onPress={() => router.push('/stats')} accessibilityLabel="Resumen del mes">
-            <Text variant="label" tone="muted">Este mes</Text>
-            <Row style={{ justifyContent: 'space-between' }}>
-              <View>
-                <Text variant="caption" tone="muted">Ingresos</Text>
-                <Amount minor={data.overview.month.incomeMinor} currency={base} signed variant="heading" tone="positive" />
-              </View>
-              <View style={{ alignItems: 'flex-end' }}>
-                <Text variant="caption" tone="muted">Gastos</Text>
-                <Amount minor={-data.overview.month.expenseMinor} currency={base} signed variant="heading" />
-              </View>
-            </Row>
-            {data.overview.month.expenseChangeRatio !== null ? (
-              <Text variant="caption" tone="muted">
-                Tus gastos van {formatPercent(data.overview.month.expenseChangeRatio)} respecto al mes pasado completo.
-              </Text>
-            ) : null}
-          </Card>
+          <NetWorthCard netWorth={data.overview.netWorth} />
 
           {data.overview.investments.portfolios.length > 0 ? (
             <Card onPress={() => router.push('/investments')} accessibilityLabel="Inversiones">

@@ -42,7 +42,8 @@
         {
           "faceIDPermission": "Siena usa Face ID para proteger tu información financiera."
         }
-      ]
+      ],
+      "expo-notifications"
     ],
     "experiments": {
       "typedRoutes": false

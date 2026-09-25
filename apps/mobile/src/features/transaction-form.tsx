@@ -1,5 +1,5 @@
 import type { Transaction } from '@siena/domain';
-import { addDays, findPossibleDuplicates, formatMinor, LocalRuleProvider, parseMoney, rememberedCategory } from '@siena/domain';
+import { addDays, findPossibleDuplicates, formatMinor, LocalRuleProvider, parseMoney, rememberedCategory, suggestExpenseCategory } from '@siena/domain';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { errorMessage } from '../data/errors';
@@ -59,6 +59,10 @@ export function TransactionForm({ kind, existing, initial = {} }: TransactionFor
   // Once the person picks a category, their choice wins.
   const suggestedCategoryId = useMemo(() => {
     if (!data || categoryTouched || merchant.trim().length < 2) return null;
+    // Expenses: the same rule Gasto rápido and Shortcuts use.
+    if (kind === 'EXPENSE') {
+      return suggestExpenseCategory(merchant, data.snapshot, { today: day, baseCurrency: session.workspace.baseCurrency });
+    }
     const remembered = rememberedCategory(merchant, data.snapshot.transactions);
     const [entry] = rules.parse(`1 ${merchant}`, {
       today: day,

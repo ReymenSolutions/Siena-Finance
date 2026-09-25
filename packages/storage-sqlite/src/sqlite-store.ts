@@ -23,6 +23,11 @@ import type {
   WorkspaceId,
   WorkspaceMembership,
   WorkspaceRepositories,
+  MerchantRule,
+  Notification,
+  NotificationRepository,
+  ShortcutIntegration,
+  TransactionImport,
   WorkspaceSettings,
 } from '@siena/domain';
 import { DomainError, assertAccessContext, assertOwnedBy } from '@siena/domain';
@@ -38,7 +43,7 @@ import type { SqlDriver, SqlRow, SqlValue } from './driver';
  *  json   — arrays stored as JSON text
  *  day    — number 1–31 or the string 'LAST'
  */
-type Kind = 'text' | 'int' | 'money' | 'fixed8' | 'bool' | 'json' | 'day';
+type Kind = 'text' | 'int' | 'real' | 'money' | 'fixed8' | 'bool' | 'json' | 'object' | 'day';
 type Field<T> = readonly [keyof T & string, string, Kind];
 
 interface TableSpec<T> {
@@ -221,10 +226,63 @@ const AUDIT: TableSpec<AuditEvent> = {
   ],
 };
 
+const INTEGRATIONS = spec<ShortcutIntegration>('shortcut_integrations', [
+  ...OWNED,
+  ['name', 'name', 'text'],
+  ['accountId', 'account_id', 'text'],
+  ['saveLocation', 'save_location', 'bool'],
+  ['notify', 'notify', 'bool'],
+  ['relayUrl', 'relay_url', 'text'],
+  ['remoteIntegrationId', 'remote_integration_id', 'text'],
+  ['tokenPreview', 'token_preview', 'text'],
+  ['connectedAt', 'connected_at', 'text'],
+  ['disconnectedAt', 'disconnected_at', 'text'],
+  ['lastEventAt', 'last_event_at', 'text'],
+  ['lastTestAt', 'last_test_at', 'text'],
+]);
+const IMPORTS = spec<TransactionImport>('transaction_imports', [
+  ...OWNED,
+  ['transactionId', 'transaction_id', 'text'],
+  ['integrationId', 'integration_id', 'text'],
+  ['externalEventId', 'external_event_id', 'text'],
+  ['importStatus', 'import_status', 'text'],
+  ['reviewedAt', 'reviewed_at', 'text'],
+  ['paymentMethod', 'payment_method', 'text'],
+  ['rawMerchant', 'raw_merchant', 'text'],
+  ['suggestedCategoryId', 'suggested_category_id', 'text'],
+  ['categoryConfidence', 'category_confidence', 'real'],
+  ['latitude', 'latitude', 'real'],
+  ['longitude', 'longitude', 'real'],
+  ['locationAccuracy', 'location_accuracy', 'real'],
+  ['formattedAddress', 'formatted_address', 'text'],
+  ['receivedAt', 'received_at', 'text'],
+]);
+const MERCHANT_RULES = spec<MerchantRule>('merchant_rules', [
+  ...OWNED,
+  ['pattern', 'pattern', 'text'],
+  ['normalizedMerchant', 'normalized_merchant', 'text'],
+  ['categoryId', 'category_id', 'text'],
+  ['source', 'source', 'text'],
+  ['hits', 'hits', 'int'],
+]);
+const NOTIFICATIONS = spec<Notification>('notifications', [
+  ...OWNED,
+  ['recipientUserId', 'recipient_user_id', 'text'],
+  ['type', 'type', 'text'],
+  ['title', 'title', 'text'],
+  ['message', 'message', 'text'],
+  ['readAt', 'read_at', 'text'],
+  ['relatedEntityType', 'related_entity_type', 'text'],
+  ['relatedEntityId', 'related_entity_id', 'text'],
+  ['metadata', 'metadata', 'object'],
+  ['dedupeKey', 'dedupe_key', 'text'],
+]);
+
 function decode(kind: Kind, value: SqlValue | undefined): unknown {
-  if (value === null || value === undefined) return kind === 'json' ? [] : null;
+  if (value === null || value === undefined) return kind === 'json' ? [] : kind === 'object' ? {} : null;
   switch (kind) {
     case 'int':
+    case 'real':
       return Number(value);
     case 'money':
     case 'fixed8':
@@ -232,6 +290,7 @@ function decode(kind: Kind, value: SqlValue | undefined): unknown {
     case 'bool':
       return Number(value) === 1;
     case 'json':
+    case 'object':
       return JSON.parse(String(value));
     case 'day':
       return value === 'LAST' ? 'LAST' : Number(value);
@@ -241,11 +300,12 @@ function decode(kind: Kind, value: SqlValue | undefined): unknown {
 }
 
 function encode(kind: Kind, value: unknown): SqlValue {
-  if (value === null || value === undefined) return kind === 'json' ? '[]' : null;
+  if (value === null || value === undefined) return kind === 'json' ? '[]' : kind === 'object' ? '{}' : null;
   switch (kind) {
     case 'bool':
       return value ? 1 : 0;
     case 'json':
+    case 'object':
       return JSON.stringify(value);
     case 'fixed8':
       return (value as bigint).toString();
@@ -390,6 +450,42 @@ export class SqliteStore implements IdentityRepository, LedgerStore {
           this.db
             .all(`${select(AUDIT)} WHERE workspace_id = ? ORDER BY at DESC, id DESC LIMIT ?`, [ws, limit])
             .map((r) => fromRow(AUDIT, r)),
+      },
+      notifications: this.notifications(ws),
+      transactionImports: this.scoped(IMPORTS, ws),
+      merchantRules: this.scoped(MERCHANT_RULES, ws),
+      shortcutIntegrations: this.scoped(INTEGRATIONS, ws),
+    };
+  }
+
+  private notifications(ws: WorkspaceId): NotificationRepository {
+    const base = this.scoped(NOTIFICATIONS, ws);
+    const inbox = 'workspace_id = ? AND recipient_user_id = ? AND deleted_at IS NULL';
+    return {
+      ...base,
+      listFor: async (recipient, options = {}) =>
+        this.db
+          .all(
+            `${select(NOTIFICATIONS)} WHERE ${inbox}${options.unreadOnly ? ' AND read_at IS NULL' : ''} ORDER BY created_at DESC, id DESC${
+              options.limit !== undefined ? ' LIMIT ?' : ''
+            }`,
+            options.limit !== undefined ? [ws, recipient, options.limit] : [ws, recipient],
+          )
+          .map((r) => fromRow(NOTIFICATIONS, r)),
+      countUnread: async (recipient) => Number(this.db.get(`SELECT COUNT(*) AS n FROM notifications WHERE ${inbox} AND read_at IS NULL`, [ws, recipient])?.n ?? 0),
+      insertOnce: async (n) => {
+        assertOwnedBy(n, ws);
+        const columns = NOTIFICATIONS.fields.map(([, c]) => c);
+        try {
+          const { changes } = this.db.run(
+            `INSERT INTO notifications (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})
+             ON CONFLICT (workspace_id, recipient_user_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`,
+            toParams(NOTIFICATIONS, n),
+          );
+          return changes > 0;
+        } catch (error) {
+          translateConstraintError(error);
+        }
       },
     };
   }

@@ -22,11 +22,11 @@ export default function SafeToSpendExplained() {
   const session = useReady();
   const day = today();
   const { data } = useData((s) => s.services.finance.overview(s.ctx, day), [day]);
-  if (!data) return <Screen back title="Disponible para gastar"><Loading /></Screen>;
+  if (!data) return <Screen back title="Seguro para gastar"><Loading /></Screen>;
   const s = data.safeToSpend;
   const base = session.workspace.baseCurrency;
   return (
-    <Screen back title="Disponible para gastar">
+    <Screen back title="Seguro para gastar">
       <Card>
         <Row style={{ justifyContent: 'space-between' }}>
           {[

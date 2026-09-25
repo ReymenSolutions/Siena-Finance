@@ -1,5 +1,5 @@
 import type { LocalDate } from '@siena/domain';
-import { diffDays, formatFixed8, formatMinor, parts, ratio } from '@siena/domain';
+import { diffDays, formatFixed8, formatMinor, parts, ratio, toLocalDate } from '@siena/domain';
 import type { PrivacyLevel } from './prefs';
 
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -100,4 +100,15 @@ export function minorToInput(amountMinor: bigint, currency: string): string {
 export function formatShortDate(date: LocalDate): string {
   const { day, month } = parts(date);
   return `${day} de ${MONTHS_LONG[month - 1]}`;
+}
+
+/** "Hace un momento", "Hace 5 min", "Hace 2 h", "Ayer 14:30", "12 sep 14:30". */
+export function formatTimeAgo(iso: string, now: Date = new Date()): string {
+  const at = new Date(iso);
+  const minutes = Math.floor((now.getTime() - at.getTime()) / 60000);
+  if (minutes < 1) return 'Hace un momento';
+  if (minutes < 60) return `Hace ${minutes} min`;
+  if (minutes < 12 * 60) return `Hace ${Math.floor(minutes / 60)} h`;
+  const time = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+  return `${formatDay(toLocalDate(at), toLocalDate(now))} ${time}`;
 }

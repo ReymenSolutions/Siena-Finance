@@ -1,0 +1,109 @@
+import type { AccessContext } from '../access/access-context';
+import { requireScope } from '../access/access-context';
+import type { LedgerServiceDeps } from '../ledger/deps';
+import { touch } from '../ledger/deps';
+import type { WorkspaceRepositories } from '../ledger/repositories';
+import { DomainError } from '../shared/errors';
+import type { NotificationId, UserId } from '../shared/ids';
+import { newSyncMetadata } from '../shared/sync';
+import type { Notification, NotificationMetadata, NotificationType } from './model';
+
+export interface NotificationInput {
+  readonly type: NotificationType;
+  readonly title: string;
+  readonly message: string;
+  readonly relatedEntityType?: string | null;
+  readonly relatedEntityId?: string | null;
+  readonly metadata?: NotificationMetadata;
+  readonly dedupeKey?: string | null;
+}
+
+/**
+ * Publishes a notification to every member of the workspace. With a
+ * `dedupeKey`, a member who already got that event gets nothing new. Returns
+ * the notifications actually created. Producers call this from inside their
+ * own write, so the event and the notification commit together.
+ */
+export async function publishNotification(
+  deps: LedgerServiceDeps,
+  ctx: AccessContext,
+  repos: WorkspaceRepositories,
+  input: NotificationInput,
+): Promise<Notification[]> {
+  const members = await deps.identity.listMembers(ctx.workspaceId);
+  // authorize() only mints contexts for members, so the actor is always among them.
+  const recipients = [...new Set(members.filter((m) => m.status === 'ACTIVE').map((m) => m.userId))];
+  const created: Notification[] = [];
+  for (const recipientUserId of recipients) {
+    const notification: Notification = {
+      id: deps.ids.next() as NotificationId,
+      workspaceId: ctx.workspaceId,
+      createdBy: ctx.userId,
+      recipientUserId,
+      type: input.type,
+      title: input.title,
+      message: input.message,
+      readAt: null,
+      relatedEntityType: input.relatedEntityType ?? null,
+      relatedEntityId: input.relatedEntityId ?? null,
+      metadata: input.metadata ?? {},
+      dedupeKey: input.dedupeKey ?? null,
+      ...newSyncMetadata(deps.clock),
+    };
+    if (notification.dedupeKey === null) {
+      await repos.notifications.save(notification);
+      created.push(notification);
+    } else if (await repos.notifications.insertOnce(notification)) {
+      created.push(notification);
+    }
+  }
+  return created;
+}
+
+/**
+ * The notification center. Everyone reads only their own notifications; a
+ * narrow token (e.g. an iOS Shortcut's) cannot read any.
+ */
+export class NotificationService {
+  constructor(private readonly deps: LedgerServiceDeps) {}
+
+  async list(ctx: AccessContext, options: { limit?: number; unreadOnly?: boolean } = {}): Promise<Notification[]> {
+    requireScope(ctx, 'transactions:read');
+    return this.deps.store.forWorkspace(ctx).notifications.listFor(ctx.userId, options);
+  }
+
+  async unreadCount(ctx: AccessContext): Promise<number> {
+    requireScope(ctx, 'transactions:read');
+    return this.deps.store.forWorkspace(ctx).notifications.countUnread(ctx.userId);
+  }
+
+  async markRead(ctx: AccessContext, id: NotificationId): Promise<Notification> {
+    return this.setRead(ctx, id, true);
+  }
+
+  async markUnread(ctx: AccessContext, id: NotificationId): Promise<Notification> {
+    return this.setRead(ctx, id, false);
+  }
+
+  async markAllRead(ctx: AccessContext): Promise<number> {
+    requireScope(ctx, 'transactions:read');
+    const repos = this.deps.store.forWorkspace(ctx);
+    return this.deps.store.atomically(async () => {
+      const unread = await repos.notifications.listFor(ctx.userId, { unreadOnly: true });
+      const now = this.deps.clock.now().toISOString();
+      for (const n of unread) await repos.notifications.save(touch(n, this.deps.clock, { readAt: now }));
+      return unread.length;
+    });
+  }
+
+  private async setRead(ctx: AccessContext, id: NotificationId, read: boolean): Promise<Notification> {
+    requireScope(ctx, 'transactions:read');
+    const repos = this.deps.store.forWorkspace(ctx);
+    const n = await repos.notifications.get(id);
+    if (!n || n.deletedAt !== null || n.recipientUserId !== (ctx.userId as UserId)) throw new DomainError('NOT_FOUND', 'Notificación no encontrada');
+    if ((n.readAt !== null) === read) return n;
+    const updated = touch(n, this.deps.clock, { readAt: read ? this.deps.clock.now().toISOString() : null });
+    await repos.notifications.save(updated);
+    return updated;
+  }
+}
