@@ -1,7 +1,8 @@
 import { startOfMonth } from '@siena/domain';
 import { useState } from 'react';
 import { router } from 'expo-router';
-import { View } from 'react-native';
+import { Image, View } from 'react-native';
+import sienaIcon from '../../../assets/brand/siena-icon.png';
 import { formatRelative, greeting } from '../../data/format';
 import type { PrivacyLevel } from '../../data/prefs';
 import { useData, useReady } from '../../data/session';
@@ -64,10 +65,13 @@ export default function Home() {
   return (
     <Screen>
       <Row style={{ justifyContent: 'space-between', paddingTop: space.sm }}>
-        <View>
-          <Text variant="caption" tone="muted">{greeting(new Date())}</Text>
-          <Text variant="title">{session.user?.displayName ?? 'Siena'}</Text>
-        </View>
+        <Row gap={space.md} style={{ flex: 1 }}>
+          <Image source={sienaIcon} style={{ width: 44, height: 44, borderRadius: 12 }} accessibilityLabel="Siena" accessibilityIgnoresInvertColors />
+          <View style={{ flex: 1 }}>
+            <Text variant="caption" tone="muted">{greeting(new Date())}</Text>
+            <Text variant="title" numberOfLines={1}>{session.user?.displayName ?? 'Siena'}</Text>
+          </View>
+        </Row>
         <Row gap={0}>
           <NotificationBell />
           <IconButton

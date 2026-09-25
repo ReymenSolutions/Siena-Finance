@@ -1,8 +1,9 @@
 import * as LocalAuthentication from 'expo-local-authentication';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Platform, StyleSheet, View } from 'react-native';
+import { AppState, Image, Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import sienaMark from '../../assets/brand/siena-mark.png';
 import { lockTimeoutMs } from '../data/prefs';
 import { useSession } from '../data/session';
 import type { IconName } from '../ui/Icon';
@@ -199,7 +200,10 @@ function LoginScreen({
   const greeting = name && name !== 'Yo' ? `Hola, ${name}` : 'Hola';
   return (
     <View style={{ flex: 1, backgroundColor: p.bg, paddingHorizontal: space.xl, paddingTop: insets.top + space.xl, paddingBottom: insets.bottom + space.xl }}>
-      <Text variant="caption" tone="accent" style={{ letterSpacing: 3, fontWeight: '800', textAlign: 'center' }}>SIENA</Text>
+      <View style={{ alignItems: 'center', gap: 6 }}>
+        <Image source={sienaMark} style={{ width: 44, height: 44 }} accessibilityIgnoresInvertColors />
+        <Text variant="caption" tone="accent" style={{ letterSpacing: 3, fontWeight: '800', textAlign: 'center' }}>SIENA</Text>
+      </View>
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.md }}>
         <View style={{ width: 96, height: 96, borderRadius: 48, backgroundColor: p.surface2, alignItems: 'center', justifyContent: 'center', marginBottom: space.md }}>
           <Icon name={method.icon === 'lock' ? 'face' : method.icon} size={40} color={p.accentInk} />
