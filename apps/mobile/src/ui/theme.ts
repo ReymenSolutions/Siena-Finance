@@ -11,9 +11,16 @@ export interface Palette {
   readonly text: string;
   readonly textMuted: string;
   readonly textFaint: string;
+  /** Brand fill: primary buttons, the "+" button, progress bars. */
   readonly accent: string;
+  /** Pressed state of accent fills (the "hover" swatch of the palette). */
+  readonly accentPressed: string;
+  /** Text and icons placed on an accent fill. */
   readonly accentText: string;
+  /** Tinted background: selected chips, secondary accents. */
   readonly accentSoft: string;
+  /** Accent used as foreground on bg/surface (text, links, icons, borders); always ≥ 4.5:1. */
+  readonly accentInk: string;
   readonly positive: string;
   readonly warning: string;
   readonly negative: string;
@@ -29,9 +36,13 @@ export const light: Palette = {
   text: '#1D2125',
   textMuted: '#5F6670',
   textFaint: '#8E949B',
-  accent: '#0F766E',
-  accentText: '#FFFFFF',
-  accentSoft: '#DDF1EC',
+  // Pistacho suave. #B7E000 is too light to be read as text (1.4:1 on bg),
+  // so foreground uses accentInk, a darker pistachio of the same hue (5.0:1).
+  accent: '#B7E000',
+  accentPressed: '#9ACD00',
+  accentText: '#1F2937',
+  accentSoft: '#F0F9D7',
+  accentInk: '#587300',
   positive: '#1F7A45',
   warning: '#A15C07',
   negative: '#C24141',
@@ -47,9 +58,12 @@ export const dark: Palette = {
   text: '#F1F1EE',
   textMuted: '#A3A9B0',
   textFaint: '#72787F',
-  accent: '#2DD4BF',
-  accentText: '#062A26',
-  accentSoft: 'rgba(45,212,191,0.14)',
+  // Verde neón: readable as text on the dark surfaces (15.8:1), so it is also the ink.
+  accent: '#A7FF3F',
+  accentPressed: '#84E700',
+  accentText: '#1F2937',
+  accentSoft: 'rgba(167,255,63,0.14)',
+  accentInk: '#A7FF3F',
   positive: '#5BD68A',
   warning: '#F4B740',
   negative: '#F08080',

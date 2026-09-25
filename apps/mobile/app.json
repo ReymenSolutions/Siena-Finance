@@ -11,13 +11,13 @@
       "supportsTablet": true,
       "bundleIdentifier": "app.siena.finance",
       "infoPlist": {
-        "NSFaceIDUsageDescription": "Siena usa Face ID para proteger tu información financiera."
+        "NSFaceIDUsageDescription": "Siena usa Face ID para proteger tu informaci\u00f3n financiera."
       }
     },
     "android": {
       "package": "app.siena.finance",
       "adaptiveIcon": {
-        "backgroundColor": "#0F766E",
+        "backgroundColor": "#B7E000",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -29,7 +29,7 @@
       "output": "single",
       "name": "Siena",
       "shortName": "Siena",
-      "themeColor": "#0F766E",
+      "themeColor": "#B7E000",
       "backgroundColor": "#F7F6F3",
       "display": "standalone"
     },
@@ -40,7 +40,9 @@
       "expo-sharing",
       [
         "expo-local-authentication",
-        { "faceIDPermission": "Siena usa Face ID para proteger tu información financiera." }
+        {
+          "faceIDPermission": "Siena usa Face ID para proteger tu informaci\u00f3n financiera."
+        }
       ]
     ],
     "experiments": {

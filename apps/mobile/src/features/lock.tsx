@@ -69,7 +69,7 @@ export function LockGate({ children }: { children: ReactNode }) {
   if ((enabled && locked) || covered) {
     return (
       <View style={{ flex: 1, backgroundColor: p.bg, alignItems: 'center', justifyContent: 'center', gap: space.lg, padding: space.xl }}>
-        <Icon name="lock" size={40} color={p.accent} />
+        <Icon name="lock" size={40} color={p.accentInk} />
         <Text variant="title">Siena</Text>
         {locked && enabled ? <Button label="Desbloquear" icon="lock" onPress={unlock} style={{ alignSelf: 'stretch' }} /> : null}
       </View>

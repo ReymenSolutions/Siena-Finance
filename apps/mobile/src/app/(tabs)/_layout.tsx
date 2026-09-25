@@ -25,7 +25,7 @@ function TabBar({ state, navigation }: BottomTabBarProps) {
     const index = state.routes.findIndex((r) => r.name === name);
     const focused = state.index === index;
     const tab = TABS[name]!;
-    const color = focused ? p.accent : p.textMuted;
+    const color = focused ? p.accentInk : p.textMuted;
     return (
       <Pressable
         key={name}
@@ -65,11 +65,10 @@ function TabBar({ state, navigation }: BottomTabBarProps) {
               width: 58,
               height: 58,
               borderRadius: 29,
-              backgroundColor: p.accent,
+              backgroundColor: pressed ? p.accentPressed : p.accent,
               alignItems: 'center',
               justifyContent: 'center',
               marginTop: -22,
-              opacity: pressed ? 0.85 : 1,
               shadowColor: '#000',
               shadowOpacity: 0.18,
               shadowRadius: 10,

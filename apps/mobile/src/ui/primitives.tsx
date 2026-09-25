@@ -39,7 +39,7 @@ export function Text({
     default: p.text,
     muted: p.textMuted,
     faint: p.textFaint,
-    accent: p.accent,
+    accent: p.accentInk,
     positive: p.positive,
     negative: p.negative,
     warning: p.warning,
@@ -128,7 +128,7 @@ export function Button({
 }) {
   const p = usePalette();
   const bg = { primary: p.accent, secondary: p.surface2, ghost: 'transparent', danger: 'transparent' }[kind];
-  const fg = { primary: p.accentText, secondary: p.text, ghost: p.accent, danger: p.negative }[kind];
+  const fg = { primary: p.accentText, secondary: p.text, ghost: p.accentInk, danger: p.negative }[kind];
   return (
     <Pressable
       accessibilityRole="button"
@@ -140,13 +140,13 @@ export function Button({
         {
           minHeight: 50,
           borderRadius: radius.md,
-          backgroundColor: bg,
+          backgroundColor: kind === 'primary' && pressed ? p.accentPressed : bg,
           alignItems: 'center',
           justifyContent: 'center',
           flexDirection: 'row',
           gap: space.sm,
           paddingHorizontal: space.lg,
-          opacity: disabled ? 0.45 : pressed ? 0.8 : 1,
+          opacity: disabled ? 0.45 : pressed && kind !== 'primary' ? 0.8 : 1,
           borderWidth: kind === 'danger' ? 1 : 0,
           borderColor: p.negative,
         },
@@ -229,7 +229,7 @@ export function Chip({ label, selected, onPress, icon }: { label: string; select
         backgroundColor: selected ? p.accentSoft : p.surface,
       }}
     >
-      <RNText style={{ color: selected ? p.accent : p.text, fontSize: 14, fontWeight: selected ? '600' : '400' }}>
+      <RNText style={{ color: selected ? p.accentInk : p.text, fontSize: 14, fontWeight: selected ? '600' : '400' }}>
         {icon ? `${icon} ` : ''}
         {label}
       </RNText>
@@ -346,7 +346,7 @@ export function EmptyState({ title, message, action }: { title: string; message?
 
 export function Banner({ tone = 'muted', children }: { tone?: 'muted' | 'warning' | 'negative' | 'accent'; children: ReactNode }) {
   const p = usePalette();
-  const color = { muted: p.textMuted, warning: p.warning, negative: p.negative, accent: p.accent }[tone];
+  const color = { muted: p.textMuted, warning: p.warning, negative: p.negative, accent: p.accentInk }[tone];
   return (
     <View style={{ borderRadius: radius.md, borderWidth: 1, borderColor: color, padding: space.md, backgroundColor: p.surface }}>
       <Text variant="caption" style={{ color }}>{children}</Text>
@@ -358,7 +358,7 @@ export function Loading() {
   const p = usePalette();
   return (
     <View style={{ padding: space.xxl, alignItems: 'center' }}>
-      <ActivityIndicator color={p.accent} />
+      <ActivityIndicator color={p.accentInk} />
     </View>
   );
 }

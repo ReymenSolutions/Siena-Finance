@@ -31,7 +31,7 @@ export default function More() {
               title={item.label}
               subtitle={item.soon ? `Próximamente · ${item.soon}` : null}
               disabled={!!item.soon}
-              leading={<Icon name={item.icon} color={item.soon ? p.textFaint : p.accent} />}
+              leading={<Icon name={item.icon} color={item.soon ? p.textFaint : p.accentInk} />}
               onPress={item.href ? () => router.push(item.href as never) : undefined}
             />
           </View>

@@ -123,14 +123,14 @@ export default function Stats() {
                   <View key={s.month} style={{ flex: 1, alignItems: 'center', gap: 4 }} accessibilityLabel={`${formatMonth(s.month)}`}>
                     <Row gap={2} style={{ alignItems: 'flex-end', height: 110 }}>
                       <View style={{ width: 10, height: Math.max(2, Math.min(1, Number(s.incomeMinor) / Number(max)) * 110), backgroundColor: p.positive, borderRadius: radius.sm, opacity: 0.7 }} />
-                      <View style={{ width: 10, height: Math.max(2, Math.min(1, Math.max(0, Number(s.expenseMinor)) / Number(max)) * 110), backgroundColor: p.accent, borderRadius: radius.sm }} />
+                      <View style={{ width: 10, height: Math.max(2, Math.min(1, Math.max(0, Number(s.expenseMinor)) / Number(max)) * 110), backgroundColor: p.accentInk, borderRadius: radius.sm }} />
                     </Row>
                     <Text variant="caption" tone="muted">{formatMonth(s.month).slice(0, 3)}</Text>
                   </View>
                 ));
               })()}
             </Row>
-            <Text variant="caption" tone="muted">Verde claro: ingresos · Jade: gastos</Text>
+            <Text variant="caption" tone="muted">Verde: ingresos · Acento: gastos</Text>
           </Card>
 
           {data.contributions.size > 0 || data.previousContributions.size > 0 ? (

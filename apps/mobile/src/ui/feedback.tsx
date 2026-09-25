@@ -55,7 +55,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 setToast(null);
               }}
             >
-              <Text variant="label" style={{ color: '#5EEAD4' }}>{toast.action.label}</Text>
+              <Text variant="label" style={{ color: p.accent }}>{toast.action.label}</Text>
             </Pressable>
           ) : null}
         </View>
