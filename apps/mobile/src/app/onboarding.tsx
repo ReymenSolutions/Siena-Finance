@@ -1,12 +1,14 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
-import { View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Platform, View } from 'react-native';
 import { parseBackup } from '@siena/domain';
 import { errorMessage } from '../data/errors';
+import type { LockMethod } from '../features/lock';
+import { lockMethod } from '../features/lock';
 import { pickTextFile } from '../features/pick-file';
 import { useSession } from '../data/session';
 import { MoneyInput } from '../ui/money';
-import { Banner, Button, Chip, ChipGroup, Field, Input, Screen, Text } from '../ui/primitives';
+import { Banner, Button, Chip, ChipGroup, Field, Input, Row, Screen, Text, Toggle } from '../ui/primitives';
 import { space } from '../ui/theme';
 
 const CURRENCIES = ['MXN', 'USD', 'EUR'];
@@ -17,11 +19,20 @@ export default function Onboarding() {
   const [step, setStep] = useState<0 | 1>(0);
   const [name, setName] = useState('');
   const [currency, setCurrency] = useState('MXN');
-  const [accountName, setAccountName] = useState('Cuenta principal');
+  const [accountName, setAccountName] = useState('');
   const [balance, setBalance] = useState('');
   const [cash, setCash] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Sign-in with Face ID / huella / passcode is on by default when the phone supports it.
+  const [method, setMethod] = useState<LockMethod | null>(null);
+  const [editedLock, setLock] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (Platform.OS !== 'web') void lockMethod().then(setMethod);
+  }, []);
+  const canLock = !!method && method.kind !== 'none';
+  const lockOn = canLock && (editedLock ?? true);
+  const lockLabel = method && (method.kind === 'face' || method.kind === 'fingerprint') ? method.label : 'el código del teléfono';
 
   const start = async (withAccounts: boolean) => {
     setBusy(true);
@@ -31,17 +42,12 @@ export default function Onboarding() {
       await session.onboard({ displayName: name.trim() || 'Yo', baseCurrency: currency }, async (ctx) => {
         await s.categories.seedDefaults(ctx);
         if (!withAccounts) return;
-        let defaultAccountId: string | null = null;
-        if (accountName.trim()) {
-          const main = await s.accounts.createAccount(ctx, { name: accountName.trim(), type: 'DEBIT', currency, openingBalance: balance || '0' });
-          defaultAccountId = main.id;
-        }
-        if (cash) {
-          const wallet = await s.accounts.createAccount(ctx, { name: 'Efectivo', type: 'CASH', currency, openingBalance: cash });
-          defaultAccountId ??= wallet.id;
-        }
-        if (defaultAccountId) await s.settings.updateSettings(ctx, { defaultAccountId });
+        // The name is optional: an empty field (placeholder only) still creates the main account.
+        const main = await s.accounts.createAccount(ctx, { name: accountName.trim() || 'Cuenta principal', type: 'DEBIT', currency, openingBalance: balance || '0' });
+        if (cash) await s.accounts.createAccount(ctx, { name: 'Efectivo', type: 'CASH', currency, openingBalance: cash });
+        await s.settings.updateSettings(ctx, { defaultAccountId: main.id });
       });
+      if (lockOn) session.setPref('lockEnabled', true);
       router.replace('/');
     } catch (e) {
       setError(errorMessage(e));
@@ -103,7 +109,7 @@ export default function Onboarding() {
         </ChipGroup>
       </Field>
       <Field label="Cuenta principal (débito o banco)" hint="Opcional. Puedes agregar más cuentas después.">
-        <Input value={accountName} onChangeText={setAccountName} placeholder="BBVA Débito" />
+        <Input value={accountName} onChangeText={setAccountName} placeholder="Ej. Cuenta de Ahorros" autoCapitalize="words" />
       </Field>
       <Field label="Saldo actual de esa cuenta">
         <MoneyInput value={balance} onChange={setBalance} currency={currency} />
@@ -111,6 +117,15 @@ export default function Onboarding() {
       <Field label="Efectivo en tu cartera" hint="Opcional">
         <MoneyInput value={cash} onChange={setCash} currency={currency} />
       </Field>
+      {canLock ? (
+        <Row style={{ justifyContent: 'space-between' }}>
+          <View style={{ flex: 1 }}>
+            <Text>Iniciar sesión con {lockLabel}</Text>
+            <Text variant="caption" tone="muted">Siena te lo pedirá cada vez que la abras.</Text>
+          </View>
+          <Toggle value={lockOn} onValueChange={setLock} accessibilityLabel={`Iniciar sesión con ${lockLabel}`} />
+        </Row>
+      ) : null}
       {error ? <Banner tone="negative">{error}</Banner> : null}
       <Button label="Empezar" busy={busy} onPress={() => void start(true)} />
       <Button kind="ghost" label="Configurar después" disabled={busy} onPress={() => void start(false)} />

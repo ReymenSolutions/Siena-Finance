@@ -2,9 +2,11 @@ import Svg, { Circle, Path } from 'react-native-svg';
 
 export type IconName =
   | 'home' | 'list' | 'plus' | 'pie' | 'more' | 'eye' | 'eyeOff' | 'gear' | 'search' | 'chevron' | 'back'
-  | 'close' | 'check' | 'trend' | 'wallet' | 'repeat' | 'tag' | 'grid' | 'download' | 'lock' | 'chart' | 'spark' | 'trash' | 'bolt' | 'up' | 'down';
+  | 'close' | 'check' | 'trend' | 'wallet' | 'repeat' | 'tag' | 'grid' | 'download' | 'lock' | 'chart' | 'spark' | 'trash' | 'bolt' | 'up' | 'down' | 'face' | 'fingerprint';
 
 const PATHS: Record<IconName, string> = {
+  face: 'M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9v1.5M15 9v1.5M12 9v3.5h-1M9.5 15.5a3.5 3.5 0 0 0 5 0',
+  fingerprint: 'M12 11v3.5a6 6 0 0 1-1.5 4M8.5 8.7A4 4 0 0 1 16 11v2.5a10 10 0 0 1-.6 3.4M8 12.5v1.5a8 8 0 0 1-1.6 4.8M18.8 16a14 14 0 0 0 .2-2.5V11a7 7 0 0 0-11.5-5.4M5 9.2A7 7 0 0 0 5 11v2.5',
   home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
   list: 'M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01',
   plus: 'M12 5v14M5 12h14',

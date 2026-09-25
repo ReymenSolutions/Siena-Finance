@@ -40,6 +40,9 @@ export type RandomBytes = (length: number) => Uint8Array;
 
 const defaultRandomBytes: RandomBytes = (length) => {
   const bytes = new Uint8Array(length);
+  if (typeof globalThis.crypto?.getRandomValues !== 'function') {
+    throw new Error('crypto.getRandomValues no está disponible: instala un polyfill (p. ej. expo-crypto) antes de generar ids');
+  }
   globalThis.crypto.getRandomValues(bytes);
   return bytes;
 };

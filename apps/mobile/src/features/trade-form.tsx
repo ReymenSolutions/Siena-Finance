@@ -1,7 +1,7 @@
 import type { SalePreview } from '@siena/domain';
 import { isDomainError, multiplyToMinor, parseFixed8, parseMoney, positionKey, previewSale, quantityForAmount } from '@siena/domain';
 import { router } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { errorMessage } from '../data/errors';
 import { formatPercent, formatQuantity } from '../data/format';
@@ -32,7 +32,7 @@ export function TradeForm({ side, initial }: { side: 'BUY' | 'SELL'; initial: Re
   const [amount, setAmount] = useState(initial.amount ?? '');
   const [price, setPrice] = useState(initial.price ?? '');
   const [fees, setFees] = useState('');
-  const [accountId, setAccountId] = useState<string | null>(initial.accountId ?? null);
+  const [pickedAccountId, setAccountId] = useState<string | null>(initial.accountId ?? null);
   const [date, setDate] = useState(day);
   const [assetType, setAssetType] = useState<'STOCK' | 'ETF'>('STOCK');
   const [busy, setBusy] = useState(false);
@@ -40,9 +40,7 @@ export function TradeForm({ side, initial }: { side: 'BUY' | 'SELL'; initial: Re
   const [cashWarning, setCashWarning] = useState<bigint | null>(null);
 
   const brokers = useMemo(() => (data?.accounts ?? []).filter((a) => (a.type === 'BROKERAGE' || a.type === 'INVESTMENT') && a.archivedAt === null), [data]);
-  useEffect(() => {
-    if (!accountId && brokers[0]) setAccountId(brokers[0].id);
-  }, [brokers, accountId]);
+  const accountId = pickedAccountId ?? brokers[0]?.id ?? null;
 
   if (!data) return <Screen back title="…"><Loading /></Screen>;
   const account = brokers.find((a) => a.id === accountId);

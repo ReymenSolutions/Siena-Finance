@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { errorMessage } from '../../data/errors';
 import { useData, useReady } from '../../data/session';
 import { today } from '../../features/lookups';
@@ -18,7 +18,7 @@ export default function NewTransfer() {
   const params = useLocalSearchParams<{ to?: string; from?: string }>();
   const day = today();
   const { data } = useData((s) => s.services.accounts.listAccounts(s.ctx));
-  const [from, setFrom] = useState<string | null>(params.from ?? null);
+  const [pickedFrom, setFrom] = useState<string | null>(params.from ?? null);
   const [to, setTo] = useState<string | null>(params.to ?? null);
   const [amount, setAmount] = useState('');
   const [received, setReceived] = useState('');
@@ -27,9 +27,7 @@ export default function NewTransfer() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (data && !from) setFrom(data.find((a) => a.includeInLiquidity)?.id ?? data[0]?.id ?? null);
-  }, [data, from]);
+  const from = pickedFrom ?? data?.find((a) => a.includeInLiquidity)?.id ?? data?.[0]?.id ?? null;
 
   if (!data) return <Screen back title="Transferencia"><Loading /></Screen>;
   const source = data.find((a) => a.id === from);

@@ -30,7 +30,7 @@ function TabBar({ state, navigation }: BottomTabBarProps) {
       <Pressable
         key={name}
         accessibilityRole="tab"
-        accessibilityState={{ selected: focused }}
+        aria-selected={focused}
         accessibilityLabel={tab.label}
         onPress={() => navigation.navigate(name)}
         style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 8, gap: 2 }}

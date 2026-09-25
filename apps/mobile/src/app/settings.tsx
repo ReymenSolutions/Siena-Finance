@@ -6,7 +6,7 @@ import { errorMessage } from '../data/errors';
 import { formatLongDate } from '../data/format';
 import type { PrivacyLevel, ThemePref } from '../data/prefs';
 import { useData, useReady } from '../data/session';
-import { authenticate, biometricsAvailable } from '../features/lock';
+import { authenticate, lockAvailable } from '../features/lock';
 import { AccountPicker } from '../features/pickers';
 import { useToast } from '../ui/feedback';
 import { MoneyInput } from '../ui/money';
@@ -16,7 +16,7 @@ import { space } from '../ui/theme';
 export default function Settings() {
   const session = useReady();
   const toast = useToast();
-  const [reserve, setReserve] = useState<string | null>(null);
+  const [editedReserve, setReserve] = useState<string | null>(null);
   const [rateCurrency, setRateCurrency] = useState('USD');
   const [rate, setRate] = useState('');
   const [bio, setBio] = useState<boolean | null>(null);
@@ -26,11 +26,9 @@ export default function Settings() {
     rates: await s.services.settings.listRates(s.ctx),
     accounts: await s.services.accounts.listAccounts(s.ctx),
   }));
-  useEffect(() => void biometricsAvailable().then(setBio), []);
-  useEffect(() => {
-    if (data && reserve === null) setReserve(formatMinor(data.settings.protectedReserveMinor, session.workspace.baseCurrency));
-  }, [data, reserve, session.workspace.baseCurrency]);
+  useEffect(() => void lockAvailable().then(setBio), []);
   if (!data) return <Screen back title="Configuración"><Loading /></Screen>;
+  const reserve = editedReserve ?? formatMinor(data.settings.protectedReserveMinor, session.workspace.baseCurrency);
   const base = session.workspace.baseCurrency;
 
   const update = async (fn: () => Promise<unknown>, message: string) => {
@@ -69,9 +67,9 @@ export default function Settings() {
         <Divider />
         <Row style={{ justifyContent: 'space-between' }}>
           <View style={{ flex: 1 }}>
-            <Text>Bloqueo con Face ID / huella</Text>
+            <Text>Iniciar sesión con Face ID / huella</Text>
             <Text variant="caption" tone="muted">
-              {Platform.OS === 'web' ? 'Disponible en la app para iPhone y Android.' : bio === false ? 'Configura Face ID, Touch ID o huella en tu dispositivo.' : 'Se pide al abrir y tras 30 s en segundo plano.'}
+              {Platform.OS === 'web' ? 'Disponible en la app para iPhone y Android.' : bio === false ? 'Configura un código, Face ID o huella en tu teléfono.' : 'Se pide al abrir Siena y tras 30 s en segundo plano. También puedes usar el código del teléfono.'}
             </Text>
           </View>
           <Toggle
@@ -79,7 +77,7 @@ export default function Settings() {
             disabled={!bio}
             accessibilityLabel="Bloqueo biométrico"
             onValueChange={async (v) => {
-              if (v && !(await authenticate())) return;
+              if (v && !(await authenticate()).ok) return;
               session.setPref('lockEnabled', v);
             }}
           />
@@ -89,7 +87,7 @@ export default function Settings() {
       <SectionTitle title="Disponible para gastar" />
       <Card>
         <Field label="Reserva mínima protegida" hint="Dinero que Siena nunca considera disponible para gastar.">
-          <MoneyInput value={reserve ?? ''} onChange={setReserve} />
+          <MoneyInput value={reserve} onChange={setReserve} />
         </Field>
         <Button kind="secondary" label="Guardar reserva" onPress={() => void update(() => session.services.settings.updateSettings(session.ctx, { protectedReserve: reserve || '0' }), 'Reserva actualizada')} />
         <Field label="Cuenta predeterminada para registrar">

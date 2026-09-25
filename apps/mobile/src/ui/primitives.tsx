@@ -216,7 +216,7 @@ export function Chip({ label, selected, onPress, icon }: { label: string; select
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ selected: !!selected }}
+      aria-selected={!!selected}
       accessibilityLabel={label}
       onPress={onPress}
       style={{
@@ -251,7 +251,7 @@ export function Segmented<T extends string>({ options, value, onChange }: { opti
           <Pressable
             key={o.value}
             accessibilityRole="tab"
-            accessibilityState={{ selected: active }}
+            aria-selected={active}
             onPress={() => onChange(o.value)}
             style={{ flex: 1, minHeight: 36, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center', backgroundColor: active ? p.surface : 'transparent' }}
           >

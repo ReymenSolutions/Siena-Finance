@@ -34,7 +34,7 @@ docs/                    arquitectura, modelo, motores, seguridad, decisiones
 
 ```sh
 pnpm install
-pnpm check                  # typecheck + tests
+pnpm check                  # typecheck + lint + tests
 cd apps/mobile && pnpm start
 ```
 

@@ -1,3 +1,4 @@
+import '../polyfills';
 import { Redirect, Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { View } from 'react-native';
@@ -5,7 +6,8 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { SessionProvider, useSession } from '../data/session';
 import { LockGate } from '../features/lock';
 import { ToastProvider } from '../ui/feedback';
-import { Loading, Text } from '../ui/primitives';
+import { Text } from '../ui/primitives';
+import { SienaLoader } from '../ui/SienaLoader';
 import { usePalette } from '../ui/theme';
 
 function Gate() {
@@ -13,11 +15,7 @@ function Gate() {
   const p = usePalette();
   const path = usePathname();
   if (session.status === 'loading') {
-    return (
-      <View style={{ flex: 1, backgroundColor: p.bg, justifyContent: 'center' }}>
-        <Loading />
-      </View>
-    );
+    return <SienaLoader />;
   }
   if (session.status === 'error') {
     return (

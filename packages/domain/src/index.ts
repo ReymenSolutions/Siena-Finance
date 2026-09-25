@@ -1,6 +1,7 @@
 export * from './shared/ids';
 export * from './shared/errors';
 export * from './shared/money';
+export * from './shared/amount-input';
 export * from './shared/decimal';
 export * from './shared/dates';
 export * from './shared/sync';

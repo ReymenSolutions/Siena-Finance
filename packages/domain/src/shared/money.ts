@@ -35,7 +35,8 @@ export function minorUnitExponent(currency: CurrencyCode): number {
   return exponent;
 }
 
-const DECIMAL_RE = /^(\d+)(?:\.(\d+))?$/;
+// A trailing dot ("5000.") is what an amount looks like while the decimals are being typed.
+const DECIMAL_RE = /^(\d+)(?:\.(\d*))?$/;
 
 /**
  * Parses a positive or zero decimal amount ("340", "427.68", "1,250.5") into

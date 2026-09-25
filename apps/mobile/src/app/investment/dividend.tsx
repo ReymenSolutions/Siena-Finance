@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { errorMessage } from '../../data/errors';
 import { useData, useReady } from '../../data/session';
 import { today } from '../../features/lookups';
@@ -18,14 +18,12 @@ export default function Dividend() {
   const [symbol, setSymbol] = useState(params.symbol ?? '');
   const [amount, setAmount] = useState('');
   const [tax, setTax] = useState('');
-  const [accountId, setAccountId] = useState<string | null>(null);
+  const [pickedAccountId, setAccountId] = useState<string | null>(null);
   const [date, setDate] = useState(day);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const brokers = (data?.accounts ?? []).filter((a) => a.type === 'BROKERAGE' || a.type === 'INVESTMENT');
-  useEffect(() => {
-    if (!accountId && brokers[0]) setAccountId(brokers[0].id);
-  }, [brokers, accountId]);
+  const accountId = pickedAccountId ?? brokers[0]?.id ?? null;
   if (!data) return <Screen back title="Dividendo"><Loading /></Screen>;
   const account = brokers.find((a) => a.id === accountId);
   const save = async () => {

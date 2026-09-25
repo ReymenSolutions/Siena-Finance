@@ -2,60 +2,135 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Platform, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSession } from '../data/session';
+import type { IconName } from '../ui/Icon';
 import { Icon } from '../ui/Icon';
 import { Button, Text } from '../ui/primitives';
+import { SienaLoader } from '../ui/SienaLoader';
 import { space, usePalette } from '../ui/theme';
 
 const RELOCK_AFTER_MS = 30_000;
+/** How long the SIENA loader shows after a successful unlock. */
+const ENTER_MS = 900;
 
-export async function biometricsAvailable(): Promise<boolean> {
-  if (Platform.OS === 'web') return false;
+export interface LockMethod {
+  readonly kind: 'face' | 'fingerprint' | 'code' | 'none';
+  /** "Face ID", "Touch ID", "huella", "código del teléfono". */
+  readonly label: string;
+  readonly icon: IconName;
+}
+
+const NONE: LockMethod = { kind: 'none', label: '', icon: 'lock' };
+const CODE: LockMethod = { kind: 'code', label: 'código del teléfono', icon: 'lock' };
+
+/** The strongest way this device can unlock Siena, or `none` (web, or a phone without a passcode). */
+export async function lockMethod(): Promise<LockMethod> {
+  if (Platform.OS === 'web') return NONE;
   try {
-    return (await LocalAuthentication.hasHardwareAsync()) && (await LocalAuthentication.isEnrolledAsync());
+    const level = await LocalAuthentication.getEnrolledLevelAsync();
+    if (level === LocalAuthentication.SecurityLevel.NONE) return NONE;
+    if (level === LocalAuthentication.SecurityLevel.SECRET) return CODE;
+    const types = await LocalAuthentication.supportedAuthenticationTypesAsync();
+    if (types.includes(LocalAuthentication.AuthenticationType.FACIAL_RECOGNITION)) {
+      return { kind: 'face', label: Platform.OS === 'ios' ? 'Face ID' : 'tu rostro', icon: 'face' };
+    }
+    if (types.includes(LocalAuthentication.AuthenticationType.FINGERPRINT)) {
+      return { kind: 'fingerprint', label: Platform.OS === 'ios' ? 'Touch ID' : 'tu huella', icon: 'fingerprint' };
+    }
+    return CODE;
   } catch {
-    return false;
+    return NONE;
   }
 }
 
-export async function authenticate(): Promise<boolean> {
-  const result = await LocalAuthentication.authenticateAsync({
-    promptMessage: 'Desbloquear Siena',
-    cancelLabel: 'Cancelar',
-    fallbackLabel: 'Usar código',
-  });
-  return result.success;
+export async function lockAvailable(): Promise<boolean> {
+  return (await lockMethod()).kind !== 'none';
 }
 
+export type AuthResult = { ok: true } | { ok: false; message: string | null };
+
 /**
- * Face ID / Touch ID / Android biometrics lock (spec §54). While locked (and
- * while the app is in the background) the content is replaced by a neutral
- * screen so balances never show in the app switcher (spec §53).
+ * `biometric` asks only for Face ID / Touch ID / huella; `device` lets the OS
+ * fall back to the phone's passcode. Where biometrics are unavailable (e.g.
+ * Face ID inside Expo Go) the biometric attempt falls back to the passcode.
+ */
+export async function authenticate(mode: 'biometric' | 'device' = 'device'): Promise<AuthResult> {
+  const biometricOnly = mode === 'biometric';
+  let result = await LocalAuthentication.authenticateAsync({
+    promptMessage: 'Inicia sesión en Siena',
+    cancelLabel: 'Cancelar',
+    fallbackLabel: biometricOnly ? '' : 'Usar código',
+    disableDeviceFallback: biometricOnly,
+  });
+  if (!result.success && biometricOnly && ['not_available', 'not_enrolled', 'lockout', 'user_fallback'].includes(result.error)) {
+    result = await LocalAuthentication.authenticateAsync({ promptMessage: 'Inicia sesión en Siena', cancelLabel: 'Cancelar', fallbackLabel: 'Usar código' });
+  }
+  if (result.success) return { ok: true };
+  const silent = ['user_cancel', 'system_cancel', 'app_cancel'].includes(result.error);
+  return { ok: false, message: silent ? null : result.error === 'lockout' ? 'Demasiados intentos. Usa el código del teléfono.' : 'No pudimos verificar tu identidad. Intenta de nuevo.' };
+}
+
+type LockState = 'locked' | 'entering' | 'open';
+
+/**
+ * Login screen (spec §54): Siena opens on a greeting and asks for Face ID /
+ * Touch ID / huella or the phone's passcode; after unlocking, the SIENA loader
+ * plays while the ledger appears. While locked, and while the app is in the
+ * background, balances are never rendered (spec §53).
  */
 export function LockGate({ children }: { children: ReactNode }) {
-  const { prefs } = useSession();
-  const p = usePalette();
+  const { prefs, user } = useSession();
   const enabled = prefs.lockEnabled && Platform.OS !== 'web';
-  const [locked, setLocked] = useState(enabled);
+  const [state, setState] = useState<LockState>(enabled ? 'locked' : 'open');
   const [covered, setCovered] = useState(false);
+  const [method, setMethod] = useState<LockMethod>(NONE);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
   const backgroundedAt = useRef<number | null>(null);
+  const enterTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const unlock = useCallback(async () => {
-    if (await authenticate()) setLocked(false);
+  const unlock = useCallback(async (mode: 'biometric' | 'device') => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const result = await authenticate(mode);
+      if (result.ok) {
+        setState('entering');
+        enterTimer.current = setTimeout(() => setState('open'), ENTER_MS);
+      } else {
+        setMessage(result.message);
+      }
+    } finally {
+      setBusy(false);
+    }
   }, []);
 
+  // Ask right away, like any banking app; the prompt is the OS sheet and
+  // state only changes after it resolves.
   useEffect(() => {
-    if (enabled && locked) void unlock();
+    if (!enabled) return;
+    let cancelled = false;
+    void lockMethod().then((m) => {
+      if (cancelled) return;
+      setMethod(m);
+      if (state === 'locked') void unlock(m.kind === 'code' ? 'device' : 'biometric');
+    });
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled]);
 
+  useEffect(() => () => void (enterTimer.current && clearTimeout(enterTimer.current)), []);
+
   useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') {
         setCovered(false);
         if (enabled && backgroundedAt.current !== null && Date.now() - backgroundedAt.current > RELOCK_AFTER_MS) {
-          setLocked(true);
-          void unlock();
+          setState('locked');
+          void unlock(method.kind === 'code' ? 'device' : 'biometric');
         }
         backgroundedAt.current = null;
       } else {
@@ -64,16 +139,61 @@ export function LockGate({ children }: { children: ReactNode }) {
       }
     });
     return () => sub.remove();
-  }, [enabled, prefs.privacy, unlock]);
+  }, [enabled, prefs.privacy, unlock, method.kind]);
 
-  if ((enabled && locked) || covered) {
-    return (
-      <View style={{ flex: 1, backgroundColor: p.bg, alignItems: 'center', justifyContent: 'center', gap: space.lg, padding: space.xl }}>
-        <Icon name="lock" size={40} color={p.accentInk} />
-        <Text variant="title">Siena</Text>
-        {locked && enabled ? <Button label="Desbloquear" icon="lock" onPress={unlock} style={{ alignSelf: 'stretch' }} /> : null}
+  if (covered) return <PrivacyCover />;
+  if (!enabled || state === 'open') return <>{children}</>;
+  if (state === 'entering') return <SienaLoader label="Entrando a Siena" />;
+  return <LoginScreen name={user?.displayName ?? null} method={method} busy={busy} message={message} onUnlock={unlock} />;
+}
+
+function LoginScreen({
+  name,
+  method,
+  busy,
+  message,
+  onUnlock,
+}: {
+  name: string | null;
+  method: LockMethod;
+  busy: boolean;
+  message: string | null;
+  onUnlock: (mode: 'biometric' | 'device') => Promise<void>;
+}) {
+  const p = usePalette();
+  const insets = useSafeAreaInsets();
+  const biometric = method.kind === 'face' || method.kind === 'fingerprint';
+  const greeting = name && name !== 'Yo' ? `Hola, ${name}` : 'Hola';
+  return (
+    <View style={{ flex: 1, backgroundColor: p.bg, paddingHorizontal: space.xl, paddingTop: insets.top + space.xl, paddingBottom: insets.bottom + space.xl }}>
+      <Text variant="caption" tone="accent" style={{ letterSpacing: 3, fontWeight: '800', textAlign: 'center' }}>SIENA</Text>
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.md }}>
+        <View style={{ width: 96, height: 96, borderRadius: 48, backgroundColor: p.surface2, alignItems: 'center', justifyContent: 'center', marginBottom: space.md }}>
+          <Icon name={method.icon === 'lock' ? 'face' : method.icon} size={40} color={p.accentInk} />
+        </View>
+        <Text variant="display" style={{ textAlign: 'center' }} accessibilityRole="header">{greeting}</Text>
+        <Text tone="muted" style={{ textAlign: 'center' }}>Inicia sesión</Text>
       </View>
-    );
-  }
-  return <>{children}</>;
+      <View style={{ gap: space.md }}>
+        {message ? <Text tone="warning" style={{ textAlign: 'center' }}>{message}</Text> : null}
+        <Button
+          label={biometric ? `Iniciar con ${method.label}` : 'Iniciar con código del teléfono'}
+          icon={biometric ? method.icon : 'lock'}
+          busy={busy}
+          onPress={() => void onUnlock(biometric ? 'biometric' : 'device')}
+        />
+        {biometric ? <Button kind="secondary" label="Usar código del teléfono" disabled={busy} onPress={() => void onUnlock('device')} /> : null}
+      </View>
+    </View>
+  );
+}
+
+/** What the app switcher shows: brand only, never balances. */
+function PrivacyCover() {
+  const p = usePalette();
+  return (
+    <View style={{ flex: 1, backgroundColor: p.bg, alignItems: 'center', justifyContent: 'center' }}>
+      <Text style={{ fontSize: 22, fontWeight: '800', letterSpacing: 3, color: p.text }}>SIENA</Text>
+    </View>
+  );
 }

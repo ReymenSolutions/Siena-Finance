@@ -4,7 +4,8 @@ Requisitos: Node ≥ 22.13 y pnpm 10. Para `e2e`, Playwright con Chromium.
 
 ```sh
 pnpm install          # aplica también patches/expo-sqlite@57.0.3.patch
-pnpm check            # typecheck de todos los paquetes + tests (dominio y SQLite)
+pnpm check            # typecheck + ESLint + tests (dominio y SQLite)
+pnpm lint:fix         # corrige lo automático (p. ej. imports de tipos)
 ```
 
 ## App
@@ -39,3 +40,9 @@ psql -d siena_verify -f infra/postgres/verify-isolation.sql
 - Toda regla financiera vive en `packages/domain`, con tests. La UI no calcula dinero.
 - Una migración publicada nunca se edita: se agrega otra.
 - Un nuevo adaptador de persistencia debe pasar `runLedgerStoreContract`.
+
+## Lint
+
+`eslint.config.mjs` (raíz) cubre todo el monorepo: `typescript-eslint` con reglas que usan tipos para promesas sin `await` (`no-floating-promises`, `no-misused-promises`: una escritura perdida en el ledger es un bug), las reglas de hooks de React (`eslint-plugin-react-hooks`, incluidas las del React Compiler) en la app, e imports de tipos consistentes. `pnpm check` falla con cualquier error de lint.
+
+Convención en formularios: los valores por defecto que dependen de datos cargados (cuenta por defecto, categoría sugerida, reserva guardada) se **derivan** (`elegido ?? porDefecto(data)`) en lugar de copiarse al estado con un `useEffect`. `e2e/form-defaults.mjs` lo cubre.
