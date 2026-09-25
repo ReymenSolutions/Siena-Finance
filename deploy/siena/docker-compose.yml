@@ -1,0 +1,13 @@
+# Siena web (PWA). Publishes only on localhost:8090; the VPS reverse proxy
+# forwards https://siena.reymen.mx to it. See deploy/siena/README.md.
+services:
+  siena:
+    build:
+      context: ../..
+      dockerfile: deploy/siena/Dockerfile
+    image: siena-web:latest
+    container_name: siena-web
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:8090:8080"

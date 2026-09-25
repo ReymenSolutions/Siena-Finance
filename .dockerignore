@@ -1,0 +1,6 @@
+**/node_modules
+**/dist-web
+**/.expo
+**/e2e/screenshots
+.git
+deploy/siena/.env

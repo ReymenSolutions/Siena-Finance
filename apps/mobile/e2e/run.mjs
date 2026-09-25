@@ -17,7 +17,11 @@ const [, , script, outDir = 'e2e/screenshots', scheme = 'light'] = process.argv;
 const base = process.env.SIENA_URL ?? 'http://localhost:8088';
 mkdirSync(outDir, { recursive: true });
 const browser = await playwright.chromium.launch();
-const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, colorScheme: scheme });
+// SIENA_HTTP_USER / SIENA_HTTP_PASSWORD: Basic Auth of a deployed instance (deploy/siena).
+const httpCredentials = process.env.SIENA_HTTP_USER
+  ? { username: process.env.SIENA_HTTP_USER, password: process.env.SIENA_HTTP_PASSWORD ?? '' }
+  : undefined;
+const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, colorScheme: scheme, ...(httpCredentials ? { httpCredentials } : {}) });
 const page = await context.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));

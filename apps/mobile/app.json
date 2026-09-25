@@ -29,7 +29,6 @@
       "output": "single",
       "name": "Siena",
       "shortName": "Siena",
-      "themeColor": "#A7DF00",
       "backgroundColor": "#F7F5F0",
       "display": "standalone"
     },
