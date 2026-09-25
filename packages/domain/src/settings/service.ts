@@ -1,0 +1,106 @@
+import { z } from 'zod';
+import type { AccessContext } from '../access/access-context';
+import { requireScope } from '../access/access-context';
+import type { LedgerServiceDeps } from '../ledger/deps';
+import type { Patch } from '../ledger/deps';
+import { loadFx, recordAudit, touch } from '../ledger/deps';
+import { requireAccount } from '../ledger/transaction-service';
+import { toLocalDate } from '../shared/dates';
+import { formatFixed8, parseFixed8 } from '../shared/decimal';
+import { DomainError } from '../shared/errors';
+import type { AccountId, ExchangeRateId } from '../shared/ids';
+import { parseMoney } from '../shared/money';
+import { amountField, currencyField, localDateField } from '../shared/schemas';
+import { newSyncMetadata } from '../shared/sync';
+import { parseInput } from '../shared/validation';
+import type { ExchangeRate, WorkspaceSettings } from './model';
+
+const settingsInput = z
+  .object({
+    protectedReserve: amountField,
+    defaultAccountId: z.string().nullable(),
+  })
+  .partial();
+
+const rateInput = z.object({
+  currency: currencyField,
+  rate: z.string().trim(),
+  effectiveOn: localDateField.optional(),
+});
+
+export class SettingsService {
+  constructor(private readonly deps: LedgerServiceDeps) {}
+
+  async getSettings(ctx: AccessContext): Promise<WorkspaceSettings> {
+    requireScope(ctx, 'accounts:read');
+    const existing = await this.deps.store.forWorkspace(ctx).settings.get();
+    return (
+      existing ?? {
+        workspaceId: ctx.workspaceId,
+        protectedReserveMinor: 0n,
+        defaultAccountId: null,
+        ...newSyncMetadata(this.deps.clock),
+      }
+    );
+  }
+
+  async updateSettings(ctx: AccessContext, input: z.input<typeof settingsInput>): Promise<WorkspaceSettings> {
+    requireScope(ctx, 'workspace:manage');
+    const data = parseInput(settingsInput, input);
+    const repos = this.deps.store.forWorkspace(ctx);
+    const current = await this.getSettings(ctx);
+    const fx = await loadFx(this.deps, ctx, repos);
+    const patch: Patch<WorkspaceSettings> = {};
+    if (data.protectedReserve !== undefined) patch.protectedReserveMinor = parseMoney(data.protectedReserve, fx.baseCurrency).amountMinor;
+    if (data.defaultAccountId !== undefined) {
+      patch.defaultAccountId = data.defaultAccountId ? (await requireAccount(repos, data.defaultAccountId)).id : null;
+    }
+    const updated = touch(current, this.deps.clock, patch);
+    await repos.settings.save(updated);
+    await recordAudit(this.deps, ctx, repos, 'UPDATE', 'settings', ctx.workspaceId);
+    return updated;
+  }
+
+  async listRates(ctx: AccessContext): Promise<ExchangeRate[]> {
+    requireScope(ctx, 'accounts:read');
+    const rates = await this.deps.store.forWorkspace(ctx).exchangeRates.list();
+    return rates.filter((r) => r.deletedAt === null).sort((a, b) => b.effectiveOn.localeCompare(a.effectiveOn));
+  }
+
+  /** Adds a manual exchange rate: 1 `currency` = `rate` base currency (spec §58). */
+  async addRate(ctx: AccessContext, input: z.input<typeof rateInput>): Promise<ExchangeRate> {
+    requireScope(ctx, 'accounts:write');
+    const data = parseInput(rateInput, input);
+    const repos = this.deps.store.forWorkspace(ctx);
+    const fx = await loadFx(this.deps, ctx, repos);
+    if (data.currency === fx.baseCurrency) throw new DomainError('VALIDATION_FAILED', 'Esa es tu moneda principal');
+    const rate8 = parseFixed8(data.rate, 'Tipo de cambio');
+    if (rate8 <= 0n) throw new DomainError('VALIDATION_FAILED', 'El tipo de cambio debe ser mayor a cero');
+    const rate: ExchangeRate = {
+      id: this.deps.ids.next() as ExchangeRateId,
+      workspaceId: ctx.workspaceId,
+      createdBy: ctx.userId,
+      currency: data.currency,
+      rate: formatFixed8(rate8),
+      effectiveOn: data.effectiveOn ?? toLocalDate(this.deps.clock.now()),
+      source: 'MANUAL',
+      ...newSyncMetadata(this.deps.clock),
+    };
+    await repos.exchangeRates.save(rate);
+    await recordAudit(this.deps, ctx, repos, 'CREATE', 'exchange_rate', rate.id);
+    return rate;
+  }
+
+  async deleteRate(ctx: AccessContext, id: ExchangeRateId): Promise<void> {
+    requireScope(ctx, 'accounts:write');
+    const repos = this.deps.store.forWorkspace(ctx);
+    const rate = await repos.exchangeRates.get(id);
+    if (!rate || rate.deletedAt !== null) throw new DomainError('NOT_FOUND', 'Tipo de cambio no encontrado');
+    await repos.exchangeRates.save(touch(rate, this.deps.clock, { deletedAt: this.deps.clock.now().toISOString() }));
+    await recordAudit(this.deps, ctx, repos, 'DELETE', 'exchange_rate', id);
+  }
+
+  async defaultAccountId(ctx: AccessContext): Promise<AccountId | null> {
+    return (await this.getSettings(ctx)).defaultAccountId;
+  }
+}

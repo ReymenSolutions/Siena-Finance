@@ -1,0 +1,33 @@
+import type { LocalDate } from '../shared/dates';
+import type { BudgetId, CategoryId } from '../shared/ids';
+import type { SyncMetadata, WorkspaceOwned } from '../shared/sync';
+
+export const BUDGET_PERIODS = ['WEEKLY', 'BIWEEKLY', 'MONTHLY', 'QUARTERLY', 'CUSTOM'] as const;
+export type BudgetPeriod = (typeof BUDGET_PERIODS)[number];
+
+export const BUDGET_PERIOD_LABELS: Readonly<Record<BudgetPeriod, string>> = {
+  WEEKLY: 'Semanal',
+  BIWEEKLY: 'Quincenal',
+  MONTHLY: 'Mensual',
+  QUARTERLY: 'Trimestral',
+  CUSTOM: 'Personalizado',
+};
+
+/**
+ * Spending limit (spec §32). Amount is in the workspace base currency.
+ * GLOBAL budgets cover all expense categories; CATEGORIES budgets cover the
+ * listed categories and their subcategories.
+ */
+export interface Budget extends SyncMetadata, WorkspaceOwned {
+  readonly id: BudgetId;
+  readonly name: string;
+  readonly scope: 'GLOBAL' | 'CATEGORIES';
+  readonly categoryIds: readonly CategoryId[];
+  readonly amountMinor: bigint;
+  readonly period: BudgetPeriod;
+  /** Only for CUSTOM periods. */
+  readonly customStart: LocalDate | null;
+  readonly customEnd: LocalDate | null;
+  /** Percentages at which to alert, e.g. [50, 75, 90, 100] (spec §33). */
+  readonly alertThresholds: readonly number[];
+}

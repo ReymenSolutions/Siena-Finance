@@ -17,6 +17,14 @@ export type AccountId = Brand<string, 'AccountId'>;
 export type CategoryId = Brand<string, 'CategoryId'>;
 export type TransactionId = Brand<string, 'TransactionId'>;
 export type DeviceId = Brand<string, 'DeviceId'>;
+export type TagId = Brand<string, 'TagId'>;
+export type BudgetId = Brand<string, 'BudgetId'>;
+export type RecurringRuleId = Brand<string, 'RecurringRuleId'>;
+export type ExchangeRateId = Brand<string, 'ExchangeRateId'>;
+export type AssetId = Brand<string, 'AssetId'>;
+export type InvestmentTransactionId = Brand<string, 'InvestmentTransactionId'>;
+export type PriceSnapshotId = Brand<string, 'PriceSnapshotId'>;
+export type AuditEventId = Brand<string, 'AuditEventId'>;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -50,4 +58,43 @@ export function uuidv7(nowMs: number = Date.now(), randomBytes: RandomBytes = de
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-export const uuidv7Generator: IdGenerator = { next: () => uuidv7() };
+/**
+ * Monotonic UUIDv7 generator (RFC 9562 §6.2, method 1): ids created in the same
+ * millisecond are strictly increasing, so records created in sequence (e.g. a
+ * buy and then a sell) keep their order when sorted by id.
+ */
+export function createMonotonicUuidv7(clock: () => number = Date.now, randomBytes: RandomBytes = defaultRandomBytes): IdGenerator {
+  let lastMs = -1;
+  let lastTail = 0n; // 74 bits: 12 (rand_a) + 62 (rand_b)
+  const TAIL_MAX = (1n << 74n) - 1n;
+  return {
+    next() {
+      let ms = clock();
+      if (ms > lastMs) {
+        const r = randomBytes(10);
+        let tail = 0n;
+        for (const b of r) tail = (tail << 8n) | BigInt(b);
+        // Leave headroom so increments rarely overflow.
+        lastTail = (tail & TAIL_MAX) >> 1n;
+        lastMs = ms;
+      } else {
+        ms = lastMs;
+        lastTail += 1n;
+        if (lastTail > TAIL_MAX) {
+          lastMs += 1;
+          ms = lastMs;
+          lastTail = 0n;
+        }
+      }
+      const randA = Number((lastTail >> 62n) & 0xfffn);
+      const randB = lastTail & ((1n << 62n) - 1n);
+      const hex = (v: bigint | number, len: number) => v.toString(16).padStart(len, '0');
+      const timeHex = hex(ms, 12);
+      const a = hex(0x7000 | randA, 4);
+      const b = hex((0b10n << 62n) | randB, 16);
+      return `${timeHex.slice(0, 8)}-${timeHex.slice(8, 12)}-${a}-${b.slice(0, 4)}-${b.slice(4)}`;
+    },
+  };
+}
+
+export const uuidv7Generator: IdGenerator = createMonotonicUuidv7();

@@ -11,6 +11,7 @@ import type { Transaction } from '../ledger/model';
 import type { LedgerStore } from '../ledger/repositories';
 import { TransactionService } from '../ledger/transaction-service';
 import { isDomainError } from '../shared/errors';
+import { createTestEnv } from './env';
 import type { ApiTokenId, TransactionId, UserId } from '../shared/ids';
 import { uuidv7Generator } from '../shared/ids';
 import type { Clock } from '../shared/sync';
@@ -36,7 +37,7 @@ async function expectCode(promise: Promise<unknown> | (() => unknown), code: str
 }
 
 function setup(harness: StoreHarness) {
-  const deps = { store: harness.store, ids: uuidv7Generator, clock };
+  const deps = { store: harness.store, identity: harness.identity, ids: uuidv7Generator, clock };
   const workspaces = new WorkspaceService({ identity: harness.identity, ids: uuidv7Generator, clock });
   const accounts = new AccountService(deps);
   const categories = new CategoryService(deps);
@@ -165,6 +166,80 @@ export function runLedgerStoreContract(name: string, makeHarness: () => Promise<
       const aAccounts = await s.accounts.listAccounts(a.ctx);
       expect(aAccounts.map((x) => x.name)).toEqual(['BBVA']);
       expect(await s.transactions.listTransactions(b.ctx)).toHaveLength(1);
+    });
+  });
+
+  describe(`${name}: full ledger round-trip`, () => {
+    it('persists every entity type and keeps them isolated per workspace', async () => {
+      const harness = await makeHarness();
+      const envA = await createTestEnv({ harness });
+      const envB = await createTestEnv({ harness });
+      const a = envA.services;
+      await a.categories.seedDefaults(envA.ctx);
+      const cats = await a.categories.listCategories(envA.ctx);
+      const food = cats.find((c) => c.name === 'Restaurantes')!;
+      const bank = await a.accounts.createAccount(envA.ctx, { name: 'BBVA', type: 'DEBIT', currency: 'MXN', openingBalance: '20000', last4: '1234' });
+      const ib = await a.accounts.createAccount(envA.ctx, { name: 'IBKR', type: 'BROKERAGE', currency: 'USD' });
+      const card = await a.accounts.createAccount(envA.ctx, { name: 'Amex', type: 'CREDIT_CARD', currency: 'MXN', creditLimit: '30000', statementDay: 18, paymentDueDay: 5 });
+      await a.settings.addRate(envA.ctx, { currency: 'USD', rate: '18.25', effectiveOn: '2026-09-01' });
+      await a.settings.updateSettings(envA.ctx, { protectedReserve: '5000', defaultAccountId: bank.id });
+      const tx = await a.transactions.recordExpense(envA.ctx, { accountId: bank.id, amount: '245.50', categoryId: food.id, merchantName: "Carl's Jr", tags: ['ViajeCancun', 'Trabajo'], note: 'con equipo' });
+      await a.transactions.recordTransfer(envA.ctx, { fromAccountId: bank.id, toAccountId: ib.id, amount: '9125', destinationAmount: '500' });
+      await a.transactions.recordExpense(envA.ctx, { accountId: card.id, amount: '1000' });
+      const rule = await a.recurring.createRule(envA.ctx, { name: 'Netflix', type: 'EXPENSE', amount: '299', accountId: bank.id, frequency: 'MONTHLY', startOn: '2026-09-10', dayOfMonth: 'LAST', isSubscription: true });
+      await a.transactions.recordOccurrence(envA.ctx, rule, '2026-09-30');
+      await a.budgets.createBudget(envA.ctx, { name: 'Comida', scope: 'CATEGORIES', categoryIds: [food.id], amount: '4000', period: 'MONTHLY' });
+      await a.investments.recordBuy(envA.ctx, { accountId: ib.id, symbol: 'NBIS', quantity: '1.63519', unitPrice: '195.25', fees: '1.20' });
+      await a.investments.recordDividend(envA.ctx, { accountId: ib.id, symbol: 'NBIS', amount: '2.10' });
+      await a.investments.setPrice(envA.ctx, 'NBIS', '239.123456');
+
+      // Round-trip: values come back exactly as stored.
+      const snap = await a.finance.snapshot(envA.ctx);
+      const storedTx = snap.transactions.find((t) => t.id === tx.id)!;
+      expect(storedTx).toMatchObject({ amountMinor: 24550n, merchantName: "Carl's Jr", note: 'con equipo', categoryId: food.id, occurredOn: tx.occurredOn });
+      expect(storedTx.tagIds).toHaveLength(2);
+      expect(snap.accounts.find((x) => x.id === bank.id)).toMatchObject({ last4: '1234', includeInLiquidity: true });
+      expect(snap.accounts.find((x) => x.id === card.id)).toMatchObject({ creditLimitMinor: 3000000n, statementDay: 18, paymentDueDay: 5 });
+      expect(snap.rules[0]).toMatchObject({ dayOfMonth: 'LAST', isSubscription: true, amountMinor: 29900n });
+      expect(snap.budgets[0]!.categoryIds).toEqual([food.id]);
+      expect(snap.budgets[0]!.alertThresholds).toEqual([50, 75, 90, 100]);
+      expect(snap.settings).toMatchObject({ protectedReserveMinor: 500000n, defaultAccountId: bank.id });
+      const nbis = [...snap.positions.values()][0]!;
+      expect(nbis.quantity).toBe(163519000n);
+      expect(nbis.dividendsMinor).toBe(210n);
+      expect(snap.snapshots[0]!.unitPrice).toBe(23912345600n);
+      expect((await a.accounts.getBalance(envA.ctx, bank.id)).amountMinor).toBe(2000000n - 24550n - 912500n - 29900n);
+      const o = await a.finance.overview(envA.ctx, '2026-09-15');
+      expect(o.netWorth.unconverted).toHaveLength(0);
+
+      // Nothing leaks into another workspace sharing the same store.
+      const b = envB.services;
+      const bSnap = await b.finance.snapshot(envB.ctx);
+      for (const key of ['accounts', 'categories', 'tags', 'transactions', 'investmentTransactions', 'assets', 'snapshots', 'rules', 'budgets'] as const) {
+        expect(bSnap[key]).toHaveLength(0);
+      }
+      expect(bSnap.settings).toBeNull();
+      expect(bSnap.fx.rates).toHaveLength(0);
+      await expectCode(b.investments.recordSell(envB.ctx, { accountId: ib.id, symbol: 'NBIS', quantity: '1', unitPrice: '1' }), 'NOT_FOUND');
+      await expectCode(b.recurring.createRule(envB.ctx, { name: 'x', type: 'EXPENSE', amount: '1', accountId: bank.id, frequency: 'MONTHLY', startOn: '2026-09-01' }), 'NOT_FOUND');
+      await expectCode(b.budgets.createBudget(envB.ctx, { name: 'x', scope: 'CATEGORIES', categoryIds: [food.id], amount: '1', period: 'MONTHLY' }), 'NOT_FOUND');
+      await expectCode(b.settings.updateSettings(envB.ctx, { defaultAccountId: bank.id }), 'NOT_FOUND');
+      await expectCode(b.transactions.recordOccurrence(envB.ctx, rule, '2026-10-31'), 'NOT_FOUND');
+
+      // Raw repository writes pointing into A are refused.
+      const bRepos = harness.store.forWorkspace(envB.ctx);
+      const bBank = await b.accounts.createAccount(envB.ctx, { name: 'B', type: 'DEBIT', currency: 'MXN' });
+      const bTx = await b.transactions.recordExpense(envB.ctx, { accountId: bBank.id, amount: '1' });
+      const aTag = snap.tags[0]!;
+      await expect(bRepos.transactions.save({ ...bTx, id: uuidv7Generator.next() as TransactionId, tagIds: [aTag.id] })).rejects.toThrow();
+      await expect(bRepos.transactions.save({ ...bTx, id: uuidv7Generator.next() as TransactionId, recurringRuleId: rule.id })).rejects.toThrow();
+      const aInv = snap.investmentTransactions[0]!;
+      await expect(bRepos.investmentTransactions.save({ ...aInv, id: uuidv7Generator.next() as never, workspaceId: envB.workspace.id, accountId: bBank.id })).rejects.toThrow();
+      expect((await b.finance.snapshot(envB.ctx)).investmentTransactions).toHaveLength(0);
+      expect((await harness.store.forWorkspace(envA.ctx).audit.list(100)).length).toBeGreaterThan(10);
+      expect(await harness.store.forWorkspace(envB.ctx).audit.list(100)).toSatisfy((events: { workspaceId: string }[]) =>
+        events.every((e) => e.workspaceId === envB.workspace.id),
+      );
     });
   });
 

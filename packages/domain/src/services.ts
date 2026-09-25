@@ -1,0 +1,40 @@
+import { BudgetService } from './budgets/service';
+import { FinanceService } from './engine/finance-service';
+import { WorkspaceService } from './identity/workspace-service';
+import { InvestmentService } from './investments/service';
+import { AccountService } from './ledger/account-service';
+import { CategoryService } from './ledger/category-service';
+import type { LedgerServiceDeps } from './ledger/deps';
+import { TagService } from './ledger/tag-service';
+import { TransactionService } from './ledger/transaction-service';
+import { RecurringService } from './recurring/service';
+import { SettingsService } from './settings/service';
+
+/** All application services, wired once per client (app, API, tests). */
+export interface SienaServices {
+  readonly workspaces: WorkspaceService;
+  readonly accounts: AccountService;
+  readonly categories: CategoryService;
+  readonly tags: TagService;
+  readonly transactions: TransactionService;
+  readonly budgets: BudgetService;
+  readonly recurring: RecurringService;
+  readonly settings: SettingsService;
+  readonly investments: InvestmentService;
+  readonly finance: FinanceService;
+}
+
+export function createServices(deps: LedgerServiceDeps): SienaServices {
+  return {
+    workspaces: new WorkspaceService({ identity: deps.identity, ids: deps.ids, clock: deps.clock }),
+    accounts: new AccountService(deps),
+    categories: new CategoryService(deps),
+    tags: new TagService(deps),
+    transactions: new TransactionService(deps),
+    budgets: new BudgetService(deps),
+    recurring: new RecurringService(deps),
+    settings: new SettingsService(deps),
+    investments: new InvestmentService(deps),
+    finance: new FinanceService(deps),
+  };
+}

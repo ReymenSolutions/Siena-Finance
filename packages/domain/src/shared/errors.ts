@@ -9,7 +9,10 @@ export type DomainErrorCode =
   | 'FORBIDDEN'
   | 'CURRENCY_MISMATCH'
   | 'INVALID_TRANSFER'
-  | 'CONFLICT';
+  | 'CONFLICT'
+  | 'INSUFFICIENT_QUANTITY'
+  | 'INSUFFICIENT_BROKER_CASH'
+  | 'MISSING_EXCHANGE_RATE';
 
 export class DomainError extends Error {
   constructor(

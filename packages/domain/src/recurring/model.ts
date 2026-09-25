@@ -1,0 +1,42 @@
+import type { LocalDate } from '../shared/dates';
+import type { AccountId, CategoryId, RecurringRuleId } from '../shared/ids';
+import type { CurrencyCode } from '../shared/money';
+import type { SyncMetadata, WorkspaceOwned } from '../shared/sync';
+
+/**
+ * Recurrence (spec §35):
+ *  - DAILY / WEEKLY / MONTHLY / YEARLY with `interval` (every N units);
+ *  - MONTHLY uses `dayOfMonth` (1–31, clamped) or 'LAST';
+ *  - SEMI_MONTHLY is the Mexican quincena schedule: the 15th and the last day.
+ */
+export type RecurrenceFrequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY' | 'SEMI_MONTHLY';
+
+export const FREQUENCY_LABELS: Readonly<Record<RecurrenceFrequency, string>> = {
+  DAILY: 'Diaria',
+  WEEKLY: 'Semanal',
+  MONTHLY: 'Mensual',
+  YEARLY: 'Anual',
+  SEMI_MONTHLY: 'Quincenal (15 y último día)',
+};
+
+export interface RecurringRule extends SyncMetadata, WorkspaceOwned {
+  readonly id: RecurringRuleId;
+  readonly name: string;
+  readonly type: 'EXPENSE' | 'INCOME' | 'TRANSFER';
+  readonly amountMinor: bigint;
+  readonly currency: CurrencyCode;
+  readonly accountId: AccountId;
+  readonly destinationAccountId: AccountId | null;
+  readonly categoryId: CategoryId | null;
+  readonly merchantName: string | null;
+  readonly frequency: RecurrenceFrequency;
+  readonly interval: number;
+  /** First occurrence; also anchors weekday / month-day / yearly date. */
+  readonly startOn: LocalDate;
+  readonly endOn: LocalDate | null;
+  /** MONTHLY only: explicit day, or 'LAST' for the last day of the month. */
+  readonly dayOfMonth: number | 'LAST' | null;
+  /** Shown in "Suscripciones" (spec §37). */
+  readonly isSubscription: boolean;
+  readonly isActive: boolean;
+}

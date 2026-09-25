@@ -108,6 +108,230 @@ CREATE INDEX transactions_workspace_account ON transactions (workspace_id, accou
 CREATE INDEX transactions_workspace_destination ON transactions (workspace_id, destination_account_id);
 `,
   },
+  {
+    version: 2,
+    name: 'alpha_0_1_ledger_budgets_recurring_investments',
+    sql: `
+ALTER TABLE accounts ADD COLUMN include_in_liquidity INTEGER NOT NULL DEFAULT 0;
+UPDATE accounts SET include_in_liquidity = CASE WHEN type IN ('CASH','DEBIT','BANK','DIGITAL_WALLET') THEN 1 ELSE 0 END;
+ALTER TABLE accounts ADD COLUMN institution TEXT;
+ALTER TABLE accounts ADD COLUMN last4 TEXT CHECK (last4 IS NULL OR (length(last4) = 4 AND last4 NOT GLOB '*[^0-9]*'));
+ALTER TABLE accounts ADD COLUMN credit_limit_minor INTEGER;
+ALTER TABLE accounts ADD COLUMN statement_day INTEGER CHECK (statement_day BETWEEN 1 AND 31);
+ALTER TABLE accounts ADD COLUMN payment_due_day INTEGER CHECK (payment_due_day BETWEEN 1 AND 31);
+ALTER TABLE accounts ADD COLUMN notes TEXT;
+
+ALTER TABLE categories ADD COLUMN icon TEXT NOT NULL DEFAULT '•';
+ALTER TABLE categories ADD COLUMN color TEXT NOT NULL DEFAULT '#ADB5BD';
+ALTER TABLE categories ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE tags (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces (id),
+  created_by TEXT NOT NULL,
+  name TEXT NOT NULL,
+  color TEXT,
+  ${SYNC_COLUMNS},
+  UNIQUE (workspace_id, id)
+);
+
+CREATE TABLE recurring_rules (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces (id),
+  created_by TEXT NOT NULL,
+  name TEXT NOT NULL,
+  type TEXT NOT NULL CHECK (type IN ('EXPENSE','INCOME','TRANSFER')),
+  amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+  currency TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  destination_account_id TEXT,
+  category_id TEXT,
+  merchant_name TEXT,
+  frequency TEXT NOT NULL CHECK (frequency IN ('DAILY','WEEKLY','MONTHLY','YEARLY','SEMI_MONTHLY')),
+  interval INTEGER NOT NULL DEFAULT 1 CHECK (interval >= 1),
+  start_on TEXT NOT NULL,
+  end_on TEXT,
+  day_of_month TEXT,
+  is_subscription INTEGER NOT NULL DEFAULT 0,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  ${SYNC_COLUMNS},
+  UNIQUE (workspace_id, id),
+  FOREIGN KEY (workspace_id, account_id) REFERENCES accounts (workspace_id, id),
+  FOREIGN KEY (workspace_id, destination_account_id) REFERENCES accounts (workspace_id, id),
+  FOREIGN KEY (workspace_id, category_id) REFERENCES categories (workspace_id, id)
+);
+
+-- Rebuild transactions to add columns that need composite foreign keys.
+CREATE TABLE transactions_v2 (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces (id),
+  created_by TEXT NOT NULL,
+  type TEXT NOT NULL CHECK (type IN ('EXPENSE','INCOME','TRANSFER','REFUND','ADJUSTMENT')),
+  amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+  currency TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  destination_account_id TEXT,
+  destination_amount_minor INTEGER CHECK (destination_amount_minor IS NULL OR destination_amount_minor > 0),
+  category_id TEXT,
+  adjustment_direction TEXT CHECK (adjustment_direction IN ('INCREASE', 'DECREASE')),
+  merchant_name TEXT,
+  note TEXT,
+  occurred_at TEXT NOT NULL,
+  occurred_on TEXT NOT NULL,
+  source TEXT NOT NULL,
+  exchange_rate TEXT,
+  base_amount_minor INTEGER,
+  recurring_rule_id TEXT,
+  recurrence_on TEXT,
+  ${SYNC_COLUMNS},
+  UNIQUE (workspace_id, id),
+  FOREIGN KEY (workspace_id, account_id) REFERENCES accounts (workspace_id, id),
+  FOREIGN KEY (workspace_id, destination_account_id) REFERENCES accounts (workspace_id, id),
+  FOREIGN KEY (workspace_id, category_id) REFERENCES categories (workspace_id, id),
+  FOREIGN KEY (workspace_id, recurring_rule_id) REFERENCES recurring_rules (workspace_id, id),
+  CHECK ((type = 'TRANSFER') = (destination_account_id IS NOT NULL)),
+  CHECK (destination_account_id IS NULL OR destination_account_id <> account_id),
+  CHECK ((type = 'ADJUSTMENT') = (adjustment_direction IS NOT NULL))
+);
+INSERT INTO transactions_v2 (
+  id, workspace_id, created_by, type, amount_minor, currency, account_id, destination_account_id, destination_amount_minor,
+  category_id, adjustment_direction, merchant_name, note, occurred_at, occurred_on, source, exchange_rate, base_amount_minor,
+  recurring_rule_id, recurrence_on, created_at, updated_at, version, deleted_at, origin_device_id
+)
+SELECT
+  id, workspace_id, created_by, type, amount_minor, currency, account_id, destination_account_id,
+  CASE WHEN type = 'TRANSFER' THEN amount_minor END,
+  category_id, adjustment_direction, merchant_name, note, occurred_at, substr(occurred_at, 1, 10), source, NULL, NULL,
+  NULL, NULL, created_at, updated_at, version, deleted_at, origin_device_id
+FROM transactions;
+DROP TABLE transactions;
+ALTER TABLE transactions_v2 RENAME TO transactions;
+CREATE INDEX transactions_workspace_on ON transactions (workspace_id, occurred_on);
+CREATE INDEX transactions_workspace_account ON transactions (workspace_id, account_id);
+CREATE INDEX transactions_workspace_destination ON transactions (workspace_id, destination_account_id);
+CREATE UNIQUE INDEX transactions_recurrence ON transactions (workspace_id, recurring_rule_id, recurrence_on)
+  WHERE recurring_rule_id IS NOT NULL AND deleted_at IS NULL;
+
+CREATE TABLE transaction_tags (
+  workspace_id TEXT NOT NULL,
+  transaction_id TEXT NOT NULL,
+  tag_id TEXT NOT NULL,
+  PRIMARY KEY (transaction_id, tag_id),
+  FOREIGN KEY (workspace_id, transaction_id) REFERENCES transactions (workspace_id, id) ON DELETE CASCADE,
+  FOREIGN KEY (workspace_id, tag_id) REFERENCES tags (workspace_id, id)
+);
+CREATE INDEX transaction_tags_workspace ON transaction_tags (workspace_id, tag_id);
+
+CREATE TABLE budgets (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces (id),
+  created_by TEXT NOT NULL,
+  name TEXT NOT NULL,
+  scope TEXT NOT NULL CHECK (scope IN ('GLOBAL', 'CATEGORIES')),
+  -- JSON arrays; category ids are validated by BudgetService within the workspace.
+  category_ids TEXT NOT NULL DEFAULT '[]',
+  amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+  period TEXT NOT NULL CHECK (period IN ('WEEKLY','BIWEEKLY','MONTHLY','QUARTERLY','CUSTOM')),
+  custom_start TEXT,
+  custom_end TEXT,
+  alert_thresholds TEXT NOT NULL DEFAULT '[50,75,90,100]',
+  ${SYNC_COLUMNS},
+  UNIQUE (workspace_id, id)
+);
+
+CREATE TABLE exchange_rates (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces (id),
+  created_by TEXT NOT NULL,
+  currency TEXT NOT NULL,
+  rate TEXT NOT NULL,
+  effective_on TEXT NOT NULL,
+  source TEXT NOT NULL,
+  ${SYNC_COLUMNS},
+  UNIQUE (workspace_id, id)
+);
+
+CREATE TABLE assets (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces (id),
+  created_by TEXT NOT NULL,
+  symbol TEXT NOT NULL,
+  name TEXT NOT NULL,
+  asset_type TEXT NOT NULL CHECK (asset_type IN ('STOCK','ETF','CRYPTO','FUND','BOND','OTHER')),
+  currency TEXT NOT NULL,
+  exchange TEXT,
+  isin TEXT,
+  is_favorite INTEGER NOT NULL DEFAULT 0,
+  ${SYNC_COLUMNS},
+  UNIQUE (workspace_id, id)
+);
+CREATE UNIQUE INDEX assets_symbol ON assets (workspace_id, symbol) WHERE deleted_at IS NULL;
+
+CREATE TABLE investment_transactions (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces (id),
+  created_by TEXT NOT NULL,
+  type TEXT NOT NULL CHECK (type IN ('BUY','SELL','DIVIDEND','FEE','STOCK_SPLIT','REVERSE_SPLIT')),
+  account_id TEXT NOT NULL,
+  asset_id TEXT,
+  -- Fixed-point decimals (8 places) stored as text to avoid float precision loss in JS drivers.
+  quantity TEXT,
+  unit_price TEXT,
+  gross_amount_minor INTEGER NOT NULL CHECK (gross_amount_minor >= 0),
+  fees_minor INTEGER NOT NULL DEFAULT 0 CHECK (fees_minor >= 0),
+  split_numerator INTEGER,
+  split_denominator INTEGER,
+  currency TEXT NOT NULL,
+  occurred_at TEXT NOT NULL,
+  occurred_on TEXT NOT NULL,
+  note TEXT,
+  source TEXT NOT NULL,
+  exchange_rate TEXT,
+  base_amount_minor INTEGER,
+  ${SYNC_COLUMNS},
+  UNIQUE (workspace_id, id),
+  FOREIGN KEY (workspace_id, account_id) REFERENCES accounts (workspace_id, id),
+  FOREIGN KEY (workspace_id, asset_id) REFERENCES assets (workspace_id, id),
+  CHECK (type NOT IN ('BUY','SELL') OR (quantity IS NOT NULL AND unit_price IS NOT NULL AND asset_id IS NOT NULL)),
+  CHECK (type NOT IN ('STOCK_SPLIT','REVERSE_SPLIT') OR (split_numerator > 0 AND split_denominator > 0))
+);
+CREATE INDEX investment_transactions_workspace ON investment_transactions (workspace_id, occurred_on);
+
+CREATE TABLE price_snapshots (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces (id),
+  created_by TEXT NOT NULL,
+  asset_id TEXT NOT NULL,
+  unit_price TEXT NOT NULL,
+  currency TEXT NOT NULL,
+  as_of TEXT NOT NULL,
+  source TEXT NOT NULL,
+  ${SYNC_COLUMNS},
+  UNIQUE (workspace_id, id),
+  FOREIGN KEY (workspace_id, asset_id) REFERENCES assets (workspace_id, id)
+);
+
+CREATE TABLE workspace_settings (
+  workspace_id TEXT PRIMARY KEY REFERENCES workspaces (id),
+  protected_reserve_minor INTEGER NOT NULL DEFAULT 0,
+  default_account_id TEXT,
+  ${SYNC_COLUMNS},
+  FOREIGN KEY (workspace_id, default_account_id) REFERENCES accounts (workspace_id, id)
+);
+
+CREATE TABLE audit_events (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces (id),
+  actor_user_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT NOT NULL,
+  principal_kind TEXT NOT NULL,
+  at TEXT NOT NULL
+);
+CREATE INDEX audit_events_workspace ON audit_events (workspace_id, at);
+`,
+  },
 ];
 
 export function migrate(db: SqlDriver, migrations: readonly Migration[] = MIGRATIONS): number[] {

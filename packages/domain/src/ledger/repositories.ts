@@ -1,12 +1,31 @@
 import type { AccessContext } from '../access/access-context';
-import type { AccountId, CategoryId, TransactionId, WorkspaceId } from '../shared/ids';
-import type { Account, Category, Transaction } from './model';
+import type { AuditEvent } from '../audit/model';
+import type { Budget } from '../budgets/model';
+import type { Asset, InvestmentTransaction, PriceSnapshot } from '../investments/model';
+import type { RecurringRule } from '../recurring/model';
+import type { ExchangeRate, WorkspaceSettings } from '../settings/model';
+import type { LocalDate } from '../shared/dates';
+import type {
+  AccountId,
+  AssetId,
+  BudgetId,
+  CategoryId,
+  ExchangeRateId,
+  InvestmentTransactionId,
+  PriceSnapshotId,
+  RecurringRuleId,
+  TagId,
+  TransactionId,
+  WorkspaceId,
+} from '../shared/ids';
+import type { Account, Category, Tag, Transaction } from './model';
 
 /**
  * Repositories bound to one workspace. Implementations must:
  *  - filter every read by the bound workspace id (a row from another workspace
  *    is indistinguishable from a missing row), and
- *  - reject writes whose `workspaceId` differs from the bound one.
+ *  - reject writes whose `workspaceId` differs from the bound one, or that
+ *    reference rows of another workspace.
  */
 export interface ScopedRepository<T, Id> {
   get(id: Id): Promise<T | null>;
@@ -16,8 +35,9 @@ export interface ScopedRepository<T, Id> {
 
 export interface TransactionQuery {
   readonly accountId?: AccountId;
-  readonly from?: string;
-  readonly to?: string;
+  /** Inclusive local-date bounds. */
+  readonly from?: LocalDate;
+  readonly to?: LocalDate;
   readonly includeDeleted?: boolean;
 }
 
@@ -25,11 +45,30 @@ export interface TransactionRepository extends ScopedRepository<Transaction, Tra
   query(query: TransactionQuery): Promise<Transaction[]>;
 }
 
+export interface SettingsRepository {
+  get(): Promise<WorkspaceSettings | null>;
+  save(settings: WorkspaceSettings): Promise<void>;
+}
+
+export interface AuditRepository {
+  append(event: AuditEvent): Promise<void>;
+  list(limit: number): Promise<AuditEvent[]>;
+}
+
 export interface WorkspaceRepositories {
   readonly workspaceId: WorkspaceId;
   readonly accounts: ScopedRepository<Account, AccountId>;
   readonly categories: ScopedRepository<Category, CategoryId>;
+  readonly tags: ScopedRepository<Tag, TagId>;
   readonly transactions: TransactionRepository;
+  readonly budgets: ScopedRepository<Budget, BudgetId>;
+  readonly recurringRules: ScopedRepository<RecurringRule, RecurringRuleId>;
+  readonly exchangeRates: ScopedRepository<ExchangeRate, ExchangeRateId>;
+  readonly assets: ScopedRepository<Asset, AssetId>;
+  readonly investmentTransactions: ScopedRepository<InvestmentTransaction, InvestmentTransactionId>;
+  readonly priceSnapshots: ScopedRepository<PriceSnapshot, PriceSnapshotId>;
+  readonly settings: SettingsRepository;
+  readonly audit: AuditRepository;
 }
 
 /**

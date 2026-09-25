@@ -1,11 +1,19 @@
 import type {
   AccessContext,
   Account,
+  Asset,
+  AuditEvent,
+  Budget,
   Category,
+  ExchangeRate,
   IdentityRepository,
+  InvestmentTransaction,
   LedgerStore,
+  PriceSnapshot,
+  RecurringRule,
   ScopedRepository,
   SyncMetadata,
+  Tag,
   Transaction,
   TransactionQuery,
   TransactionRepository,
@@ -15,11 +23,22 @@ import type {
   WorkspaceId,
   WorkspaceMembership,
   WorkspaceRepositories,
+  WorkspaceSettings,
 } from '@siena/domain';
 import { DomainError, assertAccessContext, assertOwnedBy } from '@siena/domain';
 import type { SqlDriver, SqlRow, SqlValue } from './driver';
 
-type Kind = 'text' | 'int' | 'money';
+/**
+ * Column kinds:
+ *  text   — string | null
+ *  int    — JS number (small integers, versions, days)
+ *  money  — bigint minor units stored as INTEGER
+ *  fixed8 — bigint fixed-point stored as TEXT (exact in every JS driver)
+ *  bool   — boolean stored as 0/1
+ *  json   — arrays stored as JSON text
+ *  day    — number 1–31 or the string 'LAST'
+ */
+type Kind = 'text' | 'int' | 'money' | 'fixed8' | 'bool' | 'json' | 'day';
 type Field<T> = readonly [keyof T & string, string, Kind];
 
 interface TableSpec<T> {
@@ -38,6 +57,12 @@ const SYNC_FIELDS: readonly Field<SyncMetadata>[] = [
 function spec<T extends SyncMetadata>(table: string, fields: readonly Field<T>[]): TableSpec<T> {
   return { table, fields: [...fields, ...(SYNC_FIELDS as readonly Field<T>[])] };
 }
+
+const OWNED = [
+  ['id', 'id', 'text'],
+  ['workspaceId', 'workspace_id', 'text'],
+  ['createdBy', 'created_by', 'text'],
+] as const;
 
 const USERS = spec<User>('users', [
   ['id', 'id', 'text'],
@@ -59,70 +84,210 @@ const MEMBERS = spec<WorkspaceMembership>('workspace_members', [
   ['status', 'status', 'text'],
 ]);
 const ACCOUNTS = spec<Account>('accounts', [
-  ['id', 'id', 'text'],
-  ['workspaceId', 'workspace_id', 'text'],
-  ['createdBy', 'created_by', 'text'],
+  ...OWNED,
   ['name', 'name', 'text'],
   ['type', 'type', 'text'],
   ['currency', 'currency', 'text'],
   ['openingBalanceMinor', 'opening_balance_minor', 'money'],
+  ['includeInLiquidity', 'include_in_liquidity', 'bool'],
+  ['institution', 'institution', 'text'],
+  ['last4', 'last4', 'text'],
+  ['creditLimitMinor', 'credit_limit_minor', 'money'],
+  ['statementDay', 'statement_day', 'int'],
+  ['paymentDueDay', 'payment_due_day', 'int'],
+  ['notes', 'notes', 'text'],
   ['archivedAt', 'archived_at', 'text'],
 ]);
 const CATEGORIES = spec<Category>('categories', [
-  ['id', 'id', 'text'],
-  ['workspaceId', 'workspace_id', 'text'],
-  ['createdBy', 'created_by', 'text'],
+  ...OWNED,
   ['name', 'name', 'text'],
   ['kind', 'kind', 'text'],
   ['parentId', 'parent_id', 'text'],
+  ['icon', 'icon', 'text'],
+  ['color', 'color', 'text'],
+  ['sortOrder', 'sort_order', 'int'],
 ]);
+const TAGS = spec<Tag>('tags', [...OWNED, ['name', 'name', 'text'], ['color', 'color', 'text']]);
+/** `tagIds` lives in transaction_tags and is handled separately. */
 const TRANSACTIONS = spec<Transaction>('transactions', [
-  ['id', 'id', 'text'],
-  ['workspaceId', 'workspace_id', 'text'],
-  ['createdBy', 'created_by', 'text'],
+  ...OWNED,
+  ['type', 'type', 'text'],
+  ['amountMinor', 'amount_minor', 'money'],
+  ['currency', 'currency', 'text'],
+  ['accountId', 'account_id', 'text'],
+  ['destinationAccountId', 'destination_account_id', 'text'],
+  ['destinationAmountMinor', 'destination_amount_minor', 'money'],
+  ['categoryId', 'category_id', 'text'],
+  ['adjustmentDirection', 'adjustment_direction', 'text'],
+  ['merchantName', 'merchant_name', 'text'],
+  ['note', 'note', 'text'],
+  ['occurredAt', 'occurred_at', 'text'],
+  ['occurredOn', 'occurred_on', 'text'],
+  ['source', 'source', 'text'],
+  ['exchangeRate', 'exchange_rate', 'text'],
+  ['baseAmountMinor', 'base_amount_minor', 'money'],
+  ['recurringRuleId', 'recurring_rule_id', 'text'],
+  ['recurrenceOn', 'recurrence_on', 'text'],
+]);
+const BUDGETS = spec<Budget>('budgets', [
+  ...OWNED,
+  ['name', 'name', 'text'],
+  ['scope', 'scope', 'text'],
+  ['categoryIds', 'category_ids', 'json'],
+  ['amountMinor', 'amount_minor', 'money'],
+  ['period', 'period', 'text'],
+  ['customStart', 'custom_start', 'text'],
+  ['customEnd', 'custom_end', 'text'],
+  ['alertThresholds', 'alert_thresholds', 'json'],
+]);
+const RULES = spec<RecurringRule>('recurring_rules', [
+  ...OWNED,
+  ['name', 'name', 'text'],
   ['type', 'type', 'text'],
   ['amountMinor', 'amount_minor', 'money'],
   ['currency', 'currency', 'text'],
   ['accountId', 'account_id', 'text'],
   ['destinationAccountId', 'destination_account_id', 'text'],
   ['categoryId', 'category_id', 'text'],
-  ['adjustmentDirection', 'adjustment_direction', 'text'],
   ['merchantName', 'merchant_name', 'text'],
-  ['note', 'note', 'text'],
-  ['occurredAt', 'occurred_at', 'text'],
+  ['frequency', 'frequency', 'text'],
+  ['interval', 'interval', 'int'],
+  ['startOn', 'start_on', 'text'],
+  ['endOn', 'end_on', 'text'],
+  ['dayOfMonth', 'day_of_month', 'day'],
+  ['isSubscription', 'is_subscription', 'bool'],
+  ['isActive', 'is_active', 'bool'],
+]);
+const RATES = spec<ExchangeRate>('exchange_rates', [
+  ...(OWNED as unknown as readonly Field<ExchangeRate>[]),
+  ['currency', 'currency', 'text'],
+  ['rate', 'rate', 'text'],
+  ['effectiveOn', 'effective_on', 'text'],
   ['source', 'source', 'text'],
 ]);
+const ASSETS = spec<Asset>('assets', [
+  ...OWNED,
+  ['symbol', 'symbol', 'text'],
+  ['name', 'name', 'text'],
+  ['assetType', 'asset_type', 'text'],
+  ['currency', 'currency', 'text'],
+  ['exchange', 'exchange', 'text'],
+  ['isin', 'isin', 'text'],
+  ['isFavorite', 'is_favorite', 'bool'],
+]);
+const INVESTMENTS = spec<InvestmentTransaction>('investment_transactions', [
+  ...OWNED,
+  ['type', 'type', 'text'],
+  ['accountId', 'account_id', 'text'],
+  ['assetId', 'asset_id', 'text'],
+  ['quantity', 'quantity', 'fixed8'],
+  ['unitPrice', 'unit_price', 'fixed8'],
+  ['grossAmountMinor', 'gross_amount_minor', 'money'],
+  ['feesMinor', 'fees_minor', 'money'],
+  ['splitNumerator', 'split_numerator', 'int'],
+  ['splitDenominator', 'split_denominator', 'int'],
+  ['currency', 'currency', 'text'],
+  ['occurredAt', 'occurred_at', 'text'],
+  ['occurredOn', 'occurred_on', 'text'],
+  ['note', 'note', 'text'],
+  ['source', 'source', 'text'],
+  ['exchangeRate', 'exchange_rate', 'text'],
+  ['baseAmountMinor', 'base_amount_minor', 'money'],
+]);
+const PRICES = spec<PriceSnapshot>('price_snapshots', [
+  ...OWNED,
+  ['assetId', 'asset_id', 'text'],
+  ['unitPrice', 'unit_price', 'fixed8'],
+  ['currency', 'currency', 'text'],
+  ['asOf', 'as_of', 'text'],
+  ['source', 'source', 'text'],
+]);
+const SETTINGS = spec<WorkspaceSettings>('workspace_settings', [
+  ['workspaceId', 'workspace_id', 'text'],
+  ['protectedReserveMinor', 'protected_reserve_minor', 'money'],
+  ['defaultAccountId', 'default_account_id', 'text'],
+]);
+const AUDIT: TableSpec<AuditEvent> = {
+  table: 'audit_events',
+  fields: [
+    ['id', 'id', 'text'],
+    ['workspaceId', 'workspace_id', 'text'],
+    ['actorUserId', 'actor_user_id', 'text'],
+    ['action', 'action', 'text'],
+    ['entityType', 'entity_type', 'text'],
+    ['entityId', 'entity_id', 'text'],
+    ['principalKind', 'principal_kind', 'text'],
+    ['at', 'at', 'text'],
+  ],
+};
+
+function decode(kind: Kind, value: SqlValue | undefined): unknown {
+  if (value === null || value === undefined) return kind === 'json' ? [] : null;
+  switch (kind) {
+    case 'int':
+      return Number(value);
+    case 'money':
+    case 'fixed8':
+      return BigInt(value);
+    case 'bool':
+      return Number(value) === 1;
+    case 'json':
+      return JSON.parse(String(value));
+    case 'day':
+      return value === 'LAST' ? 'LAST' : Number(value);
+    case 'text':
+      return String(value);
+  }
+}
+
+function encode(kind: Kind, value: unknown): SqlValue {
+  if (value === null || value === undefined) return kind === 'json' ? '[]' : null;
+  switch (kind) {
+    case 'bool':
+      return value ? 1 : 0;
+    case 'json':
+      return JSON.stringify(value);
+    case 'fixed8':
+      return (value as bigint).toString();
+    case 'day':
+      return String(value);
+    default:
+      return value as SqlValue;
+  }
+}
 
 function fromRow<T>(s: TableSpec<T>, row: SqlRow): T {
   const entity: Record<string, unknown> = {};
-  for (const [key, column, kind] of s.fields) {
-    const value = row[column];
-    entity[key] =
-      value === null || value === undefined
-        ? null
-        : kind === 'int'
-          ? Number(value)
-          : kind === 'money'
-            ? BigInt(value)
-            : String(value);
-  }
+  for (const [key, column, kind] of s.fields) entity[key] = decode(kind, row[column]);
   return entity as T;
 }
 
 function toParams<T>(s: TableSpec<T>, entity: T): SqlValue[] {
-  return s.fields.map(([key]) => (entity[key] ?? null) as SqlValue);
+  return s.fields.map(([key, , kind]) => encode(kind, entity[key]));
 }
 
-function upsertSql<T>(s: TableSpec<T>, guard?: string): string {
+function upsertSql<T>(s: TableSpec<T>, conflictKey = 'id', guard?: string): string {
   const columns = s.fields.map(([, c]) => c);
-  const updates = columns.filter((c) => c !== 'id').map((c) => `${c} = excluded.${c}`);
+  const updates = columns.filter((c) => c !== conflictKey).map((c) => `${c} = excluded.${c}`);
   return `INSERT INTO ${s.table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})
-    ON CONFLICT (id) DO UPDATE SET ${updates.join(', ')}${guard ? ` WHERE ${guard}` : ''}`;
+    ON CONFLICT (${conflictKey}) DO UPDATE SET ${updates.join(', ')}${guard ? ` WHERE ${guard}` : ''}`;
 }
 
 function select<T>(s: TableSpec<T>): string {
   return `SELECT ${s.fields.map(([, c]) => c).join(', ')} FROM ${s.table}`;
 }
+
+function translateConstraintError(error: unknown): never {
+  if (error instanceof Error && /FOREIGN KEY constraint failed/i.test(error.message)) {
+    throw new DomainError('FORBIDDEN', 'Referencia a un registro de otro espacio');
+  }
+  if (error instanceof Error && /UNIQUE constraint failed/i.test(error.message)) {
+    throw new DomainError('CONFLICT', 'El registro ya existe');
+  }
+  throw error;
+}
+
+type OwnedRow = { id: string; workspaceId: WorkspaceId };
 
 /**
  * SQLite implementation of the identity and ledger ports. Every ledger query
@@ -166,34 +331,44 @@ export class SqliteStore implements IdentityRepository, LedgerStore {
 
   forWorkspace(ctx: AccessContext): WorkspaceRepositories {
     assertAccessContext(ctx);
-    const workspaceId = ctx.workspaceId;
-    const accounts = this.scoped(ACCOUNTS, workspaceId);
-    const categories = this.scoped(CATEGORIES, workspaceId);
-    const txBase = this.scoped(TRANSACTIONS, workspaceId);
-    const transactions: TransactionRepository = {
-      ...txBase,
-      query: async (q: TransactionQuery) => {
-        const where = ['workspace_id = ?'];
-        const params: SqlValue[] = [workspaceId];
-        if (q.includeDeleted !== true) where.push('deleted_at IS NULL');
-        if (q.accountId !== undefined) {
-          where.push('(account_id = ? OR destination_account_id = ?)');
-          params.push(q.accountId, q.accountId);
-        }
-        if (q.from !== undefined) {
-          where.push('occurred_at >= ?');
-          params.push(q.from);
-        }
-        if (q.to !== undefined) {
-          where.push('occurred_at < ?');
-          params.push(q.to);
-        }
-        return this.db
-          .all(`${select(TRANSACTIONS)} WHERE ${where.join(' AND ')} ORDER BY occurred_at, id`, params)
-          .map((r) => fromRow(TRANSACTIONS, r));
+    const ws = ctx.workspaceId;
+    return {
+      workspaceId: ws,
+      accounts: this.scoped(ACCOUNTS, ws),
+      categories: this.scoped(CATEGORIES, ws),
+      tags: this.scoped(TAGS, ws),
+      transactions: this.transactions(ws),
+      budgets: this.scoped(BUDGETS, ws),
+      recurringRules: this.scoped(RULES, ws),
+      exchangeRates: this.scoped(RATES, ws),
+      assets: this.scoped(ASSETS, ws),
+      investmentTransactions: this.scoped(INVESTMENTS, ws),
+      priceSnapshots: this.scoped(PRICES, ws),
+      settings: {
+        get: async () => this.one(SETTINGS, `${select(SETTINGS)} WHERE workspace_id = ?`, [ws]),
+        save: async (settings) => {
+          assertOwnedBy(settings, ws);
+          try {
+            this.db.run(upsertSql(SETTINGS, 'workspace_id'), toParams(SETTINGS, settings));
+          } catch (error) {
+            translateConstraintError(error);
+          }
+        },
+      },
+      audit: {
+        append: async (event) => {
+          assertOwnedBy(event, ws);
+          this.db.run(
+            `INSERT INTO audit_events (${AUDIT.fields.map(([, c]) => c).join(', ')}) VALUES (${AUDIT.fields.map(() => '?').join(', ')})`,
+            toParams(AUDIT, event),
+          );
+        },
+        list: async (limit) =>
+          this.db
+            .all(`${select(AUDIT)} WHERE workspace_id = ? ORDER BY at DESC, id DESC LIMIT ?`, [ws, limit])
+            .map((r) => fromRow(AUDIT, r)),
       },
     };
-    return { workspaceId, accounts, categories, transactions };
   }
 
   private one<T>(s: TableSpec<T>, sql: string, params: SqlValue[]): T | null {
@@ -201,30 +376,75 @@ export class SqliteStore implements IdentityRepository, LedgerStore {
     return row ? fromRow(s, row) : null;
   }
 
-  private scoped<T extends { id: string; workspaceId: WorkspaceId; createdBy: UserId }>(
-    s: TableSpec<T>,
-    workspaceId: WorkspaceId,
-  ): ScopedRepository<T, T['id']> {
-    const upsert = upsertSql(s, `${s.table}.workspace_id = excluded.workspace_id`);
+  private write<T extends OwnedRow>(s: TableSpec<T>, ws: WorkspaceId, entity: T): void {
+    assertOwnedBy(entity, ws);
+    let changes: number;
+    try {
+      ({ changes } = this.db.run(upsertSql(s, 'id', `${s.table}.workspace_id = excluded.workspace_id`), toParams(s, entity)));
+    } catch (error) {
+      translateConstraintError(error);
+    }
+    if (changes === 0) {
+      // The id exists in another workspace; the guarded upsert refused it.
+      throw new DomainError('FORBIDDEN', 'El registro pertenece a otro espacio');
+    }
+  }
+
+  private scoped<T extends OwnedRow>(s: TableSpec<T>, ws: WorkspaceId): ScopedRepository<T, T['id']> {
     return {
-      get: async (id) => this.one(s, `${select(s)} WHERE workspace_id = ? AND id = ?`, [workspaceId, id]),
-      list: async () =>
-        this.db.all(`${select(s)} WHERE workspace_id = ? ORDER BY created_at, id`, [workspaceId]).map((r) => fromRow(s, r)),
-      save: async (entity) => {
-        assertOwnedBy(entity, workspaceId);
-        let changes: number;
-        try {
-          ({ changes } = this.db.run(upsert, toParams(s, entity)));
-        } catch (error) {
-          if (error instanceof Error && /FOREIGN KEY constraint failed/.test(error.message)) {
-            throw new DomainError('FORBIDDEN', 'Referencia a un registro de otro espacio');
+      get: async (id) => this.one(s, `${select(s)} WHERE workspace_id = ? AND id = ?`, [ws, id]),
+      list: async () => this.db.all(`${select(s)} WHERE workspace_id = ? ORDER BY created_at, id`, [ws]).map((r) => fromRow(s, r)),
+      save: async (entity) => this.write(s, ws, entity),
+    };
+  }
+
+  private transactions(ws: WorkspaceId): TransactionRepository {
+    const withTags = (rows: SqlRow[]): Transaction[] => {
+      if (rows.length === 0) return [];
+      const tagRows = this.db.all('SELECT transaction_id, tag_id FROM transaction_tags WHERE workspace_id = ? ORDER BY rowid', [ws]);
+      const tags = new Map<string, string[]>();
+      for (const r of tagRows) {
+        const id = String(r.transaction_id);
+        tags.set(id, [...(tags.get(id) ?? []), String(r.tag_id)]);
+      }
+      return rows.map((r) => ({ ...fromRow(TRANSACTIONS, r), tagIds: (tags.get(String(r.id)) ?? []) as unknown as Transaction['tagIds'] }));
+    };
+    const query = (where: string[], params: SqlValue[]) =>
+      withTags(this.db.all(`${select(TRANSACTIONS)} WHERE ${where.join(' AND ')} ORDER BY occurred_on, occurred_at, id`, params));
+
+    return {
+      get: async (id) => query(['workspace_id = ?', 'id = ?'], [ws, id])[0] ?? null,
+      list: async () => query(['workspace_id = ?'], [ws]),
+      query: async (q: TransactionQuery) => {
+        const where = ['workspace_id = ?'];
+        const params: SqlValue[] = [ws];
+        if (q.includeDeleted !== true) where.push('deleted_at IS NULL');
+        if (q.accountId !== undefined) {
+          where.push('(account_id = ? OR destination_account_id = ?)');
+          params.push(q.accountId, q.accountId);
+        }
+        if (q.from !== undefined) {
+          where.push('occurred_on >= ?');
+          params.push(q.from);
+        }
+        if (q.to !== undefined) {
+          where.push('occurred_on <= ?');
+          params.push(q.to);
+        }
+        return query(where, params);
+      },
+      save: async (tx) => {
+        this.db.transaction(() => {
+          this.write(TRANSACTIONS, ws, tx);
+          try {
+            this.db.run('DELETE FROM transaction_tags WHERE workspace_id = ? AND transaction_id = ?', [ws, tx.id]);
+            for (const tagId of tx.tagIds) {
+              this.db.run('INSERT INTO transaction_tags (workspace_id, transaction_id, tag_id) VALUES (?, ?, ?)', [ws, tx.id, tagId]);
+            }
+          } catch (error) {
+            translateConstraintError(error);
           }
-          throw error;
-        }
-        if (changes === 0) {
-          // The id exists in another workspace; the guarded upsert refused it.
-          throw new DomainError('FORBIDDEN', 'El registro pertenece a otro espacio');
-        }
+        });
       },
     };
   }

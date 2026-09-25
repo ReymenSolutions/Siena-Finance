@@ -1,3 +1,4 @@
+import type { InvestmentTransaction } from '../investments/model';
 import type { Account, Transaction } from '../ledger/model';
 import type { AccountId } from '../shared/ids';
 
@@ -6,7 +7,7 @@ import type { AccountId } from '../shared/ids';
  * rows: no I/O, no floats, no AI.
  */
 
-/** Signed effect of one transaction on one account, in minor units. */
+/** Signed effect of one ledger transaction on one account, in that account's minor units. */
 export function balanceDelta(tx: Transaction, accountId: AccountId): bigint {
   if (tx.deletedAt !== null) return 0n;
   switch (tx.type) {
@@ -18,7 +19,7 @@ export function balanceDelta(tx: Transaction, accountId: AccountId): bigint {
     case 'TRANSFER': {
       let delta = 0n;
       if (tx.accountId === accountId) delta -= tx.amountMinor;
-      if (tx.destinationAccountId === accountId) delta += tx.amountMinor;
+      if (tx.destinationAccountId === accountId) delta += tx.destinationAmountMinor ?? tx.amountMinor;
       return delta;
     }
     case 'ADJUSTMENT':
@@ -27,6 +28,35 @@ export function balanceDelta(tx: Transaction, accountId: AccountId): bigint {
   }
 }
 
-export function calculateAccountBalance(account: Account, transactions: readonly Transaction[]): bigint {
-  return transactions.reduce((sum, tx) => sum + balanceDelta(tx, account.id), account.openingBalanceMinor);
+/**
+ * Cash effect of an investment operation on its brokerage account (spec §60):
+ * buying converts cash into a position; it is not an expense.
+ */
+export function investmentCashDelta(tx: InvestmentTransaction, accountId: AccountId): bigint {
+  if (tx.deletedAt !== null || tx.accountId !== accountId) return 0n;
+  switch (tx.type) {
+    case 'BUY':
+      return -(tx.grossAmountMinor + tx.feesMinor);
+    case 'SELL':
+      return tx.grossAmountMinor - tx.feesMinor;
+    case 'DIVIDEND':
+      return tx.grossAmountMinor - tx.feesMinor;
+    case 'FEE':
+      return -tx.feesMinor;
+    case 'STOCK_SPLIT':
+    case 'REVERSE_SPLIT':
+      return 0n;
+  }
+}
+
+/** Cash balance of an account (for brokerage accounts: the uninvested cash). */
+export function calculateAccountBalance(
+  account: Account,
+  transactions: readonly Transaction[],
+  investmentTransactions: readonly InvestmentTransaction[] = [],
+): bigint {
+  let balance = account.openingBalanceMinor;
+  for (const tx of transactions) balance += balanceDelta(tx, account.id);
+  for (const tx of investmentTransactions) balance += investmentCashDelta(tx, account.id);
+  return balance;
 }

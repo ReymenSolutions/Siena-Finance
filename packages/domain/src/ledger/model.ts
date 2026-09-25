@@ -1,4 +1,5 @@
-import type { AccountId, CategoryId, TransactionId } from '../shared/ids';
+import type { LocalDate } from '../shared/dates';
+import type { AccountId, CategoryId, RecurringRuleId, TagId, TransactionId } from '../shared/ids';
 import type { CurrencyCode } from '../shared/money';
 import type { SyncMetadata, WorkspaceOwned } from '../shared/sync';
 
@@ -15,6 +16,23 @@ export const ACCOUNT_TYPES = [
 ] as const;
 export type AccountType = (typeof ACCOUNT_TYPES)[number];
 
+export const ACCOUNT_TYPE_LABELS: Readonly<Record<AccountType, string>> = {
+  CASH: 'Efectivo',
+  DEBIT: 'Débito',
+  BANK: 'Banco',
+  SAVINGS: 'Ahorro',
+  CREDIT_CARD: 'Tarjeta de crédito',
+  BROKERAGE: 'Brokerage',
+  INVESTMENT: 'Inversión',
+  DIGITAL_WALLET: 'Wallet digital',
+  OTHER: 'Otro',
+};
+
+/** Whether money in an account of this type counts as everyday liquidity by default. */
+export function isLiquidByDefault(type: AccountType): boolean {
+  return type === 'CASH' || type === 'DEBIT' || type === 'BANK' || type === 'DIGITAL_WALLET';
+}
+
 export interface Account extends SyncMetadata, WorkspaceOwned {
   readonly id: AccountId;
   readonly name: string;
@@ -22,6 +40,16 @@ export interface Account extends SyncMetadata, WorkspaceOwned {
   readonly currency: CurrencyCode;
   /** Signed: negative for liabilities (e.g. an existing credit card balance). */
   readonly openingBalanceMinor: bigint;
+  /** Counts toward "Liquidez" and "Disponible para gastar". */
+  readonly includeInLiquidity: boolean;
+  readonly institution: string | null;
+  /** Optional last four digits; never the full card number (spec §26). */
+  readonly last4: string | null;
+  readonly creditLimitMinor: bigint | null;
+  /** Credit cards: statement ("corte") day and payment due day, 1–31. */
+  readonly statementDay: number | null;
+  readonly paymentDueDay: number | null;
+  readonly notes: string | null;
   readonly archivedAt: string | null;
 }
 
@@ -30,6 +58,16 @@ export interface Category extends SyncMetadata, WorkspaceOwned {
   readonly name: string;
   readonly kind: 'EXPENSE' | 'INCOME';
   readonly parentId: CategoryId | null;
+  readonly icon: string;
+  readonly color: string;
+  readonly sortOrder: number;
+}
+
+export interface Tag extends SyncMetadata, WorkspaceOwned {
+  readonly id: TagId;
+  /** Without the leading "#". Unique per workspace, case-insensitive. */
+  readonly name: string;
+  readonly color: string | null;
 }
 
 export const TRANSACTION_TYPES = ['EXPENSE', 'INCOME', 'TRANSFER', 'REFUND', 'ADJUSTMENT'] as const;
@@ -37,6 +75,7 @@ export type TransactionType = (typeof TRANSACTION_TYPES)[number];
 
 export const TRANSACTION_SOURCES = [
   'MANUAL',
+  'QUICK_ENTRY',
   'AI_TEXT',
   'AI_VOICE',
   'RECEIPT',
@@ -46,10 +85,21 @@ export const TRANSACTION_SOURCES = [
 ] as const;
 export type TransactionSource = (typeof TRANSACTION_SOURCES)[number];
 
+export const TRANSACTION_SOURCE_LABELS: Readonly<Record<TransactionSource, string>> = {
+  MANUAL: 'Manual',
+  QUICK_ENTRY: 'Registro rápido',
+  AI_TEXT: 'IA (texto)',
+  AI_VOICE: 'Voz',
+  RECEIPT: 'Recibo',
+  RECURRING: 'Recurrente',
+  SHORTCUT: 'Shortcut',
+  IMPORT: 'Importación',
+};
+
 /**
- * Source-of-truth ledger row (spec §118, §151). Balances are derived from these.
- * `amountMinor` is always positive; `type` (and `adjustmentDirection` for
- * adjustments) determines the sign of its effect.
+ * Source-of-truth ledger row (spec §14, §118, §151). Balances are derived from these.
+ * `amountMinor` is always positive and in the account's currency; `type` (and
+ * `adjustmentDirection` for adjustments) determines the sign of its effect.
  */
 export interface Transaction extends SyncMetadata, WorkspaceOwned {
   readonly id: TransactionId;
@@ -58,11 +108,28 @@ export interface Transaction extends SyncMetadata, WorkspaceOwned {
   readonly currency: CurrencyCode;
   readonly accountId: AccountId;
   readonly destinationAccountId: AccountId | null;
+  /**
+   * Amount credited to the destination account, in its currency. Equals
+   * `amountMinor` for same-currency transfers.
+   */
+  readonly destinationAmountMinor: bigint | null;
   readonly categoryId: CategoryId | null;
+  readonly tagIds: readonly TagId[];
   readonly adjustmentDirection: 'INCREASE' | 'DECREASE' | null;
   readonly merchantName: string | null;
   readonly note: string | null;
-  /** When the movement happened (ISO-8601 UTC). */
+  /** Instant the movement happened (ISO-8601 UTC). */
   readonly occurredAt: string;
+  /** Calendar date of the movement in the user's time zone. */
+  readonly occurredOn: LocalDate;
   readonly source: TransactionSource;
+  /**
+   * Conversion to the workspace base currency, frozen at registration
+   * (spec §58). Null when no rate was known; never recomputed later.
+   */
+  readonly exchangeRate: string | null;
+  readonly baseAmountMinor: bigint | null;
+  readonly recurringRuleId: RecurringRuleId | null;
+  /** The scheduled occurrence date this movement fulfils, for recurring rules. */
+  readonly recurrenceOn: LocalDate | null;
 }

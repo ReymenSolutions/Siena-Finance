@@ -5,20 +5,50 @@ import { calculateAccountBalance } from '../engine/balances';
 import { DomainError } from '../shared/errors';
 import type { AccountId } from '../shared/ids';
 import type { Money } from '../shared/money';
-import { isSupportedCurrency, parseMoney } from '../shared/money';
+import { parseMoney } from '../shared/money';
+import { amountField, currencyField, optionalText } from '../shared/schemas';
 import { newSyncMetadata } from '../shared/sync';
 import { parseInput } from '../shared/validation';
 import type { LedgerServiceDeps } from './deps';
+import type { Patch } from './deps';
+import { recordAudit, touch } from './deps';
 import type { Account } from './model';
-import { ACCOUNT_TYPES } from './model';
+import { ACCOUNT_TYPES, isLiquidByDefault } from './model';
+
+const dayField = z.number().int().min(1).max(31).optional().nullable();
+
+const accountFields = {
+  name: z.string().trim().min(1).max(80),
+  includeInLiquidity: z.boolean().optional(),
+  institution: optionalText(80),
+  last4: z
+    .string()
+    .regex(/^\d{4}$/, 'Solo los últimos 4 dígitos')
+    .optional()
+    .nullable(),
+  creditLimit: amountField.optional().nullable(),
+  statementDay: dayField,
+  paymentDueDay: dayField,
+  notes: optionalText(500),
+};
 
 const createAccountInput = z.object({
-  name: z.string().trim().min(1).max(80),
+  ...accountFields,
   type: z.enum(ACCOUNT_TYPES),
-  currency: z.string().refine(isSupportedCurrency, 'Moneda no soportada'),
+  currency: currencyField,
   /** Decimal string; may be prefixed with "-" for liabilities. */
-  openingBalance: z.union([z.string(), z.number()]).default('0'),
+  openingBalance: amountField.default('0'),
 });
+
+const updateAccountInput = z.object({ ...accountFields }).partial();
+
+/** Parses a possibly negative decimal ("-12,300.50") into signed minor units. */
+export function parseSignedMoney(value: string | number, currency: string): bigint {
+  const text = String(value).trim();
+  const negative = text.startsWith('-');
+  const magnitude = parseMoney(negative ? text.slice(1) : text, currency).amountMinor;
+  return negative ? -magnitude : magnitude;
+}
 
 export class AccountService {
   constructor(private readonly deps: LedgerServiceDeps) {}
@@ -26,9 +56,9 @@ export class AccountService {
   async createAccount(ctx: AccessContext, input: z.input<typeof createAccountInput>): Promise<Account> {
     requireScope(ctx, 'accounts:write');
     const data = parseInput(createAccountInput, input);
-    const text = String(data.openingBalance).trim();
-    const negative = text.startsWith('-');
-    const magnitude = parseMoney(negative ? text.slice(1) : text, data.currency).amountMinor;
+    let opening = parseSignedMoney(data.openingBalance, data.currency);
+    // A credit card balance entered as a positive "owed" amount is a liability.
+    if (data.type === 'CREDIT_CARD' && opening > 0n) opening = -opening;
     const account: Account = {
       id: this.deps.ids.next() as AccountId,
       workspaceId: ctx.workspaceId,
@@ -36,27 +66,93 @@ export class AccountService {
       name: data.name,
       type: data.type,
       currency: data.currency,
-      openingBalanceMinor: negative ? -magnitude : magnitude,
+      openingBalanceMinor: opening,
+      includeInLiquidity: data.includeInLiquidity ?? isLiquidByDefault(data.type),
+      institution: data.institution,
+      last4: data.last4 ?? null,
+      creditLimitMinor: data.creditLimit != null ? parseMoney(data.creditLimit, data.currency).amountMinor : null,
+      statementDay: data.statementDay ?? null,
+      paymentDueDay: data.paymentDueDay ?? null,
+      notes: data.notes,
       archivedAt: null,
       ...newSyncMetadata(this.deps.clock),
     };
-    await this.deps.store.forWorkspace(ctx).accounts.save(account);
+    const repos = this.deps.store.forWorkspace(ctx);
+    await repos.accounts.save(account);
+    await recordAudit(this.deps, ctx, repos, 'CREATE', 'account', account.id);
     return account;
   }
 
-  async listAccounts(ctx: AccessContext): Promise<Account[]> {
+  async updateAccount(ctx: AccessContext, id: AccountId, input: z.input<typeof updateAccountInput>): Promise<Account> {
+    requireScope(ctx, 'accounts:write');
+    const data = parseInput(updateAccountInput, input);
+    const repos = this.deps.store.forWorkspace(ctx);
+    const account = await this.require(repos.accounts.get(id));
+    const patch: Patch<Account> = {};
+    if (data.name !== undefined) patch.name = data.name;
+    if (data.includeInLiquidity !== undefined) patch.includeInLiquidity = data.includeInLiquidity;
+    if (data.institution !== undefined) patch.institution = data.institution;
+    if (data.last4 !== undefined) patch.last4 = data.last4;
+    if (data.creditLimit !== undefined) {
+      patch.creditLimitMinor = data.creditLimit === null ? null : parseMoney(data.creditLimit, account.currency).amountMinor;
+    }
+    if (data.statementDay !== undefined) patch.statementDay = data.statementDay;
+    if (data.paymentDueDay !== undefined) patch.paymentDueDay = data.paymentDueDay;
+    if (data.notes !== undefined) patch.notes = data.notes;
+    const updated = touch(account, this.deps.clock, patch);
+    await repos.accounts.save(updated);
+    await recordAudit(this.deps, ctx, repos, 'UPDATE', 'account', id);
+    return updated;
+  }
+
+  /** Archived accounts keep their history but disappear from pickers and totals. */
+  async setArchived(ctx: AccessContext, id: AccountId, archived: boolean): Promise<Account> {
+    requireScope(ctx, 'accounts:write');
+    const repos = this.deps.store.forWorkspace(ctx);
+    const account = await this.require(repos.accounts.get(id));
+    const updated = touch(account, this.deps.clock, { archivedAt: archived ? this.deps.clock.now().toISOString() : null });
+    await repos.accounts.save(updated);
+    await recordAudit(this.deps, ctx, repos, 'UPDATE', 'account', id);
+    return updated;
+  }
+
+  /**
+   * Soft-deletes an account. Refused while it still has active movements, so
+   * balances elsewhere (e.g. transfer counterparts) never change silently.
+   */
+  async deleteAccount(ctx: AccessContext, id: AccountId): Promise<void> {
+    requireScope(ctx, 'accounts:write');
+    const repos = this.deps.store.forWorkspace(ctx);
+    const account = await this.require(repos.accounts.get(id));
+    const [txs, inv] = await Promise.all([repos.transactions.query({ accountId: id }), repos.investmentTransactions.list()]);
+    if (txs.length > 0 || inv.some((t) => t.accountId === id && t.deletedAt === null)) {
+      throw new DomainError('CONFLICT', 'La cuenta tiene movimientos. Archívala o elimina primero sus movimientos.');
+    }
+    const now = this.deps.clock.now().toISOString();
+    await repos.accounts.save(touch(account, this.deps.clock, { deletedAt: now }));
+    await recordAudit(this.deps, ctx, repos, 'DELETE', 'account', id);
+  }
+
+  async listAccounts(ctx: AccessContext, { includeArchived = false } = {}): Promise<Account[]> {
     requireScope(ctx, 'accounts:read');
-    return this.deps.store.forWorkspace(ctx).accounts.list();
+    const all = await this.deps.store.forWorkspace(ctx).accounts.list();
+    return all.filter((a) => a.deletedAt === null && (includeArchived || a.archivedAt === null));
   }
 
   async getBalance(ctx: AccessContext, accountId: AccountId): Promise<Money> {
     requireScope(ctx, 'accounts:read');
     const repos = this.deps.store.forWorkspace(ctx);
-    const account = await repos.accounts.get(accountId);
-    if (!account || account.deletedAt !== null) {
-      throw new DomainError('NOT_FOUND', 'Cuenta no encontrada');
-    }
-    const transactions = await repos.transactions.query({ accountId });
-    return { amountMinor: calculateAccountBalance(account, transactions), currency: account.currency };
+    const account = await this.require(repos.accounts.get(accountId));
+    const [transactions, investments] = await Promise.all([
+      repos.transactions.query({ accountId }),
+      repos.investmentTransactions.list(),
+    ]);
+    return { amountMinor: calculateAccountBalance(account, transactions, investments), currency: account.currency };
+  }
+
+  private async require(promise: Promise<Account | null>): Promise<Account> {
+    const account = await promise;
+    if (!account || account.deletedAt !== null) throw new DomainError('NOT_FOUND', 'Cuenta no encontrada');
+    return account;
   }
 }

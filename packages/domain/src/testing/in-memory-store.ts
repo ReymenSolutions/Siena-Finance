@@ -1,18 +1,24 @@
 import type { AccessContext } from '../access/access-context';
 import { assertAccessContext } from '../access/access-context';
+import type { AuditEvent } from '../audit/model';
+import type { Budget } from '../budgets/model';
 import type { IdentityRepository, User, Workspace, WorkspaceMembership } from '../identity/model';
-import type { Account, Category, Transaction } from '../ledger/model';
+import type { Asset, InvestmentTransaction, PriceSnapshot } from '../investments/model';
+import type { Account, Category, Tag, Transaction } from '../ledger/model';
 import type { LedgerStore, ScopedRepository, TransactionRepository, WorkspaceRepositories } from '../ledger/repositories';
 import { assertOwnedBy } from '../ledger/scoping';
+import type { RecurringRule } from '../recurring/model';
+import type { ExchangeRate, WorkspaceSettings } from '../settings/model';
 import { DomainError } from '../shared/errors';
 import type { UserId, WorkspaceId } from '../shared/ids';
-import type { WorkspaceOwned } from '../shared/sync';
 
-type Row = WorkspaceOwned & { readonly id: string };
+type Row = { readonly id: string; readonly workspaceId: WorkspaceId };
 
 /**
  * Reference implementation of the persistence ports. Used by domain tests and
  * as the executable specification that other stores are checked against.
+ * Reference checks mirror the composite (workspace_id, id) foreign keys of the
+ * SQL schemas.
  */
 export class InMemoryStore implements IdentityRepository, LedgerStore {
   private readonly users = new Map<string, User>();
@@ -20,7 +26,16 @@ export class InMemoryStore implements IdentityRepository, LedgerStore {
   private readonly memberships = new Map<string, WorkspaceMembership>();
   private readonly accounts = new Map<string, Account>();
   private readonly categories = new Map<string, Category>();
+  private readonly tags = new Map<string, Tag>();
   private readonly transactions = new Map<string, Transaction>();
+  private readonly budgets = new Map<string, Budget>();
+  private readonly rules = new Map<string, RecurringRule>();
+  private readonly rates = new Map<string, ExchangeRate>();
+  private readonly assets = new Map<string, Asset>();
+  private readonly investmentTxs = new Map<string, InvestmentTransaction>();
+  private readonly prices = new Map<string, PriceSnapshot>();
+  private readonly settings = new Map<string, WorkspaceSettings>();
+  private readonly audit: AuditEvent[] = [];
 
   async getUser(id: UserId) {
     return this.users.get(id) ?? null;
@@ -54,15 +69,16 @@ export class InMemoryStore implements IdentityRepository, LedgerStore {
 
   forWorkspace(ctx: AccessContext): WorkspaceRepositories {
     assertAccessContext(ctx);
-    const workspaceId = ctx.workspaceId;
-    const accounts = this.scoped(this.accounts, workspaceId);
-    const categories = this.scoped(this.categories, workspaceId, (c) => {
-      if (c.parentId !== null) this.requireRef(this.categories, c.parentId, workspaceId);
-    });
-    const txBase = this.scoped(this.transactions, workspaceId, (t) => {
-      this.requireRef(this.accounts, t.accountId, workspaceId);
-      if (t.destinationAccountId !== null) this.requireRef(this.accounts, t.destinationAccountId, workspaceId);
-      if (t.categoryId !== null) this.requireRef(this.categories, t.categoryId, workspaceId);
+    const ws = ctx.workspaceId;
+    const ref = (table: Map<string, Row>, id: string | null) => {
+      if (id !== null) this.requireRef(table, id, ws);
+    };
+    const txBase = this.scoped(this.transactions, ws, (t) => {
+      ref(this.accounts, t.accountId);
+      ref(this.accounts, t.destinationAccountId);
+      ref(this.categories, t.categoryId);
+      ref(this.rules, t.recurringRuleId);
+      for (const tag of t.tagIds) ref(this.tags, tag);
     });
     const transactions: TransactionRepository = {
       ...txBase,
@@ -70,11 +86,45 @@ export class InMemoryStore implements IdentityRepository, LedgerStore {
         (await txBase.list())
           .filter((t) => q.includeDeleted === true || t.deletedAt === null)
           .filter((t) => q.accountId === undefined || t.accountId === q.accountId || t.destinationAccountId === q.accountId)
-          .filter((t) => q.from === undefined || t.occurredAt >= q.from)
-          .filter((t) => q.to === undefined || t.occurredAt < q.to)
-          .sort((a, b) => a.occurredAt.localeCompare(b.occurredAt) || a.id.localeCompare(b.id)),
+          .filter((t) => q.from === undefined || t.occurredOn >= q.from)
+          .filter((t) => q.to === undefined || t.occurredOn <= q.to)
+          .sort((a, b) => a.occurredOn.localeCompare(b.occurredOn) || a.occurredAt.localeCompare(b.occurredAt) || a.id.localeCompare(b.id)),
     };
-    return { workspaceId, accounts, categories, transactions };
+    return {
+      workspaceId: ws,
+      accounts: this.scoped(this.accounts, ws),
+      categories: this.scoped(this.categories, ws, (c) => ref(this.categories, c.parentId)),
+      tags: this.scoped(this.tags, ws),
+      transactions,
+      budgets: this.scoped(this.budgets, ws),
+      recurringRules: this.scoped(this.rules, ws, (r) => {
+        ref(this.accounts, r.accountId);
+        ref(this.accounts, r.destinationAccountId);
+        ref(this.categories, r.categoryId);
+      }),
+      exchangeRates: this.scoped(this.rates, ws),
+      assets: this.scoped(this.assets, ws),
+      investmentTransactions: this.scoped(this.investmentTxs, ws, (t) => {
+        ref(this.accounts, t.accountId);
+        ref(this.assets, t.assetId);
+      }),
+      priceSnapshots: this.scoped(this.prices, ws, (p) => ref(this.assets, p.assetId)),
+      settings: {
+        get: async () => this.settings.get(ws) ?? null,
+        save: async (s) => {
+          if (s.workspaceId !== ws) throw new DomainError('FORBIDDEN', 'El registro pertenece a otro espacio');
+          ref(this.accounts, s.defaultAccountId);
+          this.settings.set(ws, s);
+        },
+      },
+      audit: {
+        append: async (e) => {
+          if (e.workspaceId !== ws) throw new DomainError('FORBIDDEN', 'El registro pertenece a otro espacio');
+          this.audit.push(e);
+        },
+        list: async (limit) => this.audit.filter((e) => e.workspaceId === ws).slice(-limit).reverse(),
+      },
+    };
   }
 
   private scoped<T extends Row>(
@@ -100,7 +150,6 @@ export class InMemoryStore implements IdentityRepository, LedgerStore {
     };
   }
 
-  /** Mirrors the composite (workspace_id, id) foreign keys of the SQL schemas. */
   private requireRef(table: Map<string, Row>, id: string, workspaceId: WorkspaceId): void {
     if (table.get(id)?.workspaceId !== workspaceId) {
       throw new DomainError('FORBIDDEN', 'Referencia a un registro de otro espacio');

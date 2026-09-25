@@ -1,49 +1,126 @@
 import { z } from 'zod';
 import type { AccessContext } from '../access/access-context';
 import { requireScope } from '../access/access-context';
+import { calculateAccountBalance } from '../engine/balances';
+import type { FxTable } from '../engine/fx';
+import { convertMinor, findRate } from '../engine/fx';
+import type { RecurringRule } from '../recurring/model';
+import type { LocalDate } from '../shared/dates';
+import { parts, toLocalDate } from '../shared/dates';
+import { formatFixed8, parseFixed8 } from '../shared/decimal';
 import { DomainError } from '../shared/errors';
-import type { AccountId, CategoryId, TransactionId } from '../shared/ids';
-import { parseMoney } from '../shared/money';
+import type { AccountId, CategoryId, RecurringRuleId, TagId, TransactionId } from '../shared/ids';
+import { formatMinor, parseMoney } from '../shared/money';
+import { amountField, localDateField, optionalText } from '../shared/schemas';
 import { newSyncMetadata } from '../shared/sync';
+import type { Clock } from '../shared/sync';
 import { parseInput } from '../shared/validation';
 import type { LedgerServiceDeps } from './deps';
+import { loadFx, recordAudit, touch } from './deps';
 import type { Account, Category, Transaction, TransactionSource } from './model';
 import { TRANSACTION_SOURCES } from './model';
 import type { TransactionQuery, WorkspaceRepositories } from './repositories';
+import { TagService } from './tag-service';
 
-const amountInput = z.union([z.string(), z.number()]);
-const common = {
-  amount: amountInput,
-  currency: z.string().optional(),
-  note: z.string().trim().max(500).optional(),
+const whenFields = {
+  /** Calendar date in the user's time zone; defaults to today. */
+  occurredOn: localDateField.optional(),
+  /** Exact instant; defaults to now (today) or local noon (other dates). */
   occurredAt: z.iso.datetime({ offset: true }).optional(),
+};
+
+const common = {
+  amount: amountField,
+  currency: z.string().optional(),
+  note: optionalText(500),
+  ...whenFields,
   source: z.enum(TRANSACTION_SOURCES).default('MANUAL'),
+  /** Tag names ("ViajeCancun" or "#ViajeCancun"); created if missing. */
+  tags: z.array(z.string()).max(20).optional(),
+  /** Manual rate to the base currency for foreign-currency movements. */
+  exchangeRate: z.string().optional(),
 };
 
 const flowInput = z.object({
   ...common,
   accountId: z.string(),
-  categoryId: z.string().optional(),
-  merchantName: z.string().trim().min(1).max(120).optional(),
+  categoryId: z.string().optional().nullable(),
+  merchantName: optionalText(120),
 });
 
 const transferInput = z.object({
   ...common,
   fromAccountId: z.string(),
   toAccountId: z.string(),
+  /** Required when the accounts have different currencies. */
+  destinationAmount: amountField.optional(),
 });
 
-type FlowInput = z.input<typeof flowInput>;
-type TransferInput = z.input<typeof transferInput>;
+const adjustmentInput = z.object({
+  accountId: z.string(),
+  /** The real current balance, signed. */
+  newBalance: amountField,
+  note: optionalText(500),
+  ...whenFields,
+});
+
+const updateInput = z
+  .object({
+    amount: amountField,
+    accountId: z.string(),
+    destinationAccountId: z.string(),
+    destinationAmount: amountField.nullable(),
+    categoryId: z.string().nullable(),
+    merchantName: optionalText(120),
+    note: optionalText(500),
+    tags: z.array(z.string()).max(20),
+    exchangeRate: z.string().nullable(),
+    ...whenFields,
+  })
+  .partial();
+
+export type FlowInput = z.input<typeof flowInput>;
+export type TransferInput = z.input<typeof transferInput>;
+export type TransactionUpdate = z.input<typeof updateInput>;
+
+/** Resolves the local date and UTC instant of a movement. */
+export function resolveWhen(clock: Clock, occurredOn?: LocalDate, occurredAt?: string): { occurredOn: LocalDate; occurredAt: string } {
+  if (occurredAt) {
+    const instant = new Date(occurredAt);
+    return { occurredOn: occurredOn ?? toLocalDate(instant), occurredAt: instant.toISOString() };
+  }
+  const now = clock.now();
+  if (!occurredOn || occurredOn === toLocalDate(now)) return { occurredOn: occurredOn ?? toLocalDate(now), occurredAt: now.toISOString() };
+  const { year, month, day } = parts(occurredOn);
+  return { occurredOn, occurredAt: new Date(year, month - 1, day, 12, 0, 0).toISOString() };
+}
+
+/** Freezes the base-currency amount at registration (spec §58). */
+export function freezeBaseAmount(
+  fx: FxTable,
+  amountMinor: bigint,
+  currency: string,
+  on: LocalDate,
+  manualRate?: string | null,
+): { exchangeRate: string | null; baseAmountMinor: bigint | null } {
+  if (currency === fx.baseCurrency) return { exchangeRate: null, baseAmountMinor: amountMinor };
+  const rate = manualRate ? formatFixed8(parseFixed8(manualRate, 'Tipo de cambio')) : findRate(fx, currency, on)?.rate ?? null;
+  if (!rate) return { exchangeRate: null, baseAmountMinor: null };
+  return { exchangeRate: rate, baseAmountMinor: convertMinor(amountMinor, currency, fx.baseCurrency, rate) };
+}
 
 /**
- * Records ledger movements. The owning workspace and author always come from
- * the AccessContext; referenced accounts/categories are resolved through the
- * workspace-scoped repositories, so ids belonging to another workspace simply
- * do not resolve.
+ * Records ledger movements (spec §14, §27, §29). The owning workspace and
+ * author always come from the AccessContext; referenced accounts, categories
+ * and tags are resolved through workspace-scoped repositories, so ids from
+ * another workspace simply do not resolve.
  */
 export class TransactionService {
-  constructor(private readonly deps: LedgerServiceDeps) {}
+  private readonly tags: TagService;
+
+  constructor(private readonly deps: LedgerServiceDeps) {
+    this.tags = new TagService(deps);
+  }
 
   recordExpense(ctx: AccessContext, input: FlowInput): Promise<Transaction> {
     return this.recordFlow(ctx, 'EXPENSE', input);
@@ -53,27 +130,173 @@ export class TransactionService {
     return this.recordFlow(ctx, 'INCOME', input);
   }
 
+  /** Money returned for an earlier purchase: reduces spending in its category. */
+  recordRefund(ctx: AccessContext, input: FlowInput): Promise<Transaction> {
+    return this.recordFlow(ctx, 'REFUND', input);
+  }
+
   async recordTransfer(ctx: AccessContext, input: TransferInput): Promise<Transaction> {
     requireScope(ctx, 'transactions:write');
     const data = parseInput(transferInput, input);
-    if (data.fromAccountId === data.toAccountId) {
-      throw new DomainError('INVALID_TRANSFER', 'La cuenta origen y destino deben ser distintas');
-    }
     const repos = this.deps.store.forWorkspace(ctx);
-    const from = await this.requireAccount(repos, data.fromAccountId);
-    const to = await this.requireAccount(repos, data.toAccountId);
-    if (from.currency !== to.currency) {
-      // Cross-currency transfers need an exchange-rate snapshot; not in this phase.
-      throw new DomainError('CURRENCY_MISMATCH', 'Las cuentas tienen monedas distintas');
-    }
-    return this.persist(ctx, repos, {
-      ...data,
+    const from = await requireAccount(repos, data.fromAccountId);
+    const to = await requireAccount(repos, data.toAccountId);
+    const tx = await this.build(ctx, repos, {
       type: 'TRANSFER',
       account: from,
-      destinationAccountId: to.id,
+      destination: to,
+      destinationAmount: data.destinationAmount,
       category: null,
       merchantName: null,
+      amount: data.amount,
+      currency: data.currency,
+      note: data.note,
+      occurredOn: data.occurredOn,
+      occurredAt: data.occurredAt,
+      source: data.source,
+      tags: data.tags,
+      exchangeRate: data.exchangeRate,
     });
+    return this.insert(ctx, repos, tx);
+  }
+
+  /**
+   * "Ajustar saldo": records the difference between the computed balance and
+   * the real one as an ADJUSTMENT, so history is never rewritten.
+   */
+  async recordAdjustment(ctx: AccessContext, input: z.input<typeof adjustmentInput>): Promise<Transaction | null> {
+    requireScope(ctx, 'transactions:write');
+    const data = parseInput(adjustmentInput, input);
+    const repos = this.deps.store.forWorkspace(ctx);
+    const account = await requireAccount(repos, data.accountId);
+    const text = String(data.newBalance).trim();
+    const negative = text.startsWith('-');
+    const target = (negative ? -1n : 1n) * parseMoney(negative ? text.slice(1) : text, account.currency).amountMinor;
+    const [txs, inv] = await Promise.all([repos.transactions.query({ accountId: account.id }), repos.investmentTransactions.list()]);
+    const current = calculateAccountBalance(account, txs, inv);
+    const diff = target - current;
+    if (diff === 0n) return null;
+    const when = resolveWhen(this.deps.clock, data.occurredOn, data.occurredAt);
+    const fx = await loadFx(this.deps, ctx, repos);
+    const amount = diff < 0n ? -diff : diff;
+    const tx: Transaction = {
+      id: this.deps.ids.next() as TransactionId,
+      workspaceId: ctx.workspaceId,
+      createdBy: ctx.userId,
+      type: 'ADJUSTMENT',
+      amountMinor: amount,
+      currency: account.currency,
+      accountId: account.id,
+      destinationAccountId: null,
+      destinationAmountMinor: null,
+      categoryId: null,
+      tagIds: [],
+      adjustmentDirection: diff > 0n ? 'INCREASE' : 'DECREASE',
+      merchantName: null,
+      note: data.note ?? 'Ajuste de saldo',
+      ...when,
+      source: 'MANUAL',
+      ...freezeBaseAmount(fx, amount, account.currency, when.occurredOn),
+      recurringRuleId: null,
+      recurrenceOn: null,
+      ...newSyncMetadata(this.deps.clock),
+    };
+    return this.insert(ctx, repos, tx);
+  }
+
+  /** Registers one scheduled occurrence of a recurring rule (spec §35). */
+  async recordOccurrence(ctx: AccessContext, rule: RecurringRule, on: LocalDate, overrides: { amount?: string } = {}): Promise<Transaction> {
+    requireScope(ctx, 'transactions:write');
+    const repos = this.deps.store.forWorkspace(ctx);
+    const existing = (await repos.transactions.query({ from: on, to: on })).find(
+      (t) => t.recurringRuleId === rule.id && t.recurrenceOn === on,
+    );
+    if (existing) throw new DomainError('CONFLICT', 'Esta ocurrencia ya fue registrada');
+    const account = await requireAccount(repos, rule.accountId);
+    const destination = rule.destinationAccountId ? await requireAccount(repos, rule.destinationAccountId) : null;
+    const category = rule.categoryId ? await repos.categories.get(rule.categoryId) : null;
+    const tx = await this.build(ctx, repos, {
+      type: rule.type,
+      account,
+      destination,
+      destinationAmount: undefined,
+      category: category && category.deletedAt === null ? category : null,
+      merchantName: rule.merchantName ?? rule.name,
+      amount: overrides.amount ?? '0',
+      amountMinorOverride: overrides.amount === undefined ? rule.amountMinor : undefined,
+      currency: rule.currency,
+      note: null,
+      occurredOn: on,
+      occurredAt: undefined,
+      source: 'RECURRING',
+      tags: undefined,
+      exchangeRate: undefined,
+      recurringRuleId: rule.id,
+      recurrenceOn: on,
+    });
+    return this.insert(ctx, repos, tx);
+  }
+
+  async updateTransaction(ctx: AccessContext, id: TransactionId, input: TransactionUpdate): Promise<Transaction> {
+    requireScope(ctx, 'transactions:write');
+    const data = parseInput(updateInput, input);
+    const repos = this.deps.store.forWorkspace(ctx);
+    const existing = await repos.transactions.get(id);
+    if (!existing || existing.deletedAt !== null) throw new DomainError('NOT_FOUND', 'Movimiento no encontrado');
+    if (existing.type === 'ADJUSTMENT') {
+      throw new DomainError('VALIDATION_FAILED', 'Los ajustes no se editan; registra un nuevo ajuste de saldo');
+    }
+    const account = await requireAccount(repos, data.accountId ?? existing.accountId);
+    const destination =
+      existing.type === 'TRANSFER' ? await requireAccount(repos, data.destinationAccountId ?? existing.destinationAccountId!) : null;
+    let category: Category | null = null;
+    const categoryId = data.categoryId === undefined ? existing.categoryId : data.categoryId;
+    if (categoryId) category = await requireCategory(repos, categoryId);
+    const tagNames =
+      data.tags ??
+      (await repos.tags.list()).filter((t) => existing.tagIds.includes(t.id)).map((t) => t.name);
+
+    const rebuilt = await this.build(ctx, repos, {
+      type: existing.type,
+      account,
+      destination,
+      destinationAmount:
+        data.destinationAmount === undefined
+          ? existing.destinationAmountMinor !== null && existing.destinationAmountMinor !== existing.amountMinor && destination
+            ? minorToString(existing.destinationAmountMinor, destination.currency)
+            : undefined
+          : data.destinationAmount ?? undefined,
+      category,
+      merchantName: data.merchantName === undefined ? existing.merchantName : data.merchantName,
+      amount: data.amount ?? minorToString(existing.amountMinor, existing.currency),
+      currency: account.currency,
+      note: data.note === undefined ? existing.note : data.note,
+      occurredOn: data.occurredOn ?? (data.occurredAt ? undefined : existing.occurredOn),
+      occurredAt: data.occurredAt ?? (data.occurredOn && data.occurredOn !== existing.occurredOn ? undefined : existing.occurredAt),
+      source: existing.source,
+      tags: tagNames,
+      exchangeRate: data.exchangeRate === undefined ? existing.exchangeRate : data.exchangeRate,
+      recurringRuleId: existing.recurringRuleId,
+      recurrenceOn: existing.recurrenceOn,
+    });
+    const updated: Transaction = {
+      ...rebuilt,
+      id: existing.id,
+      createdAt: existing.createdAt,
+      createdBy: existing.createdBy,
+      originDeviceId: existing.originDeviceId,
+      version: existing.version + 1,
+      updatedAt: this.deps.clock.now().toISOString(),
+    };
+    await repos.transactions.save(updated);
+    await recordAudit(this.deps, ctx, repos, 'UPDATE', 'transaction', id);
+    return updated;
+  }
+
+  async getTransaction(ctx: AccessContext, id: TransactionId): Promise<Transaction | null> {
+    requireScope(ctx, 'transactions:read');
+    const tx = await this.deps.store.forWorkspace(ctx).transactions.get(id);
+    return tx && tx.deletedAt === null ? tx : null;
   }
 
   async listTransactions(ctx: AccessContext, query: TransactionQuery = {}): Promise<Transaction[]> {
@@ -81,73 +304,111 @@ export class TransactionService {
     return this.deps.store.forWorkspace(ctx).transactions.query(query);
   }
 
+  /** Soft delete (spec §155); reversible with `restoreTransaction` (Undo). */
   async deleteTransaction(ctx: AccessContext, id: TransactionId): Promise<void> {
     requireScope(ctx, 'transactions:write');
     const repos = this.deps.store.forWorkspace(ctx);
     const tx = await repos.transactions.get(id);
-    if (!tx || tx.deletedAt !== null) {
-      throw new DomainError('NOT_FOUND', 'Movimiento no encontrado');
-    }
-    const now = this.deps.clock.now().toISOString();
-    await repos.transactions.save({ ...tx, deletedAt: now, updatedAt: now, version: tx.version + 1 });
+    if (!tx || tx.deletedAt !== null) throw new DomainError('NOT_FOUND', 'Movimiento no encontrado');
+    await repos.transactions.save(touch(tx, this.deps.clock, { deletedAt: this.deps.clock.now().toISOString() }));
+    await recordAudit(this.deps, ctx, repos, 'DELETE', 'transaction', id);
   }
 
-  private async recordFlow(ctx: AccessContext, type: 'EXPENSE' | 'INCOME', input: FlowInput): Promise<Transaction> {
+  async restoreTransaction(ctx: AccessContext, id: TransactionId): Promise<void> {
+    requireScope(ctx, 'transactions:write');
+    const repos = this.deps.store.forWorkspace(ctx);
+    const tx = await repos.transactions.get(id);
+    if (!tx || tx.deletedAt === null) throw new DomainError('NOT_FOUND', 'Movimiento no encontrado');
+    await repos.transactions.save(touch(tx, this.deps.clock, { deletedAt: null }));
+    await recordAudit(this.deps, ctx, repos, 'RESTORE', 'transaction', id);
+  }
+
+  private async recordFlow(ctx: AccessContext, type: 'EXPENSE' | 'INCOME' | 'REFUND', input: FlowInput): Promise<Transaction> {
     requireScope(ctx, 'transactions:write');
     const data = parseInput(flowInput, input);
     const repos = this.deps.store.forWorkspace(ctx);
-    const account = await this.requireAccount(repos, data.accountId);
-    let category: Category | null = null;
-    if (data.categoryId !== undefined) {
-      category = await repos.categories.get(data.categoryId as CategoryId);
-      if (!category || category.deletedAt !== null) {
-        throw new DomainError('NOT_FOUND', 'Categoría no encontrada');
-      }
+    const account = await requireAccount(repos, data.accountId);
+    const category = data.categoryId ? await requireCategory(repos, data.categoryId) : null;
+    if (category && type !== 'REFUND' && category.kind !== (type === 'INCOME' ? 'INCOME' : 'EXPENSE')) {
+      throw new DomainError('VALIDATION_FAILED', type === 'INCOME' ? 'Elige una categoría de ingreso' : 'Elige una categoría de gasto');
     }
-    return this.persist(ctx, repos, {
-      ...data,
+    const tx = await this.build(ctx, repos, {
       type,
       account,
-      destinationAccountId: null,
+      destination: null,
+      destinationAmount: undefined,
       category,
-      merchantName: data.merchantName ?? null,
+      merchantName: data.merchantName,
+      amount: data.amount,
+      currency: data.currency,
+      note: data.note,
+      occurredOn: data.occurredOn,
+      occurredAt: data.occurredAt,
+      source: data.source,
+      tags: data.tags,
+      exchangeRate: data.exchangeRate,
     });
+    return this.insert(ctx, repos, tx);
   }
 
-  private async requireAccount(repos: WorkspaceRepositories, id: string): Promise<Account> {
-    const account = await repos.accounts.get(id as AccountId);
-    if (!account || account.deletedAt !== null || account.archivedAt !== null) {
-      throw new DomainError('NOT_FOUND', 'Cuenta no encontrada');
-    }
-    return account;
+  private async insert(ctx: AccessContext, repos: WorkspaceRepositories, tx: Transaction): Promise<Transaction> {
+    await repos.transactions.save(tx);
+    await recordAudit(this.deps, ctx, repos, 'CREATE', 'transaction', tx.id);
+    return tx;
   }
 
-  private async persist(
+  private async build(
     ctx: AccessContext,
     repos: WorkspaceRepositories,
     data: {
       type: Transaction['type'];
       account: Account;
-      destinationAccountId: AccountId | null;
+      destination: Account | null;
+      destinationAmount: string | number | undefined;
       category: Category | null;
       merchantName: string | null;
       amount: string | number;
-      currency?: string | undefined;
-      note?: string | undefined;
-      occurredAt?: string | undefined;
+      amountMinorOverride?: bigint | undefined;
+      currency: string | undefined;
+      note: string | null;
+      occurredOn: LocalDate | undefined;
+      occurredAt: string | undefined;
       source: TransactionSource;
+      tags: readonly string[] | undefined;
+      exchangeRate: string | null | undefined;
+      recurringRuleId?: RecurringRuleId | null;
+      recurrenceOn?: LocalDate | null;
     },
   ): Promise<Transaction> {
     const currency = data.currency ?? data.account.currency;
     if (currency !== data.account.currency) {
-      throw new DomainError('CURRENCY_MISMATCH', 'La moneda no coincide con la de la cuenta');
+      throw new DomainError('CURRENCY_MISMATCH', `La cuenta ${data.account.name} está en ${data.account.currency}`);
     }
-    const { amountMinor } = parseMoney(data.amount, currency);
-    if (amountMinor <= 0n) {
-      throw new DomainError('VALIDATION_FAILED', 'El monto debe ser mayor a cero');
+    const amountMinor = data.amountMinorOverride ?? parseMoney(data.amount, currency).amountMinor;
+    if (amountMinor <= 0n) throw new DomainError('VALIDATION_FAILED', 'El monto debe ser mayor a cero');
+
+    let destinationAmountMinor: bigint | null = null;
+    if (data.type === 'TRANSFER') {
+      const destination = data.destination!;
+      if (destination.id === data.account.id) {
+        throw new DomainError('INVALID_TRANSFER', 'La cuenta origen y destino deben ser distintas');
+      }
+      if (destination.currency === currency) {
+        destinationAmountMinor = amountMinor;
+      } else {
+        if (data.destinationAmount === undefined) {
+          throw new DomainError('CURRENCY_MISMATCH', `Indica cuánto llegó a ${destination.name} en ${destination.currency}`);
+        }
+        destinationAmountMinor = parseMoney(data.destinationAmount, destination.currency).amountMinor;
+        if (destinationAmountMinor <= 0n) throw new DomainError('VALIDATION_FAILED', 'El monto recibido debe ser mayor a cero');
+      }
     }
-    const meta = newSyncMetadata(this.deps.clock);
-    const tx: Transaction = {
+
+    const when = resolveWhen(this.deps.clock, data.occurredOn, data.occurredAt);
+    const fx = await loadFx(this.deps, ctx, repos);
+    const tagIds: TagId[] = data.tags?.length ? (await this.tags.ensureTags(ctx, data.tags)).map((t) => t.id) : [];
+
+    return {
       id: this.deps.ids.next() as TransactionId,
       workspaceId: ctx.workspaceId,
       createdBy: ctx.userId,
@@ -155,16 +416,35 @@ export class TransactionService {
       amountMinor,
       currency,
       accountId: data.account.id,
-      destinationAccountId: data.destinationAccountId,
+      destinationAccountId: data.destination?.id ?? null,
+      destinationAmountMinor,
       categoryId: data.category?.id ?? null,
+      tagIds,
       adjustmentDirection: null,
       merchantName: data.merchantName,
-      note: data.note ?? null,
-      occurredAt: data.occurredAt ? new Date(data.occurredAt).toISOString() : meta.createdAt,
+      note: data.note,
+      ...when,
       source: data.source,
-      ...meta,
+      ...freezeBaseAmount(fx, amountMinor, currency, when.occurredOn, data.exchangeRate),
+      recurringRuleId: data.recurringRuleId ?? null,
+      recurrenceOn: data.recurrenceOn ?? null,
+      ...newSyncMetadata(this.deps.clock),
     };
-    await repos.transactions.save(tx);
-    return tx;
   }
+}
+
+const minorToString = formatMinor;
+
+export async function requireAccount(repos: WorkspaceRepositories, id: string): Promise<Account> {
+  const account = await repos.accounts.get(id as AccountId);
+  if (!account || account.deletedAt !== null || account.archivedAt !== null) {
+    throw new DomainError('NOT_FOUND', 'Cuenta no encontrada');
+  }
+  return account;
+}
+
+export async function requireCategory(repos: WorkspaceRepositories, id: string): Promise<Category> {
+  const category = await repos.categories.get(id as CategoryId);
+  if (!category || category.deletedAt !== null) throw new DomainError('NOT_FOUND', 'Categoría no encontrada');
+  return category;
 }
