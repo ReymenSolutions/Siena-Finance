@@ -9,7 +9,7 @@ import { Sheet } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
 import { Amount } from '../ui/money';
 import { Card, Divider, IconButton, Row, Text } from '../ui/primitives';
-import { heroInk, moneyPositive } from '../ui/premium';
+import { heroInk } from '../ui/premium';
 import { GlassPanel, HeroProgress, HeroSurface, PremiumCard } from '../ui/surfaces';
 import { radius, space, usePalette } from '../ui/theme';
 
@@ -159,8 +159,8 @@ export function SafeToSpendCard({ o }: { o: PeriodOverview }) {
           <Eyebrow>Seguro para gastar</Eyebrow>
           <Text variant="caption" tone="accent">¿Cómo se calculó?</Text>
         </Row>
-        {/* Money green (mint-teal), apart from the lime used for interaction. */}
-        <Amount minor={s.monthMinor} currency={c} variant="title" style={{ color: moneyPositive(p), fontSize: 30, fontWeight: '800', letterSpacing: -0.6 }} />
+        {/* Accent colour, same as «¿Cómo se calculó?». */}
+        <Amount minor={s.monthMinor} currency={c} variant="title" tone="accent" style={{ fontSize: 30, fontWeight: '800', letterSpacing: -0.6 }} />
         <Row style={{ justifyContent: 'space-between' }}>
           <Text variant="caption" tone="muted" style={{ flex: 1 }}>
             <Amount minor={s.todayMinor} currency={c} variant="caption" tone="muted" /> / día · {s.daysLeftInMonth} {s.daysLeftInMonth === 1 ? 'día restante' : 'días restantes'}
