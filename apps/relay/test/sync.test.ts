@@ -53,7 +53,7 @@ describe('encrypted sync vault', () => {
     const v1 = await call('GET', '/api/sync/v1/vault/history/1', phone);
     expect(openVault(k, v1.body.envelope as never)).toContain('v1');
     // The server only ever has ciphertext.
-    expect(JSON.stringify(store.vaultVersion(1))).not.toContain('Juan');
+    expect(JSON.stringify(store.vaultVersion('', 1))).not.toContain('Juan');
   });
 
   it('rejects unauthenticated calls and malformed envelopes', async () => {
@@ -71,5 +71,78 @@ describe('encrypted sync vault', () => {
     for (let i = 0; i < 12; i++) await call('PUT', '/api/sync/v1/vault', phone, { baseVersion: i === 0 ? null : i, envelope: sealVault(k, `v${i}`) });
     const versions = (await call('GET', '/api/sync/v1/vault/history', phone)).body.versions as { version: number }[];
     expect(versions.map((v) => v.version)).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4, 3]);
+  });
+});
+
+describe('shared spaces', () => {
+  it('an invitation lets another person join only that space, once', async () => {
+    const { call, pair } = await start();
+    const mine = await pair('iPhone');
+    const created = await call('POST', '/api/sync/v1/spaces', mine);
+    expect(created.status).toBe(201);
+    const spaceId = created.body.spaceId as string;
+    const base = `/api/sync/v1/spaces/${spaceId}`;
+    const invite = await call('POST', `${base}/invites`, mine);
+    const code = invite.body.code as string;
+    expect(code).toMatch(/^inv_/);
+
+    // No pairing code: the invitation is the credential.
+    const joined = await call('POST', '/api/sync/v1/join', undefined, { code, name: 'Ana' });
+    expect(joined.status).toBe(201);
+    expect(joined.body.spaceId).toBe(spaceId);
+    const ana = `Device ${joined.body.deviceId as string}.${joined.body.deviceSecret as string}`;
+    // Single use.
+    expect((await call('POST', '/api/sync/v1/join', undefined, { code, name: 'Otro' })).status).toBe(401);
+
+    const k = await deriveVaultKey('secreto-del-espacio-aleatorio', undefined, 100_000);
+    expect((await call('PUT', `${base}/vault`, mine, { baseVersion: null, envelope: sealVault(k, 'casa v1') })).body).toEqual({ ok: true, version: 1 });
+    const got = await call('GET', `${base}/vault?data=1`, ana);
+    expect(openVault(k, got.body.envelope as never)).toBe('casa v1');
+    expect((await call('PUT', `${base}/vault`, ana, { baseVersion: 1, envelope: sealVault(k, 'casa v2') })).body).toEqual({ ok: true, version: 2 });
+
+    // Separate from the personal space, which Ana cannot reach; nor AI, market or Shortcuts.
+    expect((await call('GET', '/api/sync/v1/vault', mine)).body).toEqual({ latest: null });
+    expect((await call('GET', '/api/sync/v1/vault', ana)).status).toBe(403);
+    expect((await call('GET', '/api/shortcuts/v1/inbox', ana)).status).toBe(403);
+    expect((await call('POST', '/api/sync/v1/spaces', ana)).status).toBe(403);
+
+    const members = (await call('GET', `${base}/members`, ana)).body.members as { name: string; creator: boolean; you: boolean }[];
+    expect(members.map((m) => [m.name, m.creator, m.you])).toEqual([['iPhone', true, false], ['Ana', false, true]]);
+
+    // Removing Ana revokes her device.
+    const anaId = (joined.body.deviceId as string);
+    expect((await call('DELETE', `${base}/members/${anaId}`, mine)).status).toBe(200);
+    expect((await call('GET', `${base}/vault`, ana)).status).toBe(401);
+  });
+
+  it('outsiders and expired or unknown invitations get nothing', async () => {
+    const { call, pair } = await start();
+    const mine = await pair('iPhone');
+    const other = await pair('Laptop');
+    const spaceId = (await call('POST', '/api/sync/v1/spaces', mine)).body.spaceId as string;
+    expect((await call('GET', `/api/sync/v1/spaces/${spaceId}/vault`, other)).status).toBe(404);
+    expect((await call('POST', `/api/sync/v1/spaces/${spaceId}/invites`, other)).status).toBe(404);
+    expect((await call('POST', '/api/sync/v1/join', undefined, { code: `inv_${'A'.repeat(43)}`, name: 'X' })).status).toBe(401);
+    expect((await call('POST', '/api/sync/v1/join', undefined, { code: 'nope', name: 'X' })).status).toBe(401);
+  });
+});
+
+describe('relay database migration', () => {
+  it('moves the pre-spaces vault into the personal space', async () => {
+    const { DatabaseSync } = await import('node:sqlite');
+    const { mkdtempSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { tmpdir } = await import('node:os');
+    const file = join(mkdtempSync(join(tmpdir(), 'relay-')), 'relay.db');
+    const old = new DatabaseSync(file);
+    old.exec(`CREATE TABLE devices (id TEXT PRIMARY KEY, name TEXT NOT NULL, secret_hash TEXT NOT NULL, push_token TEXT, created_at TEXT NOT NULL, last_seen_at TEXT, revoked_at TEXT);
+      CREATE TABLE vault (version INTEGER PRIMARY KEY, device_id TEXT NOT NULL, device_name TEXT NOT NULL, size INTEGER NOT NULL, envelope TEXT NOT NULL, created_at TEXT NOT NULL);
+      INSERT INTO devices VALUES ('d1', 'iPhone', 'h', NULL, '2026-09-01', NULL, NULL);
+      INSERT INTO vault VALUES (3, 'd1', 'iPhone', 2, '{}', '2026-09-01');`);
+    old.close();
+    const store = new RelayStore(file);
+    expect(store.vaultLatest('')?.version).toBe(3);
+    expect(store.device('d1')?.space_id).toBeNull();
+    store.close();
   });
 });

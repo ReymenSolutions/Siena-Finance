@@ -22,12 +22,16 @@ const httpCredentials = process.env.SIENA_HTTP_USER
   ? { username: process.env.SIENA_HTTP_USER, password: process.env.SIENA_HTTP_PASSWORD ?? '' }
   : undefined;
 const errors = [];
+// App warnings (errorMessage logs the real cause behind a generic message): shown when a flow fails.
+const warnings = [];
 // Each call is a separate browser profile: a second "device" with its own local data.
 const newDevice = async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, colorScheme: scheme, ...(httpCredentials ? { httpCredentials } : {}) });
   const p = await context.newPage();
   p.on('pageerror', (e) => errors.push(e.message));
-  p.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  // 4xx answers the app handles (e.g. a reused invitation) are logged by the browser, not app errors.
+  p.on('console', (m) => m.type() === 'error' && !/status of 4\d\d/.test(m.text()) && errors.push(m.text()));
+  p.on('console', (m) => m.type() === 'warning' && m.text().startsWith('[siena]') && warnings.push(m.text()));
   if (process.env.E2E_DEBUG) p.on('console', (m) => console.log(`[${m.type()}]`, m.text()));
   return p;
 };
@@ -43,6 +47,7 @@ try {
 } catch (e) {
   failed = true;
   console.error('[flow]', e.message);
+  if (warnings.length) console.error(warnings.join('\n'));
   await shot('failure');
 }
 await browser.close();

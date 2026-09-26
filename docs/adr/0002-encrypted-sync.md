@@ -44,3 +44,16 @@ Al abrir Siena (cada 2 minutos como máximo) y con «Sincronizar ahora». Si los
 
 - El sobre crece con todo el historial: con 25 MB caben cientos de miles de movimientos. Si llega a ser un problema, se pasará a sobres por periodo.
 - El tiempo real entre dispositivos no es inmediato (al abrir o manual). Push de «hay cambios» queda para cuando exista development build.
+
+## Adenda — Espacios compartidos (2026-09-26)
+
+Un espacio compartido (p. ej. «Casa» con tu pareja) es un workspace `SHARED` (ADR 0001) que se sincroniza por su propio canal:
+
+- **Servidor:** `POST /api/sync/v1/spaces` crea el espacio; su bóveda vive en `/api/sync/v1/spaces/<id>/vault` con las mismas reglas (versiones optimistas, 10 versiones). Solo sus miembros (dispositivos) la alcanzan; los nombres de los espacios nunca llegan al servidor.
+- **Llave:** un secreto aleatorio de 192 bits por espacio (no una frase), así que basta PBKDF2 con 100 000 iteraciones.
+- **Invitación:** un mensaje `siena-inv:…` con la URL del servidor, un código de un solo uso válido 7 días (el servidor guarda solo su hash) y el secreto del espacio. Se manda por un canal privado.
+- **Quien se une** no necesita el código de emparejamiento: `POST /api/sync/v1/join` le da una credencial que **solo** sirve para ese espacio (403 en el espacio personal, IA, precios y Atajos).
+- **Quien lo creó** ve a los miembros y puede quitarlos; eso revoca al instante la credencial del dispositivo invitado. Los demás pueden salir.
+- **Autoría:** el respaldo incluye `authors` (id y nombre de quien creó cada fila). Al sincronizar un espacio compartido se registran localmente, así que cada movimiento muestra «Registrado por …».
+
+Límite conocido: todos los miembros pueden editar todo (no hay roles de solo lectura todavía), y lo que un miembro ya descargó sigue en su teléfono aunque se le quite del espacio.

@@ -17,7 +17,7 @@ import { Platform } from 'react-native';
 const DEVICE_KEY = 'siena.relay.device';
 const API = '/api/shortcuts/v1';
 
-interface DeviceCredentials {
+export interface DeviceCredentials {
   readonly relayUrl: string;
   readonly deviceId: string;
   readonly deviceSecret: string;
@@ -106,6 +106,25 @@ export async function aiCall<T>(path: string, body: unknown): Promise<T> {
   const creds = await readCredentials();
   if (!creds) throw new RelayError(401, 'Este teléfono aún no está conectado al servidor de Siena');
   return request<T>(`${creds.relayUrl}/api/ai/v1${path}`, { method: 'POST', body: JSON.stringify(body), auth: `Device ${creds.deviceId}.${creds.deviceSecret}` });
+}
+
+/** The phone's own server credential (from pairing), if any. */
+export async function mainCredentials(): Promise<DeviceCredentials | null> {
+  return readCredentials();
+}
+
+/** A call with explicit credentials (a shared space may live on someone else's server). */
+export async function credentialCall<T>(creds: DeviceCredentials, path: string, init: { method?: 'GET' | 'PUT' | 'POST' | 'DELETE'; body?: unknown } = {}): Promise<T> {
+  return request<T>(`${creds.relayUrl}${path}`, {
+    method: init.method ?? 'GET',
+    ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+    auth: `Device ${creds.deviceId}.${creds.deviceSecret}`,
+  });
+}
+
+/** Accepts a shared-space invitation: the server returns a credential valid only for that space. */
+export async function joinSpaceRequest(relayUrl: string, code: string, name: string): Promise<{ spaceId: string; deviceId: string; deviceSecret: string }> {
+  return request(`${normalizeRelayUrl(relayUrl)}/api/sync/v1/join`, { method: 'POST', body: JSON.stringify({ code, name }) });
 }
 
 /** Encrypted sync (Alpha 0.5): the server only ever sees sealed envelopes. */

@@ -169,7 +169,7 @@ Casos especiales:
 | Dominio (validación, comercios, clasificación, importación, revisión, reglas aprendidas, ubicación, integración) | Hecho, con pruebas contra memoria y SQLite |
 | Persistencia | SQLite v4 y Postgres 0004 con RLS (verificado en Postgres 16). Backup compatible |
 | Relay (`apps/relay`) | Hecho: 13 pruebas HTTP. Verificado en Docker con el nginx real de `deploy/siena` |
-| App | Configuración → Integraciones → iOS Shortcuts, guía de 7 pasos con espacios para capturas, panel de estado, token visible una vez, prueba, regenerar y desconectar, «Revisar compra», tarjeta «Por revisar» y descarga del buzón al abrir, al volver y cada minuto |
+| App | Configuración → Integraciones → iOS Shortcuts, guía de 7 pasos con una ilustración de cada pantalla de Atajos, panel de estado, token visible una vez, prueba, regenerar y desconectar, «Revisar compra», tarjeta «Por revisar» y descarga del buzón al abrir, al volver y cada minuto |
 | Push remota «Siena detectó un gasto» | Implementada (relay → Expo push → `siena://review/event/<id>`). **Solo funciona con development build o la app instalada; Expo Go no admite push remotas.** Sin push, el gasto aparece al abrir Siena, con popup y campana |
 | Pruebas e2e | `apps/mobile/e2e/ios-shortcuts.mjs` recorre el flujo completo contra el relay real |
 | Pendiente de ti | Desplegar en el VPS (`deploy/siena/README.md`), crear el atajo en tu iPhone y, para las push, generar un development build |

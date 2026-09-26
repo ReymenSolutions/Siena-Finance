@@ -143,7 +143,7 @@ El mismo relay atiende, solo para teléfonos emparejados (**Configuración → S
 | --- | --- | --- |
 | `/api/market/` | Precios de acciones y tipos de cambio (ver `docs/market-data.md`) | Opcional: `SIENA_MARKET_FINNHUB_KEY`. Sin ella usa Stooq y Frankfurter. |
 | `/api/ai/` | Registro con frase libre, lectura de recibos y «Pregúntale a Siena» (ver `docs/ai-system.md`) | `ANTHROPIC_API_KEY`. Sin ella la IA aparece como no disponible. |
-| `/api/sync/` | Sincronización cifrada entre tus dispositivos (ver `docs/adr/0002-encrypted-sync.md`) | Ninguna. El servidor solo guarda datos cifrados que no puede leer. |
+| `/api/sync/` | Sincronización cifrada entre tus dispositivos y espacios compartidos con otras personas (ver `docs/adr/0002-encrypted-sync.md`) | Ninguna. El servidor solo guarda datos cifrados que no puede leer. Quien recibe una invitación no necesita tu código de emparejamiento y solo accede a ese espacio. |
 
 Las claves se escriben directamente en el `.env` del servidor (nunca en la app ni en el repositorio) y se aplican con `docker compose -f deploy/siena/docker-compose.yml up -d`.
 

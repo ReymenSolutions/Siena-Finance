@@ -51,6 +51,8 @@ export interface Backup {
   readonly app: string;
   readonly source: { readonly workspaceId: string; readonly workspaceName: string; readonly displayName: string };
   readonly baseCurrency: string;
+  /** Who created the rows (shared spaces show «Registrado por …»). Optional in older files. */
+  readonly authors?: readonly { readonly id: string; readonly displayName: string }[];
   readonly data: BackupData;
 }
 
@@ -253,6 +255,7 @@ const backupSchema = z.object({
   app: z.string(),
   source: z.object({ workspaceId: id, workspaceName: z.string(), displayName: z.string() }),
   baseCurrency: currency,
+  authors: z.array(z.object({ id, displayName: z.string().max(80) })).max(200).optional(),
   data: z.object({
     accounts: z.array(accountSchema),
     categories: z.array(categorySchema),

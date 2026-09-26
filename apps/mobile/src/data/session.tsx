@@ -22,6 +22,15 @@ export interface Session {
   setPref<K extends keyof DevicePrefs>(key: K, value: DevicePrefs[K]): void;
   /** Creates the local owner + personal workspace, runs `setup` with its access context, then enters. */
   onboard(input: { displayName: string; baseCurrency: string }, setup: (ctx: AccessContext) => Promise<void>): Promise<void>;
+  /** Spaces this user can open on this device: Personal first, then shared ones. */
+  listWorkspaces(): Promise<Workspace[]>;
+  /** Creates a shared space on this device, runs `setup` in it (it is not opened). */
+  createSharedWorkspace(input: { name: string; baseCurrency: string }, setup: (ctx: AccessContext) => Promise<void>): Promise<Workspace>;
+  switchWorkspace(id: string): Promise<void>;
+  /** Hides a shared space you left (its local copy is no longer shown). */
+  leaveWorkspace(id: string): Promise<void>;
+  /** Display name of whoever created a row (shared spaces). */
+  authorName(userId: string): Promise<string | null>;
 }
 
 const SessionContext = createContext<Session | null>(null);
@@ -85,6 +94,48 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [enter, services, setPref],
   );
 
+  const listWorkspaces = useCallback(async () => {
+    const store = storeRef.current;
+    if (!store || !user) return [];
+    const memberships = (await store.listMembershipsForUser(user.id)).filter((m) => m.status === 'ACTIVE');
+    const spaces = (await Promise.all(memberships.map((m) => store.getWorkspace(m.workspaceId)))).filter((w): w is Workspace => !!w && w.deletedAt === null);
+    return spaces.sort((a, b) => Number(a.kind === 'SHARED') - Number(b.kind === 'SHARED') || a.createdAt.localeCompare(b.createdAt));
+  }, [user]);
+
+  const createSharedWorkspace = useCallback(
+    async (input: { name: string; baseCurrency: string }, setup: (ctx: AccessContext) => Promise<void>) => {
+      const store = storeRef.current!;
+      const w = await services!.workspaces.createSharedWorkspace(user!.id, input);
+      await setup(await authorize(store, { kind: 'local-device', userId: user!.id }, w.id));
+      return w;
+    },
+    [services, user],
+  );
+
+  const switchWorkspace = useCallback(
+    async (id: string) => {
+      setPref('workspaceId', id);
+      await enter(user!.id, id);
+      setVersion((v) => v + 1);
+    },
+    [enter, setPref, user],
+  );
+
+  const leaveWorkspace = useCallback(
+    async (id: string) => {
+      const store = storeRef.current!;
+      const membership = await store.getMembership(id as WorkspaceId, user!.id);
+      if (membership) await store.saveMembership({ ...membership, status: 'REVOKED', updatedAt: new Date().toISOString(), version: membership.version + 1 });
+      if (ctx?.workspaceId === id) {
+        const personal = (await listWorkspaces()).find((w) => w.kind === 'PERSONAL');
+        if (personal) await switchWorkspace(personal.id);
+      }
+    },
+    [ctx, listWorkspaces, switchWorkspace, user],
+  );
+
+  const authorName = useCallback(async (userId: string) => (await storeRef.current?.getUser(userId as UserId))?.displayName ?? null, []);
+
   const value = useMemo<Session>(
     () => ({
       status: services ? status : status === 'error' ? 'error' : 'loading',
@@ -98,8 +149,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       refresh: () => setVersion((v) => v + 1),
       setPref,
       onboard,
+      listWorkspaces,
+      createSharedWorkspace,
+      switchWorkspace,
+      leaveWorkspace,
+      authorName,
     }),
-    [status, error, services, ctx, workspace, user, version, prefs, setPref, onboard],
+    [status, error, services, ctx, workspace, user, version, prefs, setPref, onboard, listWorkspaces, createSharedWorkspace, switchWorkspace, leaveWorkspace, authorName],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

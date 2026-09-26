@@ -1,7 +1,7 @@
 import { startOfMonth, summarizeGoals, summarizeLoans, summarizeReceivables } from '@siena/domain';
 import { useState } from 'react';
 import { router } from 'expo-router';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { formatRelative, greeting } from '../../data/format';
 import type { PrivacyLevel } from '../../data/prefs';
 import { useData, useReady } from '../../data/session';
@@ -80,6 +80,11 @@ export default function Home() {
           <View style={{ flex: 1 }}>
             <Text variant="caption" tone="muted">{greeting(new Date())}</Text>
             <Text variant="title" numberOfLines={1}>{session.user?.displayName ?? 'Siena'}</Text>
+            {session.workspace.kind === 'SHARED' ? (
+              <Pressable onPress={() => router.push('/spaces')} accessibilityRole="button" accessibilityLabel={`Espacio compartido ${session.workspace.name}. Cambiar de espacio`} hitSlop={8}>
+                <Text variant="caption" tone="accent" numberOfLines={1}>{session.workspace.name} · compartido ›</Text>
+              </Pressable>
+            ) : null}
           </View>
         </Row>
         <Row gap={0}>

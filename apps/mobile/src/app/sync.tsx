@@ -19,11 +19,14 @@ export default function SyncScreen() {
   const session = useReady();
   const toast = useToast();
   const [version, setVersion] = useState(0);
+  const shared = session.workspace.kind === 'SHARED';
   const { data, error: loadError } = useData(async () => {
+    if (shared) return { paired: true, remote: null, hasKey: false, history: [] as VersionMeta[] };
     const paired = await isPaired();
     if (!paired) return { paired, remote: null, hasKey: false, history: [] as VersionMeta[] };
-    const [remote, hasKey] = await Promise.all([remoteVault(), hasSyncKey()]);
-    const history = hasKey && syncState().enabled ? await vaultHistory() : [];
+    const ws = session.ctx.workspaceId;
+    const [remote, hasKey] = await Promise.all([remoteVault(ws), hasSyncKey(ws)]);
+    const history = hasKey && syncState(ws).enabled ? await vaultHistory(ws) : [];
     return { paired, remote, hasKey, history };
   }, [version]);
   const [pass, setPass] = useState('');
@@ -32,7 +35,7 @@ export default function SyncScreen() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<SyncResult | null>(null);
   const [confirm, setConfirm] = useState(false);
-  const state = syncState();
+  const state = syncState(session.ctx.workspaceId);
 
   if (loadError) {
     return (
@@ -42,6 +45,17 @@ export default function SyncScreen() {
     );
   }
   if (!data) return <Screen back title="Sincronización"><Loading /></Screen>;
+
+  if (shared) {
+    return (
+      <Screen back title="Sincronización">
+        <Card>
+          <Text>«{session.workspace.name}» es un espacio compartido: se sincroniza solo con las personas que invitaste.</Text>
+          <Button label="Ver el espacio" onPress={() => router.replace(`/spaces/${session.workspace.id}`)} />
+        </Card>
+      </Screen>
+    );
+  }
 
   if (!data.paired) {
     return (
@@ -81,7 +95,7 @@ export default function SyncScreen() {
     setBusy(v.version);
     setError(null);
     try {
-      const backup = await downloadVersion(v.version);
+      const backup = await downloadVersion(session.ctx.workspaceId, v.version);
       await shareTextFile(`siena-sync-v${v.version}.json`, serializeBackup(backup), 'application/json');
     } catch (e) {
       setError(errorMessage(e));
@@ -171,7 +185,7 @@ export default function SyncScreen() {
         onClose={() => setConfirm(false)}
         onConfirm={async () => {
           setConfirm(false);
-          await disableSync();
+          await disableSync(session.ctx.workspaceId);
           setResult(null);
           setVersion((v) => v + 1);
         }}

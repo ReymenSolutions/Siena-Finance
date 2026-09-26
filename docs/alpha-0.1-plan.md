@@ -156,6 +156,8 @@ Adelantado de fases posteriores porque el modelo lo requería: dividendos, comis
 | Metas, deudas, calendario, proyección de fin de mes | Hechos: ver [alpha-0.3.md](alpha-0.3.md). La proyección de fin de mes se adelantó al inicio. |
 | Precios y tipos de cambio en línea | Hechos con el servidor Siena: ver [market-data.md](market-data.md). |
 | Sincronización entre dispositivos | Hecha, cifrada de extremo a extremo con el servidor Siena: ver [ADR 0002](adr/0002-encrypted-sync.md). |
+| Guía de Atajos con imágenes | Hecha con ilustraciones de cada pantalla de Atajos dentro de la app (no hay capturas reales de iOS en este entorno). |
+| Espacios compartidos | Hechos: crear un espacio, invitar con un mensaje de un solo uso, ver quién registró cada movimiento, quitar miembros o salir. Ver la adenda de [ADR 0002](adr/0002-encrypted-sync.md). |
 | PWA instalable sin conexión | Hecha: service worker (`apps/mobile/public/sw.js`) que guarda la app al abrirla; después abre y registra sin Internet. Configuración muestra cómo instalarla. |
 | Notificaciones push del sistema, widgets, App Intents | Requieren un development build o build de producción (no funcionan en Expo Go). Ya existen: el centro de notificaciones dentro de la app; el relay HTTPS para Atajos de iOS, que registra compras de Apple Pay sin abrir Siena ([apple-pay-shortcuts.md](apple-pay-shortcuts.md)); y Gasto rápido ([shortcuts.md](shortcuts.md)). Las push remotas necesitan un development build. |
 | Probado en dispositivo físico iOS/Android | No en este entorno. Se verificó el build web; los módulos nativos (biometría, haptics, compartir) necesitan un development build. |

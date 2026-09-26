@@ -153,6 +153,7 @@ export default function Settings() {
         <ListItem title="Copia de seguridad" subtitle="Exportar o restaurar un backup JSON" onPress={() => router.push('/backup')} />
         <ListItem title="Servidor Siena" subtitle="Precios, tipos de cambio e IA" onPress={() => router.push('/server')} />
         <ListItem title="Sincronización" subtitle="Tus datos en iPhone, iPad y web, cifrados" onPress={() => router.push('/sync')} />
+        <ListItem title="Espacios" subtitle="Comparte gastos de la casa con tu pareja o familia" onPress={() => router.push('/spaces')} />
         <ListItem title="Integraciones" subtitle="iOS Shortcuts: registrar compras con Apple Pay" onPress={() => router.push('/integrations')} />
         <Text variant="caption" tone="muted">
           Siena guarda todo en este dispositivo (SQLite). Si activas la sincronización, tus datos viajan cifrados a tu propio servidor y solo tus dispositivos pueden leerlos.

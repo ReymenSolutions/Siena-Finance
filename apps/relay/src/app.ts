@@ -52,6 +52,8 @@ const AI = '/api/ai/v1';
 const SYNC = '/api/sync/v1';
 const VAULT_MAX = 25 * 1024 * 1024;
 const vaultBody = z.object({ baseVersion: z.number().int().min(1).nullable(), envelope: vaultEnvelopeSchema });
+const joinBody = z.object({ code: z.string().regex(/^inv_[A-Za-z0-9_-]{43}$/), name: z.string().trim().min(1).max(60) });
+const INVITE_TTL_MS = 7 * 86_400_000;
 const AI_LIMITS = { parse: 16 * 1024, receipt: 4 * 1024 * 1024, ask: 32 * 1024 } as const;
 const category = z.object({ id: z.string().max(64), name: z.string().max(60), kind: z.enum(['EXPENSE', 'INCOME']) });
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -270,29 +272,82 @@ export function createRelay(options: RelayOptions) {
       return send(res, 201, { deviceId: id, deviceSecret: secret });
     }
 
-    // --- Everything else is for the paired phone only.
+    // --- Joining a shared space with an invitation (no pairing code needed).
+    // The new device can only ever reach that space.
+    if (path === `${SYNC}/join` && method === 'POST') {
+      if (!limiter.allow(`pair:${clientIp(req)}`, limits.pairingPerIpHour, 3_600_000)) throw new HttpError(429, 'rate_limited', 'Demasiados intentos');
+      const body = joinBody.safeParse(await readJson(req).catch(() => null));
+      if (!body.success) return authFailed(req);
+      const spaceId = store.useInvite(hashSecret(body.data.code), at);
+      if (!spaceId) return authFailed(req);
+      const id = newId();
+      const secret = newSecret('sdk');
+      store.insertDevice({ id, name: body.data.name, secretHash: hashSecret(secret), at, spaceId });
+      store.addMember(spaceId, id, at);
+      store.audit('SPACE_JOINED', at, { deviceId: id });
+      return send(res, 201, { spaceId, deviceId: id, deviceSecret: secret });
+    }
+
+    // --- Everything else is for paired phones only.
     const device = authDevice(req);
+    // Invited devices reach nothing but their shared space.
+    if (device.space_id && !path.startsWith(`${SYNC}/spaces/${device.space_id}/`)) throw new HttpError(403, 'forbidden', 'Este dispositivo solo tiene acceso a su espacio compartido');
 
     // --- Encrypted sync (Alpha 0.5): opaque envelopes, optimistic versions.
+    // /vault is the owner's personal space; /spaces/<id>/vault a shared one.
     if (path.startsWith(`${SYNC}/`)) {
       if (!limiter.allow(`sync:${device.id}`, limits.syncPerDeviceMinute, 60_000)) throw new HttpError(429, 'rate_limited', 'Demasiadas sincronizaciones seguidas');
+      if (path === `${SYNC}/spaces` && method === 'POST') {
+        const id = newId();
+        store.createSpace(id, device.id, at);
+        store.audit('SPACE_CREATED', at, { deviceId: device.id });
+        return send(res, 201, { spaceId: id });
+      }
+      const sm = new RegExp(`^${SYNC}/spaces/([0-9a-f-]{36})(/.*)$`).exec(path);
+      let space = '';
+      let rest = path.slice(SYNC.length);
+      if (sm) {
+        if (!store.space(sm[1]!) || !store.isMember(sm[1]!, device.id)) throw new HttpError(404, 'not_found', 'Espacio no encontrado');
+        space = sm[1]!;
+        rest = sm[2]!;
+        if (rest === '/invites' && method === 'POST') {
+          const code = newSecret('inv');
+          const expiresAt = new Date(now().getTime() + INVITE_TTL_MS).toISOString();
+          store.addInvite({ codeHash: hashSecret(code), spaceId: space, deviceId: device.id, expiresAt });
+          store.audit('SPACE_INVITE_CREATED', at, { deviceId: device.id });
+          return send(res, 201, { code, expiresAt });
+        }
+        if (rest === '/members' && method === 'GET') {
+          return send(res, 200, { members: store.members(space).map((m) => ({ deviceId: m.device_id, name: m.name, joinedAt: m.joined_at, creator: m.creator === 1, you: m.device_id === device.id })) });
+        }
+        const mm = /^\/members\/([0-9a-f-]{36})$/.exec(rest);
+        if (mm && method === 'DELETE') {
+          const creator = store.space(space)!.created_by;
+          // The creator removes anyone; everyone else can only leave.
+          if (mm[1] !== device.id && creator !== device.id) throw new HttpError(403, 'forbidden', 'Solo quien creó el espacio puede quitar miembros');
+          if (mm[1] === creator) throw new HttpError(400, 'invalid', 'Quien creó el espacio no puede salir de él');
+          if (!store.removeMember(space, mm[1]!, at)) throw new HttpError(404, 'not_found', 'Miembro no encontrado');
+          store.audit('SPACE_MEMBER_REMOVED', at, { deviceId: mm[1]! });
+          return send(res, 200, { ok: true });
+        }
+      }
       const meta = (r: { version: number; device_name: string; size: number; created_at: string }) => ({ version: r.version, deviceName: r.device_name, size: r.size, createdAt: r.created_at });
-      if (path === `${SYNC}/vault` && method === 'GET') {
-        const latest = store.vaultLatest(url.searchParams.get('data') === '1');
+      if (rest === '/vault' && method === 'GET') {
+        const latest = store.vaultLatest(space, url.searchParams.get('data') === '1');
         if (!latest) return send(res, 200, { latest: null });
         return send(res, 200, { latest: meta(latest), ...(latest.envelope ? { envelope: JSON.parse(latest.envelope) as unknown } : {}) });
       }
-      if (path === `${SYNC}/vault` && method === 'PUT') {
+      if (rest === '/vault' && method === 'PUT') {
         const body = parse(vaultBody, await readJson(req, VAULT_MAX));
-        const result = store.vaultPut({ baseVersion: body.baseVersion, deviceId: device.id, deviceName: device.name, envelope: JSON.stringify(body.envelope), at });
+        const result = store.vaultPut(space, { baseVersion: body.baseVersion, deviceId: device.id, deviceName: device.name, envelope: JSON.stringify(body.envelope), at });
         if (!result.ok) return send(res, 409, { ok: false, error: 'conflict', message: 'Otro dispositivo sincronizó antes; vuelve a intentar', latest: result.latest });
         store.audit('VAULT_UPLOADED', at, { deviceId: device.id });
         return send(res, 200, { ok: true, version: result.version });
       }
-      if (path === `${SYNC}/vault/history` && method === 'GET') return send(res, 200, { versions: store.vaultHistory().map(meta) });
-      const vm = new RegExp(`^${SYNC}/vault/history/(\\d{1,9})$`).exec(path);
+      if (rest === '/vault/history' && method === 'GET') return send(res, 200, { versions: store.vaultHistory(space).map(meta) });
+      const vm = /^\/vault\/history\/(\d{1,9})$/.exec(rest);
       if (vm && method === 'GET') {
-        const row = store.vaultVersion(Number(vm[1]));
+        const row = store.vaultVersion(space, Number(vm[1]));
         if (!row?.envelope) throw new HttpError(404, 'not_found', 'Versión no encontrada');
         return send(res, 200, { latest: meta(row), envelope: JSON.parse(row.envelope) as unknown });
       }

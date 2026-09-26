@@ -2,9 +2,9 @@ import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Platform, Text as RNText, View } from 'react-native';
+import { ShortcutIllustration, shortcutMocks } from '../../features/shortcut-illustrations';
 import { transactionsEndpoint } from '../../features/shortcuts-relay';
 import { useToast } from '../../ui/feedback';
-import { Icon } from '../../ui/Icon';
 import { Banner, Button, Card, Row, Screen, SectionTitle, Text } from '../../ui/primitives';
 import { radius, space, usePalette } from '../../ui/theme';
 
@@ -24,21 +24,7 @@ const BODY = `{
   "paymentMethod": "APPLE_PAY"
 }`;
 
-function Shot({ step }: { step: number }) {
-  const p = usePalette();
-  // Placeholder for the screenshot of this step (docs/apple-pay-shortcuts.md).
-  return (
-    <View
-      accessibilityLabel={`Captura del paso ${step} (próximamente)`}
-      style={{ height: 140, borderRadius: radius.md, borderWidth: 1, borderStyle: 'dashed', borderColor: p.border, backgroundColor: p.surface2, alignItems: 'center', justifyContent: 'center', gap: 6 }}
-    >
-      <Icon name="grid" size={20} color={p.textFaint} />
-      <Text variant="caption" tone="faint">Captura del paso {step}</Text>
-    </View>
-  );
-}
-
-function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
+function Step({ n, title, mock, children }: { n: number; title: string; mock: ReturnType<typeof shortcutMocks>[number]; children: React.ReactNode }) {
   const p = usePalette();
   return (
     <Card style={{ gap: space.sm }}>
@@ -49,7 +35,7 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
         <Text variant="heading" style={{ flex: 1 }}>{title}</Text>
       </Row>
       {children}
-      <Shot step={n} />
+      <ShortcutIllustration step={n} mock={mock} />
     </Card>
   );
 }
@@ -67,6 +53,7 @@ export default function IosShortcutsGuide() {
     await Clipboard.setStringAsync(text);
     toast({ message: `${what} copiado` });
   };
+  const mocks = shortcutMocks(trigger.name, endpoint);
   const mono = { fontFamily: 'monospace', fontSize: 12, color: p.text } as const;
 
   return (
@@ -78,26 +65,26 @@ export default function IosShortcutsGuide() {
         Tarda unos 3 minutos. Siena solo recibe lo que iOS entrega al atajo: importe, comercio y tarjeta (esta última no se envía). Funciona con pagos presenciales con Apple Pay; las compras en línea no activan la automatización.
       </Text>
 
-      <Step n={1} title="Abre Atajos">
+      <Step n={1} mock={mocks[1]!} title="Abre Atajos">
         <Text tone="muted">Abre la app Atajos de tu iPhone.</Text>
       </Step>
-      <Step n={2} title="Ve a Automatización">
+      <Step n={2} mock={mocks[2]!} title="Ve a Automatización">
         <Text tone="muted">Toca la pestaña Automatización y luego «Nueva automatización» (o el botón +).</Text>
       </Step>
-      <Step n={3} title={`Elige «${trigger.name}»`}>
+      <Step n={3} mock={mocks[3]!} title={`Elige «${trigger.name}»`}>
         <Text tone="muted">
           Es la automatización que se activa al acercar una tarjeta de Wallet. Marca «Ejecutar inmediatamente» para que no te pregunte cada vez.
         </Text>
       </Step>
-      <Step n={4} title="Selecciona tus tarjetas">
+      <Step n={4} mock={mocks[4]!} title="Selecciona tus tarjetas">
         <Text tone="muted">Elige las tarjetas con las que pagas. Si quieres, limita por categorías o comercios. Siena no necesita saber cuál es: registrará en la cuenta que elegiste.</Text>
       </Step>
-      <Step n={5} title="Usa los datos de la compra">
+      <Step n={5} mock={mocks[5]!} title="Usa los datos de la compra">
         <Text tone="muted">
           En la acción de envío usarás la «Entrada del atajo»: Importe y Comercio. Si activaste la ubicación en Siena, agrega antes «Obtener ubicación actual» (opcional; la compra se guarda aunque falle).
         </Text>
       </Step>
-      <Step n={6} title="Envía la compra a Siena">
+      <Step n={6} mock={mocks[6]!} title="Envía la compra a Siena">
         <Text tone="muted">Agrega «Obtener contenido de URL» con:</Text>
         <Text variant="caption" tone="muted">Método: POST · Cuerpo: JSON</Text>
         <Text variant="caption" tone="muted">URL:</Text>
@@ -112,7 +99,7 @@ export default function IosShortcutsGuide() {
           «UUID» viene de la acción «Obtener UUID» y evita duplicados si el atajo se ejecuta dos veces. Opcional al final: «Mostrar notificación» con el mensaje de la respuesta.
         </Text>
       </Step>
-      <Step n={7} title="Prueba la integración">
+      <Step n={7} mock={mocks[7]!} title="Prueba la integración">
         <Text tone="muted">En Siena toca «Enviar gasto de prueba». O ejecuta tu atajo agregando "isTest": true al cuerpo: no afecta tus cifras.</Text>
         <Button kind="secondary" label="Ir a probar" onPress={() => router.back()} />
       </Step>

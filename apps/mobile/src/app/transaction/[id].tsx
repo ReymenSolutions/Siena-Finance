@@ -26,7 +26,10 @@ export default function TransactionDetail() {
   const [error, setError] = useState<string | null>(null);
   const { data } = useData(async (s) => {
     const snapshot = await s.services.finance.snapshot(s.ctx);
-    return { tx: snapshot.transactions.find((t) => t.id === id && t.deletedAt === null) ?? null, lookups: buildLookups(snapshot) };
+    const tx = snapshot.transactions.find((t) => t.id === id && t.deletedAt === null) ?? null;
+    // Shared spaces: who registered it (when it was someone else).
+    const author = tx && s.workspace.kind === 'SHARED' && tx.createdBy !== s.ctx.userId ? await s.authorName(tx.createdBy) : null;
+    return { tx, author, lookups: buildLookups(snapshot) };
   }, [id]);
 
   if (!data) return <Screen back title="Movimiento"><Loading /></Screen>;
@@ -61,6 +64,7 @@ export default function TransactionDetail() {
     ['Etiquetas', tags || null],
     ['Notas', tx.note],
     ['Origen', TRANSACTION_SOURCE_LABELS[tx.source]],
+    ['Registrado por', data.author],
     ['Tipo de cambio', tx.exchangeRate ? `${tx.exchangeRate} ${session.workspace.baseCurrency}/${tx.currency}` : null],
   ];
 

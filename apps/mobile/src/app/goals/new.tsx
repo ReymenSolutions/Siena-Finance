@@ -35,7 +35,13 @@ export default function NewGoal() {
     try {
       const goal = await session.services.accounts.createAccount(session.ctx, { name: name.trim(), type: 'SAVINGS', currency: base, purpose: 'GOAL', target: target || null, dueOn });
       if (first && fromId) {
-        await session.services.transactions.recordTransfer(session.ctx, { fromAccountId: fromId, toAccountId: goal.id, amount: first, note: 'Aportación a meta' });
+        try {
+          await session.services.transactions.recordTransfer(session.ctx, { fromAccountId: fromId, toAccountId: goal.id, amount: first, note: 'Aportación a meta' });
+        } catch (e) {
+          // Keep it all-or-nothing: without its first contribution the goal is undone, so retrying never duplicates it.
+          await session.services.accounts.deleteAccount(session.ctx, goal.id).catch(() => undefined);
+          throw e;
+        }
       }
       hapticSuccess();
       toast({ message: 'Meta creada' });

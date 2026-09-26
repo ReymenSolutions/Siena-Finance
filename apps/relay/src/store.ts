@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS devices (
   name TEXT NOT NULL,
   secret_hash TEXT NOT NULL,
   push_token TEXT,
+  -- Set for devices that joined through an invitation: they only reach that shared space.
+  space_id TEXT,
   created_at TEXT NOT NULL,
   last_seen_at TEXT,
   revoked_at TEXT
@@ -43,13 +45,35 @@ CREATE TABLE IF NOT EXISTS seen_events (
   PRIMARY KEY (integration_id, event_id)
 );
 -- Alpha 0.5: end-to-end encrypted workspace copies (the server cannot read them).
-CREATE TABLE IF NOT EXISTS vault (
-  version INTEGER PRIMARY KEY,
+-- space_id '' is the owner's personal space; others are shared spaces.
+CREATE TABLE IF NOT EXISTS vaults (
+  space_id TEXT NOT NULL,
+  version INTEGER NOT NULL,
   device_id TEXT NOT NULL,
   device_name TEXT NOT NULL,
   size INTEGER NOT NULL,
   envelope TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (space_id, version)
+);
+-- Shared spaces: which devices may read/write each one. Names stay on the phones.
+CREATE TABLE IF NOT EXISTS spaces (
+  id TEXT PRIMARY KEY,
+  created_by TEXT NOT NULL,
   created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS space_members (
+  space_id TEXT NOT NULL REFERENCES spaces (id),
+  device_id TEXT NOT NULL REFERENCES devices (id),
+  joined_at TEXT NOT NULL,
+  PRIMARY KEY (space_id, device_id)
+);
+CREATE TABLE IF NOT EXISTS space_invites (
+  code_hash TEXT PRIMARY KEY,
+  space_id TEXT NOT NULL REFERENCES spaces (id),
+  created_by TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  used_at TEXT
 );
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -65,6 +89,7 @@ export interface DeviceRow {
   name: string;
   secret_hash: string;
   push_token: string | null;
+  space_id: string | null;
   revoked_at: string | null;
 }
 
@@ -88,7 +113,11 @@ export type RelayAuditAction =
   | 'SHORTCUT_TRANSACTION_RECEIVED'
   | 'SHORTCUT_TRANSACTION_DUPLICATE'
   | 'SHORTCUT_TRANSACTION_REJECTED'
-  | 'VAULT_UPLOADED';
+  | 'VAULT_UPLOADED'
+  | 'SPACE_CREATED'
+  | 'SPACE_INVITE_CREATED'
+  | 'SPACE_JOINED'
+  | 'SPACE_MEMBER_REMOVED';
 
 export interface VaultRow {
   version: number;
@@ -104,7 +133,19 @@ export class RelayStore {
   constructor(path = ':memory:') {
     this.db = new DatabaseSync(path);
     this.db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
+    this.migrate();
     this.db.exec(SCHEMA);
+  }
+
+  /** Relay databases created before shared spaces. */
+  private migrate(): void {
+    const columns = (table: string) => (this.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+    if (columns('devices').length > 0 && !columns('devices').includes('space_id')) this.db.exec('ALTER TABLE devices ADD COLUMN space_id TEXT');
+    if (columns('vault').length > 0) {
+      this.db.exec(SCHEMA);
+      this.db.exec(`INSERT OR IGNORE INTO vaults (space_id, version, device_id, device_name, size, envelope, created_at)
+        SELECT '', version, device_id, device_name, size, envelope, created_at FROM vault; DROP TABLE vault;`);
+    }
   }
 
   close(): void {
@@ -119,12 +160,12 @@ export class RelayStore {
     return this.db.prepare('SELECT action, device_id, integration_id FROM audit ORDER BY id').all() as never;
   }
 
-  insertDevice(d: { id: string; name: string; secretHash: string; at: string }): void {
-    this.db.prepare('INSERT INTO devices (id, name, secret_hash, created_at) VALUES (?, ?, ?, ?)').run(d.id, d.name, d.secretHash, d.at);
+  insertDevice(d: { id: string; name: string; secretHash: string; at: string; spaceId?: string }): void {
+    this.db.prepare('INSERT INTO devices (id, name, secret_hash, space_id, created_at) VALUES (?, ?, ?, ?, ?)').run(d.id, d.name, d.secretHash, d.spaceId ?? null, d.at);
   }
 
   device(id: string): DeviceRow | undefined {
-    return this.db.prepare('SELECT id, name, secret_hash, push_token, revoked_at FROM devices WHERE id = ?').get(id) as DeviceRow | undefined;
+    return this.db.prepare('SELECT id, name, secret_hash, push_token, space_id, revoked_at FROM devices WHERE id = ?').get(id) as DeviceRow | undefined;
   }
 
   touchDevice(id: string, at: string): void {
@@ -202,40 +243,106 @@ export class RelayStore {
     return removed;
   }
 
-  /** Latest encrypted copy (metadata only unless `withEnvelope`). */
-  vaultLatest(withEnvelope = false): VaultRow | undefined {
-    return this.db.prepare(`SELECT version, device_name, size, created_at${withEnvelope ? ', envelope' : ''} FROM vault ORDER BY version DESC LIMIT 1`).get() as VaultRow | undefined;
+  /** Latest encrypted copy of a space (metadata only unless `withEnvelope`). */
+  vaultLatest(space: string, withEnvelope = false): VaultRow | undefined {
+    return this.db
+      .prepare(`SELECT version, device_name, size, created_at${withEnvelope ? ', envelope' : ''} FROM vaults WHERE space_id = ? ORDER BY version DESC LIMIT 1`)
+      .get(space) as VaultRow | undefined;
   }
 
-  vaultHistory(limit = 10): VaultRow[] {
-    return this.db.prepare('SELECT version, device_name, size, created_at FROM vault ORDER BY version DESC LIMIT ?').all(limit) as unknown as VaultRow[];
+  vaultHistory(space: string, limit = 10): VaultRow[] {
+    return this.db.prepare('SELECT version, device_name, size, created_at FROM vaults WHERE space_id = ? ORDER BY version DESC LIMIT ?').all(space, limit) as unknown as VaultRow[];
   }
 
-  vaultVersion(version: number): VaultRow | undefined {
-    return this.db.prepare('SELECT version, device_name, size, created_at, envelope FROM vault WHERE version = ?').get(version) as VaultRow | undefined;
+  vaultVersion(space: string, version: number): VaultRow | undefined {
+    return this.db.prepare('SELECT version, device_name, size, created_at, envelope FROM vaults WHERE space_id = ? AND version = ?').get(space, version) as VaultRow | undefined;
   }
 
   /**
    * Stores a new version only if `baseVersion` is still the latest (optimistic
    * concurrency: two phones never overwrite each other's merge). Keeps `keep`.
    */
-  vaultPut(v: { baseVersion: number | null; deviceId: string; deviceName: string; envelope: string; at: string }, keep = 10): { ok: true; version: number } | { ok: false; latest: number } {
+  vaultPut(
+    space: string,
+    v: { baseVersion: number | null; deviceId: string; deviceName: string; envelope: string; at: string },
+    keep = 10,
+  ): { ok: true; version: number } | { ok: false; latest: number } {
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      const latest = (this.db.prepare('SELECT MAX(version) AS v FROM vault').get() as { v: number | null }).v;
+      const latest = (this.db.prepare('SELECT MAX(version) AS v FROM vaults WHERE space_id = ?').get(space) as { v: number | null }).v;
       if ((latest ?? null) !== v.baseVersion) {
         this.db.exec('ROLLBACK');
         return { ok: false, latest: latest ?? 0 };
       }
       const version = (latest ?? 0) + 1;
-      this.db.prepare('INSERT INTO vault (version, device_id, device_name, size, envelope, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(version, v.deviceId, v.deviceName, v.envelope.length, v.envelope, v.at);
-      this.db.prepare('DELETE FROM vault WHERE version <= ?').run(version - keep);
+      this.db
+        .prepare('INSERT INTO vaults (space_id, version, device_id, device_name, size, envelope, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(space, version, v.deviceId, v.deviceName, v.envelope.length, v.envelope, v.at);
+      this.db.prepare('DELETE FROM vaults WHERE space_id = ? AND version <= ?').run(space, version - keep);
       this.db.exec('COMMIT');
       return { ok: true, version };
     } catch (error) {
       this.db.exec('ROLLBACK');
       throw error;
     }
+  }
+
+  createSpace(id: string, deviceId: string, at: string): void {
+    this.db.prepare('INSERT INTO spaces (id, created_by, created_at) VALUES (?, ?, ?)').run(id, deviceId, at);
+    this.db.prepare('INSERT INTO space_members (space_id, device_id, joined_at) VALUES (?, ?, ?)').run(id, deviceId, at);
+  }
+
+  space(id: string): { id: string; created_by: string } | undefined {
+    return this.db.prepare('SELECT id, created_by FROM spaces WHERE id = ?').get(id) as { id: string; created_by: string } | undefined;
+  }
+
+  isMember(spaceId: string, deviceId: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM space_members WHERE space_id = ? AND device_id = ?').get(spaceId, deviceId);
+  }
+
+  members(spaceId: string): { device_id: string; name: string; joined_at: string; creator: number }[] {
+    return this.db
+      .prepare(
+        `SELECT m.device_id, d.name, m.joined_at, (s.created_by = m.device_id) AS creator FROM space_members m
+         JOIN devices d ON d.id = m.device_id JOIN spaces s ON s.id = m.space_id
+         WHERE m.space_id = ? AND d.revoked_at IS NULL ORDER BY m.joined_at`,
+      )
+      .all(spaceId) as never;
+  }
+
+  addInvite(i: { codeHash: string; spaceId: string; deviceId: string; expiresAt: string }): void {
+    this.db.prepare('INSERT INTO space_invites (code_hash, space_id, created_by, expires_at) VALUES (?, ?, ?, ?)').run(i.codeHash, i.spaceId, i.deviceId, i.expiresAt);
+  }
+
+  /** Consumes a valid invitation (single use, not expired). Returns its space. */
+  useInvite(codeHash: string, at: string): string | null {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const row = this.db.prepare('SELECT space_id, expires_at, used_at FROM space_invites WHERE code_hash = ?').get(codeHash) as
+        | { space_id: string; expires_at: string; used_at: string | null }
+        | undefined;
+      if (!row || row.used_at || row.expires_at < at) {
+        this.db.exec('ROLLBACK');
+        return null;
+      }
+      this.db.prepare('UPDATE space_invites SET used_at = ? WHERE code_hash = ?').run(at, codeHash);
+      this.db.exec('COMMIT');
+      return row.space_id;
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  addMember(spaceId: string, deviceId: string, at: string): void {
+    this.db.prepare('INSERT OR IGNORE INTO space_members (space_id, device_id, joined_at) VALUES (?, ?, ?)').run(spaceId, deviceId, at);
+  }
+
+  /** Removes a member; a device that only existed for this space is revoked too. */
+  removeMember(spaceId: string, deviceId: string, at: string): boolean {
+    const removed = Number(this.db.prepare('DELETE FROM space_members WHERE space_id = ? AND device_id = ?').run(spaceId, deviceId).changes) > 0;
+    if (removed) this.db.prepare('UPDATE devices SET revoked_at = ? WHERE id = ? AND space_id = ?').run(at, deviceId, spaceId);
+    return removed;
   }
 
   /** Retention: undelivered events and replay memory live 30 days at most. */

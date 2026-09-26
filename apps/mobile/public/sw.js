@@ -1,3 +1,4 @@
+/* global self, caches */
 /*
  * Siena web: works offline once opened (installable PWA, spec §173).
  *
