@@ -1,5 +1,6 @@
 import type { Backup, RestoreSummary } from '@siena/domain';
 import { parseBackup } from '@siena/domain';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { errorMessage } from '../data/errors';
 import { formatLongDate } from '../data/format';
@@ -7,7 +8,7 @@ import { useReady } from '../data/session';
 import { daysSince, describeBackup, exportBackup } from '../features/backup';
 import { pickTextFile } from '../features/pick-file';
 import { ConfirmSheet, hapticSuccess, useToast } from '../ui/feedback';
-import { Banner, Button, Card, Screen, Text } from '../ui/primitives';
+import { Banner, Button, Card, ListItem, Screen, Text } from '../ui/primitives';
 
 /**
  * Backup JSON (spec §56). Data lives only on this device, so this is the way
@@ -89,6 +90,8 @@ export default function BackupScreen() {
         </Text>
         <Button kind="secondary" label="Elegir archivo de backup" busy={busy === 'import'} onPress={choose} />
       </Card>
+
+      <ListItem title="Sincronización cifrada" subtitle="Mantén tus datos al día en todos tus dispositivos" onPress={() => router.push('/sync')} />
 
       {result && t ? (
         <Banner tone="accent">

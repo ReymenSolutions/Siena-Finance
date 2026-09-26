@@ -135,6 +135,18 @@ El `docker-compose.yml` levanta también `siena-relay`, el buzón donde tus ataj
 
 Los datos del relay (dispositivos y tokens en hash, compras pendientes hasta que el teléfono las descarga) viven en el volumen `siena-relay-data`. Las compras entregadas se borran; los ids de evento se guardan 30 días para evitar duplicados.
 
+## Precios, Siena IA y sincronización
+
+El mismo relay atiende, solo para teléfonos emparejados (**Configuración → Servidor Siena**):
+
+| Ruta | Qué hace | Variables en `deploy/siena/.env` |
+| --- | --- | --- |
+| `/api/market/` | Precios de acciones y tipos de cambio (ver `docs/market-data.md`) | Opcional: `SIENA_MARKET_FINNHUB_KEY`. Sin ella usa Stooq y Frankfurter. |
+| `/api/ai/` | Registro con frase libre, lectura de recibos y «Pregúntale a Siena» (ver `docs/ai-system.md`) | `ANTHROPIC_API_KEY`. Sin ella la IA aparece como no disponible. |
+| `/api/sync/` | Sincronización cifrada entre tus dispositivos (ver `docs/adr/0002-encrypted-sync.md`) | Ninguna. El servidor solo guarda datos cifrados que no puede leer. |
+
+Las claves se escriben directamente en el `.env` del servidor (nunca en la app ni en el repositorio) y se aplican con `docker compose -f deploy/siena/docker-compose.yml up -d`.
+
 ## Actualizar
 
 ```sh

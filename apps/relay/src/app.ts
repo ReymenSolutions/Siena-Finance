@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { MarketDataProvider } from '@siena/domain';
-import { formatMoneyLabel, isDomainError, parseMoney, parseShortcutEvent } from '@siena/domain';
+import { formatMoneyLabel, isDomainError, parseMoney, parseShortcutEvent, vaultEnvelopeSchema } from '@siena/domain';
 import { z } from 'zod';
 import type { AiEngine } from './ai';
 import { AiRefusal } from './ai';
@@ -40,6 +40,8 @@ export const DEFAULT_LIMITS = {
   /** AI calls per device. */
   aiPerDeviceMinute: 10,
   aiPerDeviceDay: 300,
+  /** Encrypted sync uploads/downloads per device. */
+  syncPerDeviceMinute: 20,
 };
 
 const MAX_BODY = 4 * 1024;
@@ -47,6 +49,9 @@ const RETENTION_MS = 30 * 86_400_000;
 const PREFIX = '/api/shortcuts/v1';
 const MARKET = '/api/market/v1';
 const AI = '/api/ai/v1';
+const SYNC = '/api/sync/v1';
+const VAULT_MAX = 25 * 1024 * 1024;
+const vaultBody = z.object({ baseVersion: z.number().int().min(1).nullable(), envelope: vaultEnvelopeSchema });
 const AI_LIMITS = { parse: 16 * 1024, receipt: 4 * 1024 * 1024, ask: 32 * 1024 } as const;
 const category = z.object({ id: z.string().max(64), name: z.string().max(60), kind: z.enum(['EXPENSE', 'INCOME']) });
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -267,6 +272,32 @@ export function createRelay(options: RelayOptions) {
 
     // --- Everything else is for the paired phone only.
     const device = authDevice(req);
+
+    // --- Encrypted sync (Alpha 0.5): opaque envelopes, optimistic versions.
+    if (path.startsWith(`${SYNC}/`)) {
+      if (!limiter.allow(`sync:${device.id}`, limits.syncPerDeviceMinute, 60_000)) throw new HttpError(429, 'rate_limited', 'Demasiadas sincronizaciones seguidas');
+      const meta = (r: { version: number; device_name: string; size: number; created_at: string }) => ({ version: r.version, deviceName: r.device_name, size: r.size, createdAt: r.created_at });
+      if (path === `${SYNC}/vault` && method === 'GET') {
+        const latest = store.vaultLatest(url.searchParams.get('data') === '1');
+        if (!latest) return send(res, 200, { latest: null });
+        return send(res, 200, { latest: meta(latest), ...(latest.envelope ? { envelope: JSON.parse(latest.envelope) as unknown } : {}) });
+      }
+      if (path === `${SYNC}/vault` && method === 'PUT') {
+        const body = parse(vaultBody, await readJson(req, VAULT_MAX));
+        const result = store.vaultPut({ baseVersion: body.baseVersion, deviceId: device.id, deviceName: device.name, envelope: JSON.stringify(body.envelope), at });
+        if (!result.ok) return send(res, 409, { ok: false, error: 'conflict', message: 'Otro dispositivo sincronizó antes; vuelve a intentar', latest: result.latest });
+        store.audit('VAULT_UPLOADED', at, { deviceId: device.id });
+        return send(res, 200, { ok: true, version: result.version });
+      }
+      if (path === `${SYNC}/vault/history` && method === 'GET') return send(res, 200, { versions: store.vaultHistory().map(meta) });
+      const vm = new RegExp(`^${SYNC}/vault/history/(\\d{1,9})$`).exec(path);
+      if (vm && method === 'GET') {
+        const row = store.vaultVersion(Number(vm[1]));
+        if (!row?.envelope) throw new HttpError(404, 'not_found', 'Versión no encontrada');
+        return send(res, 200, { latest: meta(row), envelope: JSON.parse(row.envelope) as unknown });
+      }
+      throw new HttpError(404, 'not_found', 'No encontrado');
+    }
 
     // --- Siena AI: the phone sends the minimum; nothing is stored or logged.
     if (path.startsWith(`${AI}/`) && method === 'POST') {

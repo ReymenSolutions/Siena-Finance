@@ -9,6 +9,8 @@ export function errorMessage(error: unknown, fallback = 'No pudimos guardar los 
     }
     return error.message;
   }
+  // Server errors (RelayError) already carry a user-facing message.
+  if (error instanceof Error && typeof (error as { status?: unknown }).status === 'number') return error.message;
   if (typeof console !== 'undefined') console.warn('[siena]', error);
   return fallback;
 }

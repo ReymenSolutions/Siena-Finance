@@ -21,19 +21,25 @@ const browser = await playwright.chromium.launch();
 const httpCredentials = process.env.SIENA_HTTP_USER
   ? { username: process.env.SIENA_HTTP_USER, password: process.env.SIENA_HTTP_PASSWORD ?? '' }
   : undefined;
-const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, colorScheme: scheme, ...(httpCredentials ? { httpCredentials } : {}) });
-const page = await context.newPage();
 const errors = [];
-page.on('pageerror', (e) => errors.push(e.message));
-page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-const shot = async (name) => {
-  await page.waitForTimeout(600);
-  await page.screenshot({ path: `${outDir}/${name}.png` });
+// Each call is a separate browser profile: a second "device" with its own local data.
+const newDevice = async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, colorScheme: scheme, ...(httpCredentials ? { httpCredentials } : {}) });
+  const p = await context.newPage();
+  p.on('pageerror', (e) => errors.push(e.message));
+  p.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  if (process.env.E2E_DEBUG) p.on('console', (m) => console.log(`[${m.type()}]`, m.text()));
+  return p;
+};
+const page = await newDevice();
+const shot = async (name, target = page) => {
+  await target.waitForTimeout(600);
+  await target.screenshot({ path: `${outDir}/${name}.png` });
 };
 const { default: run } = await import(pathToFileURL(script).href);
 let failed = false;
 try {
-  await run({ page, shot, base });
+  await run({ page, shot, base, newDevice });
 } catch (e) {
   failed = true;
   console.error('[flow]', e.message);

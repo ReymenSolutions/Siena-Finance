@@ -1,10 +1,11 @@
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { errorMessage } from '../data/errors';
 import { formatTimeAgo } from '../data/format';
 import { useData } from '../data/session';
 import { aiCloudEnabled, setAiCloud } from '../features/ai';
 import { lastMarketRefresh, marketAutoEnabled, setMarketAuto, useMarketRefresh } from '../features/market';
-import { defaultRelayUrl, forgetDevice, pairDevice, pairedRelayUrl } from '../features/shortcuts-relay';
+import { defaultRelayUrl, deviceName, forgetDevice, pairDevice, pairedRelayUrl } from '../features/shortcuts-relay';
 import { ConfirmSheet, useToast } from '../ui/feedback';
 import { Banner, Button, Card, Field, Input, Loading, Row, Screen, SectionTitle, Text, Toggle } from '../ui/primitives';
 
@@ -32,7 +33,7 @@ export default function Server() {
     setBusy(true);
     setError(null);
     try {
-      await pairDevice(input, code, 'iPhone');
+      await pairDevice(input, code, deviceName());
       setCode('');
       setVersion((v) => v + 1);
       toast({ message: 'Conectado a tu servidor' });
@@ -75,6 +76,11 @@ export default function Server() {
             <Text variant="caption" tone="muted">
               Frases libres en el registro rápido, lectura de recibos y «Pregúntale a Siena». Tu servidor usa Claude (Anthropic) con la clave que configuraste. Solo se envía lo necesario: el texto que escribes, la foto del recibo o un resumen de tus cifras. Nada se guarda en el servidor y siempre confirmas antes de registrar.
             </Text>
+          </Card>
+          <SectionTitle title="Sincronización" />
+          <Card onPress={() => router.push('/sync')} accessibilityLabel="Abrir sincronización">
+            <Text>Tus datos en todos tus dispositivos</Text>
+            <Text variant="caption" tone="muted">Cifrados en el teléfono con tu frase secreta; tu servidor no puede leerlos.</Text>
           </Card>
           <Button kind="ghost" label="Desconectar este teléfono" onPress={() => setConfirm(true)} />
         </>

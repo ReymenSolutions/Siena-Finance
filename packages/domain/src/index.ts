@@ -61,3 +61,4 @@ export * from './imports/merchant';
 export * from './imports/service';
 export * from './market/provider';
 export * from './market/service';
+export * from './sync/envelope';

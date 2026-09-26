@@ -108,12 +108,30 @@ export async function aiCall<T>(path: string, body: unknown): Promise<T> {
   return request<T>(`${creds.relayUrl}/api/ai/v1${path}`, { method: 'POST', body: JSON.stringify(body), auth: `Device ${creds.deviceId}.${creds.deviceSecret}` });
 }
 
+/** Encrypted sync (Alpha 0.5): the server only ever sees sealed envelopes. */
+export async function syncCall<T>(path: string, init: { method?: 'GET' | 'PUT'; body?: unknown } = {}): Promise<T> {
+  const creds = await readCredentials();
+  if (!creds) throw new RelayError(401, 'Este teléfono aún no está conectado al servidor de Siena');
+  return request<T>(`${creds.relayUrl}/api/sync/v1${path}`, {
+    method: init.method ?? 'GET',
+    ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+    auth: `Device ${creds.deviceId}.${creds.deviceSecret}`,
+  });
+}
+
 export async function isPaired(): Promise<boolean> {
   return (await readCredentials()) !== null;
 }
 
 export async function pairedRelayUrl(): Promise<string | null> {
   return (await readCredentials())?.relayUrl ?? null;
+}
+
+/** How this device appears on the server (sync history, audit). */
+export function deviceName(): string {
+  if (Platform.OS === 'web') return 'Web';
+  if (Platform.OS === 'ios') return Platform.isPad ? 'iPad' : 'iPhone';
+  return 'Android';
 }
 
 /** One-time pairing with the code configured on the server. */

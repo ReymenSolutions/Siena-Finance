@@ -42,6 +42,15 @@ CREATE TABLE IF NOT EXISTS seen_events (
   seen_at TEXT NOT NULL,
   PRIMARY KEY (integration_id, event_id)
 );
+-- Alpha 0.5: end-to-end encrypted workspace copies (the server cannot read them).
+CREATE TABLE IF NOT EXISTS vault (
+  version INTEGER PRIMARY KEY,
+  device_id TEXT NOT NULL,
+  device_name TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  envelope TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   at TEXT NOT NULL,
@@ -78,7 +87,16 @@ export type RelayAuditAction =
   | 'SHORTCUT_TOKEN_REVOKED'
   | 'SHORTCUT_TRANSACTION_RECEIVED'
   | 'SHORTCUT_TRANSACTION_DUPLICATE'
-  | 'SHORTCUT_TRANSACTION_REJECTED';
+  | 'SHORTCUT_TRANSACTION_REJECTED'
+  | 'VAULT_UPLOADED';
+
+export interface VaultRow {
+  version: number;
+  device_name: string;
+  size: number;
+  created_at: string;
+  envelope?: string;
+}
 
 export class RelayStore {
   private readonly db: DatabaseSync;
@@ -182,6 +200,42 @@ export class RelayStore {
     const stmt = this.db.prepare('DELETE FROM inbox WHERE id = ? AND integration_id IN (SELECT id FROM integrations WHERE device_id = ?)');
     for (const id of ids) removed += Number(stmt.run(id, deviceId).changes);
     return removed;
+  }
+
+  /** Latest encrypted copy (metadata only unless `withEnvelope`). */
+  vaultLatest(withEnvelope = false): VaultRow | undefined {
+    return this.db.prepare(`SELECT version, device_name, size, created_at${withEnvelope ? ', envelope' : ''} FROM vault ORDER BY version DESC LIMIT 1`).get() as VaultRow | undefined;
+  }
+
+  vaultHistory(limit = 10): VaultRow[] {
+    return this.db.prepare('SELECT version, device_name, size, created_at FROM vault ORDER BY version DESC LIMIT ?').all(limit) as unknown as VaultRow[];
+  }
+
+  vaultVersion(version: number): VaultRow | undefined {
+    return this.db.prepare('SELECT version, device_name, size, created_at, envelope FROM vault WHERE version = ?').get(version) as VaultRow | undefined;
+  }
+
+  /**
+   * Stores a new version only if `baseVersion` is still the latest (optimistic
+   * concurrency: two phones never overwrite each other's merge). Keeps `keep`.
+   */
+  vaultPut(v: { baseVersion: number | null; deviceId: string; deviceName: string; envelope: string; at: string }, keep = 10): { ok: true; version: number } | { ok: false; latest: number } {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const latest = (this.db.prepare('SELECT MAX(version) AS v FROM vault').get() as { v: number | null }).v;
+      if ((latest ?? null) !== v.baseVersion) {
+        this.db.exec('ROLLBACK');
+        return { ok: false, latest: latest ?? 0 };
+      }
+      const version = (latest ?? 0) + 1;
+      this.db.prepare('INSERT INTO vault (version, device_id, device_name, size, envelope, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(version, v.deviceId, v.deviceName, v.envelope.length, v.envelope, v.at);
+      this.db.prepare('DELETE FROM vault WHERE version <= ?').run(version - keep);
+      this.db.exec('COMMIT');
+      return { ok: true, version };
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
   }
 
   /** Retention: undelivered events and replay memory live 30 days at most. */
