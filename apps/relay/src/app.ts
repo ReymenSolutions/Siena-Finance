@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { MarketDataProvider } from '@siena/domain';
 import { formatMoneyLabel, isDomainError, parseMoney, parseShortcutEvent } from '@siena/domain';
 import { z } from 'zod';
 import { RateLimiter } from './rate-limit';
@@ -16,6 +17,8 @@ export interface RelayOptions {
   /** Remote push (Expo). Best effort; never blocks the response. */
   readonly sendPush?: (message: { to: string; title: string; body: string; data: Record<string, string> }) => Promise<void>;
   readonly limits?: Partial<typeof DEFAULT_LIMITS>;
+  /** Market data (Alpha 0.4), for paired phones only. */
+  readonly market?: MarketDataProvider;
 }
 
 export const DEFAULT_LIMITS = {
@@ -28,11 +31,16 @@ export const DEFAULT_LIMITS = {
   pairingPerIpHour: 10,
   /** Device calls (sync, settings). */
   perDeviceMinute: 120,
+  /** Market data calls per device. */
+  marketPerDeviceMinute: 30,
 };
 
 const MAX_BODY = 4 * 1024;
 const RETENTION_MS = 30 * 86_400_000;
 const PREFIX = '/api/shortcuts/v1';
+const MARKET = '/api/market/v1';
+const SYMBOLS = /^[A-Z0-9.\-^=]{1,15}(,[A-Z0-9.\-^=]{1,15}){0,49}$/;
+const CURRENCIES = /^[A-Z]{3}(,[A-Z]{3}){0,9}$/;
 
 class HttpError extends Error {
   constructor(
@@ -164,7 +172,7 @@ export function createRelay(options: RelayOptions) {
       lastPurge = now().getTime();
     }
 
-    if (path === `${PREFIX}/health` && method === 'GET') return send(res, 200, { ok: true });
+    if ((path === `${PREFIX}/health` || path === `${MARKET}/health`) && method === 'GET') return send(res, 200, { ok: true, market: !!options.market });
     if (!options.allowHttp && req.headers['x-forwarded-proto'] !== 'https') throw new HttpError(403, 'https_required', 'Usa HTTPS');
 
     // --- Shortcut: the only endpoint a Shortcut token can use.
@@ -228,6 +236,35 @@ export function createRelay(options: RelayOptions) {
 
     // --- Everything else is for the paired phone only.
     const device = authDevice(req);
+
+    // --- Market data (read-only; the provider's API keys stay on this server).
+    if (path.startsWith(`${MARKET}/`) && method === 'GET') {
+      if (!options.market) throw new HttpError(503, 'market_unavailable', 'Este servidor no tiene datos de mercado configurados');
+      if (!limiter.allow(`market:${device.id}`, limits.marketPerDeviceMinute, 60_000)) throw new HttpError(429, 'rate_limited', 'Demasiadas consultas de mercado');
+      const q = url.searchParams;
+      try {
+        if (path === `${MARKET}/quotes`) {
+          const symbols = (q.get('symbols') ?? '').toUpperCase();
+          if (!SYMBOLS.test(symbols)) throw new HttpError(400, 'invalid_payload', 'Símbolos inválidos');
+          return send(res, 200, { quotes: await options.market.getQuotes(symbols.split(',')) });
+        }
+        if (path === `${MARKET}/search`) {
+          const text = (q.get('q') ?? '').trim();
+          if (text.length < 1 || text.length > 40) throw new HttpError(400, 'invalid_payload', 'Búsqueda inválida');
+          return send(res, 200, { results: (await options.market.searchSymbol(text)).slice(0, 15) });
+        }
+        if (path === `${MARKET}/fx`) {
+          const base = (q.get('base') ?? '').toUpperCase();
+          const currencies = (q.get('currencies') ?? '').toUpperCase();
+          if (!CURRENCIES.test(base) || !CURRENCIES.test(currencies)) throw new HttpError(400, 'invalid_payload', 'Monedas inválidas');
+          return send(res, 200, { rates: await options.market.getExchangeRates(base, currencies.split(',')) });
+        }
+      } catch (error) {
+        if (error instanceof HttpError) throw error;
+        throw new HttpError(502, 'upstream_unavailable', 'El proveedor de datos no respondió');
+      }
+      throw new HttpError(404, 'not_found', 'No encontrado');
+    }
 
     if (path === `${PREFIX}/devices/push-token` && method === 'PUT') {
       const { expoPushToken } = parse(pushBody, await readJson(req));

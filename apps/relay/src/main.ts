@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { createRelay } from './app';
+import { marketFromEnv } from './market';
 import { RelayStore } from './store';
 
 const pairingCode = process.env.SIENA_RELAY_PAIRING_CODE ?? '';
@@ -20,7 +21,8 @@ async function sendPush(message: { to: string; title: string; body: string; data
   });
 }
 
-const handle = createRelay({ store, pairingCode, sendPush, allowHttp: process.env.SIENA_RELAY_ALLOW_HTTP === '1' });
+const market = process.env.SIENA_MARKET_ENABLED === '0' ? undefined : marketFromEnv(process.env);
+const handle = createRelay({ store, pairingCode, sendPush, ...(market ? { market } : {}), allowHttp: process.env.SIENA_RELAY_ALLOW_HTTP === '1' });
 
 createServer((req, res) => {
   const started = Date.now();

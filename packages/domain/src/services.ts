@@ -11,6 +11,7 @@ import { TagService } from './ledger/tag-service';
 import { QuickExpenseService } from './ledger/quick-expense';
 import { TransactionService } from './ledger/transaction-service';
 import { ShortcutIntegrationService, TransactionImportService } from './imports/service';
+import { MarketService } from './market/service';
 import { NotificationService } from './notifications/service';
 import { RecurringService } from './recurring/service';
 import { SettingsService } from './settings/service';
@@ -33,6 +34,7 @@ export interface SienaServices {
   readonly imports: TransactionImportService;
   readonly shortcutIntegrations: ShortcutIntegrationService;
   readonly obligations: ObligationService;
+  readonly market: MarketService;
 }
 
 export function createServices(deps: LedgerServiceDeps): SienaServices {
@@ -53,5 +55,6 @@ export function createServices(deps: LedgerServiceDeps): SienaServices {
     imports: new TransactionImportService(deps),
     shortcutIntegrations: new ShortcutIntegrationService(deps),
     obligations: new ObligationService(deps),
+    market: new MarketService(deps),
   };
 }

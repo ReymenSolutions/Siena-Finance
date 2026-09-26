@@ -94,6 +94,13 @@ async function deviceCall<T>(path: string, init: RequestInit = {}): Promise<T> {
   return request<T>(`${creds.relayUrl}${API}${path}`, { ...init, auth: `Device ${creds.deviceId}.${creds.deviceSecret}` });
 }
 
+/** Market data (Alpha 0.4) through the same paired device credentials. */
+export async function marketCall<T>(path: string): Promise<T> {
+  const creds = await readCredentials();
+  if (!creds) throw new RelayError(401, 'Este teléfono aún no está conectado al servidor de Siena');
+  return request<T>(`${creds.relayUrl}/api/market/v1${path}`, { auth: `Device ${creds.deviceId}.${creds.deviceSecret}` });
+}
+
 export async function isPaired(): Promise<boolean> {
   return (await readCredentials()) !== null;
 }

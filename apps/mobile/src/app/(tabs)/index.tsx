@@ -8,6 +8,7 @@ import { useData, useReady } from '../../data/session';
 import { daysSince } from '../../features/backup';
 import { buildLookups, today } from '../../features/lookups';
 import { BalanceCard, PeriodSelector, SafeToSpendCard } from '../../features/home-summary';
+import { useMarketAutoRefresh } from '../../features/market';
 import { NotificationBell } from '../../features/notifications';
 import { TransactionRow } from '../../features/rows';
 import type { IconName } from '../../ui/Icon';
@@ -46,6 +47,7 @@ export default function Home() {
   const session = useReady();
   const day = today();
   const [month, setMonth] = useState(() => startOfMonth(day));
+  useMarketAutoRefresh();
   const { data, error } = useData(async (s) => {
     const [overview, period, snapshot, pending] = await Promise.all([
       s.services.finance.overview(s.ctx, day),

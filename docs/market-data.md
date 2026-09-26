@@ -1,5 +1,32 @@
-# Market data (estado Alpha 0.1)
+# Datos de mercado (Alpha 0.4)
 
-- Siena funciona **sin proveedor de precios** (§95). El precio actual es un `PriceSnapshot` manual que registras en el detalle del activo, o el precio de tu última operación si es más reciente. La fuente siempre se indica.
-- Los tipos de cambio también son manuales (Configuración → Tipos de cambio) y tienen fecha de vigencia. Si falta uno, el valor se muestra aparte («sin tipo de cambio») en vez de estimarse.
-- `PriceSnapshot.source` ya admite `PROVIDER`. Alpha 0.4 introducirá `MarketDataProvider` (`getQuote`, `getQuotes`, `searchSymbol`, `getHistoricalPrices`, `getExchangeRate`) sin acoplarse a un proveedor concreto (§96), con las API keys solo en el servidor (§221).
+Siena funciona sin proveedor de precios (§95): si no hay servidor conectado, el precio actual es el último manual o el de tu última operación, y los tipos de cambio son los que registras.
+
+## Con tu servidor Siena conectado
+
+```
+Teléfono ──(credencial de dispositivo)──▶ Servidor Siena /api/market/v1 ──▶ proveedores
+                                          (claves solo aquí, caché, límites)
+```
+
+- **App → Configuración → Servidor Siena**: se empareja una vez con el código `SIENA_RELAY_PAIRING_CODE` (el mismo emparejamiento sirve para Apple Pay/Atajos). La credencial vive en el llavero.
+- Al abrir el inicio o Inversiones (como máximo cada 15 minutos, o con «Actualizar») se consultan:
+  - precios de tus posiciones abiertas y favoritos → `PriceSnapshot` con `source: 'PROVIDER'`, **uno por activo por día** (las actualizaciones del mismo día lo sobrescriben);
+  - tipos de cambio de las monedas que usan tus cuentas, activos y recurrentes → `ExchangeRate` con `source: 'PROVIDER'`, uno por moneda por día.
+- Se rechaza una cotización en otra moneda que la del activo. Si el proveedor falla, se conservan los últimos valores (`UNAVAILABLE`).
+- Formulario de compra: busca por nombre de la empresa y ofrece «Usar» el precio de mercado.
+- Un tipo de cambio manual registrado el mismo día después del automático tiene prioridad ese día.
+
+## Servidor (`apps/relay/src/market.ts`)
+
+| Dato | Proveedor | Clave |
+| --- | --- | --- |
+| Cotizaciones y búsqueda | Finnhub (`SIENA_MARKET_FINNHUB_KEY`) | gratuita en finnhub.io |
+| Cotizaciones sin clave | Stooq (cierre diario, EE. UU.; sin búsqueda) | no |
+| Tipos de cambio | Frankfurter (referencia del BCE) | no |
+
+Endpoints (solo con `Authorization: Device …`, 30 consultas por minuto por teléfono): `GET /api/market/v1/quotes?symbols=META,MSFT`, `/search?q=meta`, `/fx?base=MXN&currencies=USD,EUR`. Caché: cotizaciones 60 s, búsquedas 1 h, tipos de cambio 6 h. Los errores del proveedor se devuelven como `502` sin detalles. `SIENA_MARKET_ENABLED=0` lo desactiva.
+
+Interfaz en el dominio: `MarketDataProvider` (`getQuotes`, `searchSymbol`, `getExchangeRates`, `getHistoricalPrices` opcional) y `MarketService` (`refreshQuotes`, `refreshRates`, `search`). Cambiar de proveedor no toca la app (§96).
+
+Los adaptadores se probaron con respuestas simuladas con el formato documentado de cada proveedor; este entorno no tiene salida a esos servicios.

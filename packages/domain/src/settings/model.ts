@@ -24,5 +24,5 @@ export interface ExchangeRate extends SyncMetadata {
   /** Decimal string, up to 8 decimals. */
   readonly rate: string;
   readonly effectiveOn: LocalDate;
-  readonly source: 'MANUAL';
+  readonly source: 'MANUAL' | 'PROVIDER';
 }

@@ -12,6 +12,7 @@ import { Amount, MoneyInput, QuantityInput } from '../ui/money';
 import { Banner, Button, Card, Chip, ChipGroup, Field, Input, Loading, Row, Screen, Segmented, Text } from '../ui/primitives';
 import { space } from '../ui/theme';
 import { today } from './lookups';
+import { useTickerLookup } from './market';
 import { AccountPicker, DatePicker } from './pickers';
 
 /**
@@ -38,6 +39,8 @@ export function TradeForm({ side, initial }: { side: 'BUY' | 'SELL'; initial: Re
   const [pickedAccountId, setAccountId] = useState<string | null>(initial.accountId ?? null);
   const [date, setDate] = useState(initial.date ?? day);
   const [assetType, setAssetType] = useState<'STOCK' | 'ETF'>('STOCK');
+  const [assetName, setAssetName] = useState<string | null>(null);
+  const lookup = useTickerLookup(symbol, { search: side === 'BUY' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cashWarning, setCashWarning] = useState<bigint | null>(null);
@@ -96,6 +99,7 @@ export function TradeForm({ side, initial }: { side: 'BUY' | 'SELL'; initial: Re
         source: (initial.source === 'QUICK_ENTRY' ? 'QUICK_ENTRY' : 'MANUAL') as 'MANUAL',
         allowNegativeCash,
         assetType,
+        ...(assetName ? { assetName } : {}),
         ...(mode === 'quantity' ? { quantity } : { amount }),
         ...(replaces ? { replacesId: replaces } : {}),
       };
@@ -151,7 +155,7 @@ export function TradeForm({ side, initial }: { side: 'BUY' | 'SELL'; initial: Re
       }
     >
       <Field label="Ticker">
-        <Input value={symbol} onChangeText={(t) => setSymbol(t.toUpperCase())} autoFocus={!symbol} autoCapitalize="characters" autoCorrect={false} placeholder="NBIS" accessibilityLabel="Ticker" />
+        <Input value={symbol} onChangeText={(t) => (setSymbol(t.toUpperCase()), setAssetName(null))} autoFocus={!symbol} autoCapitalize="characters" autoCorrect={false} placeholder="NBIS" accessibilityLabel="Ticker" />
       </Field>
       {suggestions.length > 0 ? (
         <ChipGroup>
@@ -159,6 +163,28 @@ export function TradeForm({ side, initial }: { side: 'BUY' | 'SELL'; initial: Re
             <Chip key={a!.id} label={`${a!.isFavorite ? '★ ' : ''}${a!.symbol}`} selected={symbol === a!.symbol} onPress={() => setSymbol(a!.symbol)} />
           ))}
         </ChipGroup>
+      ) : null}
+      {side === 'BUY' && symbol && !asset && lookup.matches.length > 0 ? (
+        <View style={{ gap: 4 }}>
+          <Text variant="caption" tone="muted">Coincidencias</Text>
+          <ChipGroup>
+            {lookup.matches
+              .filter((m) => m.symbol !== symbol.trim().toUpperCase() || !assetName)
+              .map((m) => (
+                <Chip key={m.symbol} label={`${m.symbol} · ${m.name.length > 22 ? `${m.name.slice(0, 22)}…` : m.name}`} onPress={() => (setSymbol(m.symbol), setAssetName(m.name), m.type && /ETF|ETP/i.test(m.type) ? setAssetType('ETF') : undefined)} />
+              ))}
+          </ChipGroup>
+        </View>
+      ) : null}
+      {assetName && !asset ? <Text variant="caption" tone="muted">{assetName}</Text> : null}
+      {lookup.quote && lookup.quote.currency === currency ? (
+        <Row style={{ justifyContent: 'space-between' }}>
+          <Text variant="caption" tone="muted" style={{ flex: 1 }}>
+            Precio de mercado: ${lookup.quote.price} {lookup.quote.currency}
+            {lookup.quote.changePercent != null ? ` (${lookup.quote.changePercent >= 0 ? '+' : ''}${lookup.quote.changePercent.toFixed(2)}% hoy)` : ''}
+          </Text>
+          <Chip label="Usar" selected={price === lookup.quote.price} onPress={() => setPrice(lookup.quote!.price)} />
+        </Row>
       ) : null}
       {side === 'BUY' && symbol && !asset ? (
         <Field label="Tipo de activo" hint={`${symbol} se agregará a tus activos.`}>

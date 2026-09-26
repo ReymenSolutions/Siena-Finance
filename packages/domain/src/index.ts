@@ -59,3 +59,5 @@ export * from './imports/model';
 export * from './imports/schemas';
 export * from './imports/merchant';
 export * from './imports/service';
+export * from './market/provider';
+export * from './market/service';

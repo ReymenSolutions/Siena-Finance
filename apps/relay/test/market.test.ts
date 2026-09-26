@@ -1,0 +1,121 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { MarketDataProvider } from '@siena/domain';
+import { createRelay } from '../src/app';
+import type { Fetcher } from '../src/market';
+import { CachedMarket, FinnhubProvider, FrankfurterProvider, StooqProvider } from '../src/market';
+import { RelayStore } from '../src/store';
+
+const PAIRING = 'codigo-de-emparejamiento-123';
+const closers: (() => void)[] = [];
+afterEach(() => closers.splice(0).forEach((c) => c()));
+
+/** Fake upstream: records URLs, answers from a table (never touches the network). */
+function fakeFetch(table: Record<string, unknown>, calls: string[] = []): Fetcher {
+  return async (url) => {
+    calls.push(url);
+    const key = Object.keys(table).find((k) => url.includes(k));
+    if (!key) return { ok: false, status: 404, json: async () => ({}), text: async () => '' };
+    const body = table[key];
+    return { ok: true, status: 200, json: async () => body, text: async () => String(body) };
+  };
+}
+
+describe('market providers', () => {
+  it('Finnhub: quote + profile currency; search; the API key only goes upstream', async () => {
+    const calls: string[] = [];
+    const f = fakeFetch(
+      {
+        '/quote?symbol=META': { c: 777.29, dp: 1.5, t: 1789488000 },
+        '/stock/profile2?symbol=META': { currency: 'USD', name: 'Meta Platforms Inc' },
+        '/quote?symbol=AMXB.MX': { c: 18.2, t: 1789488000 },
+        '/stock/profile2?symbol=AMXB.MX': { currency: 'MXN', name: 'América Móvil' },
+        '/search?q=meta': { result: [{ symbol: 'META', description: 'META PLATFORMS INC', type: 'Common Stock' }, { symbol: 'bad symbol!', description: 'x' }] },
+      },
+      calls,
+    );
+    const p = new FinnhubProvider('secret-key', f);
+    const quotes = await p.getQuotes(['META', 'AMXB.MX', 'NOPE']);
+    expect(quotes).toEqual([
+      { symbol: 'META', price: '777.29', currency: 'USD', asOf: new Date(1789488000 * 1000).toISOString(), name: 'Meta Platforms Inc', changePercent: 1.5, source: 'finnhub' },
+      expect.objectContaining({ symbol: 'AMXB.MX', currency: 'MXN', price: '18.2' }),
+    ]);
+    expect(await p.searchSymbol('meta')).toEqual([{ symbol: 'META', name: 'META PLATFORMS INC', type: 'Common Stock', exchange: null, currency: null }]);
+    expect(calls.every((u) => u.includes('token=secret-key'))).toBe(true);
+  });
+
+  it('Stooq (no key) parses the CSV for US tickers', async () => {
+    const csv = 'Symbol,Date,Time,Close\nMSFT.US,2026-09-15,22:00:07,516.1\nMETA.US,N/D,N/D,N/D\n';
+    const p = new StooqProvider(fakeFetch({ 'stooq.com': csv }));
+    expect(await p.getQuotes(['MSFT', 'META'])).toEqual([{ symbol: 'MSFT', price: '516.1', currency: 'USD', asOf: '2026-09-15T22:00:07.000Z', source: 'stooq' }]);
+  });
+
+  it('Frankfurter prices 1 unit of each currency in the base currency', async () => {
+    const calls: string[] = [];
+    const p = new FrankfurterProvider(fakeFetch({ 'base=USD&symbols=MXN': { date: '2026-09-15', rates: { MXN: 18.4213 } }, 'base=EUR&symbols=MXN': { date: '2026-09-15', rates: { MXN: 20.1 } } }, calls));
+    expect(await p.getExchangeRates('MXN', ['USD', 'EUR', 'XXX1'])).toEqual([
+      { currency: 'USD', base: 'MXN', rate: '18.4213', asOf: '2026-09-15', source: 'frankfurter' },
+      { currency: 'EUR', base: 'MXN', rate: '20.1', asOf: '2026-09-15', source: 'frankfurter' },
+    ]);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('caches quotes for a minute', async () => {
+    let t = 0;
+    let hits = 0;
+    const quotes: Pick<MarketDataProvider, 'getQuotes' | 'searchSymbol'> = {
+      getQuotes: async (s) => (hits++, s.map((symbol) => ({ symbol, price: '1', currency: 'USD', asOf: '2026-09-15T00:00:00Z', source: 't' }))),
+      searchSymbol: async () => [],
+    };
+    const m = new CachedMarket(quotes, { getExchangeRates: async () => [] }, () => t);
+    await m.getQuotes(['A']);
+    await m.getQuotes(['A']);
+    expect(hits).toBe(1);
+    t = 61_000;
+    await m.getQuotes(['A']);
+    expect(hits).toBe(2);
+  });
+});
+
+describe('relay market endpoints', () => {
+  async function start(market?: MarketDataProvider) {
+    const store = new RelayStore(':memory:');
+    const handle = createRelay({ store, pairingCode: PAIRING, ...(market ? { market } : {}) });
+    const server = createServer((req, res) => void handle(req, res));
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    closers.push(() => (server.close(), store.close()));
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const call = async (path: string, auth?: string, init: RequestInit = {}) => {
+      const res = await fetch(`${origin}${path}`, { ...init, headers: { 'x-forwarded-proto': 'https', ...(auth ? { authorization: auth } : {}), ...(init.headers as Record<string, string>) } });
+      return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+    };
+    const paired = await call('/api/shortcuts/v1/devices', undefined, { method: 'POST', headers: { 'x-siena-pairing-code': PAIRING, 'content-type': 'application/json' }, body: '{}' });
+    return { call, device: `Device ${String(paired.body.deviceId)}.${String(paired.body.deviceSecret)}` };
+  }
+  const provider: MarketDataProvider = {
+    getQuotes: async (s) => s.map((symbol) => ({ symbol, price: '10', currency: 'USD', asOf: '2026-09-15T00:00:00Z', source: 't' })),
+    searchSymbol: async (q) => [{ symbol: q.toUpperCase(), name: 'X', type: null, exchange: null, currency: null }],
+    getExchangeRates: async (base, cs) => cs.map((c) => ({ currency: c, base, rate: '18', asOf: '2026-09-15', source: 't' })),
+  };
+
+  it('serves quotes, search and fx to a paired phone only', async () => {
+    const { call, device } = await start(provider);
+    expect((await call('/api/market/v1/quotes?symbols=META,MSFT', device)).body.quotes).toHaveLength(2);
+    expect((await call('/api/market/v1/search?q=meta', device)).body.results).toEqual([{ symbol: 'META', name: 'X', type: null, exchange: null, currency: null }]);
+    expect((await call('/api/market/v1/fx?base=MXN&currencies=USD', device)).body.rates).toEqual([{ currency: 'USD', base: 'MXN', rate: '18', asOf: '2026-09-15', source: 't' }]);
+    expect((await call('/api/market/v1/quotes?symbols=META')).status).toBe(401);
+    expect((await call('/api/market/v1/quotes?symbols=META', 'Bearer sst_' + 'x'.repeat(43))).status).toBe(401);
+    expect((await call('/api/market/v1/quotes?symbols=META;DROP', device)).status).toBe(400);
+    expect((await call('/api/market/v1/fx?base=MX&currencies=USD', device)).status).toBe(400);
+  });
+
+  it('reports a missing or failing provider without leaking details', async () => {
+    const none = await start();
+    expect((await none.call('/api/market/v1/quotes?symbols=META', none.device)).status).toBe(503);
+    const broken = await start({ ...provider, getQuotes: async () => { throw new Error('secret upstream detail'); } });
+    const r = await broken.call('/api/market/v1/quotes?symbols=META', broken.device);
+    expect(r.status).toBe(502);
+    expect(JSON.stringify(r.body)).not.toContain('secret');
+  });
+});

@@ -4,10 +4,12 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { errorMessage } from '../data/errors';
-import { formatDay, formatPercent, formatPrice, formatQuantity } from '../data/format';
+import { formatDay, formatPercent, formatPrice, formatQuantity, formatTimeAgo } from '../data/format';
 import { useData, useReady } from '../data/session';
 import { buildLookups, today } from '../features/lookups';
 import type { Lookups } from '../features/lookups';
+import { lastMarketRefresh, useMarketAutoRefresh, useMarketRefresh } from '../features/market';
+import { isPaired } from '../features/shortcuts-relay';
 import { InvestmentRow } from '../features/rows';
 import type { DonutSegment } from '../ui/charts';
 import { categoricalColors, DonutChart } from '../ui/charts';
@@ -29,6 +31,10 @@ export default function Investments() {
   });
   const hidden = session.prefs.privacy !== 'normal';
   const p = usePalette();
+  useMarketAutoRefresh();
+  const market = useMarketRefresh();
+  const { data: paired } = useData(() => isPaired(), [market.result?.at]);
+  const last = market.result?.at ?? lastMarketRefresh();
   const [openTx, setOpenTx] = useState<InvestmentTransaction | null>(null);
 
   if (!data) return <Screen back title="Inversiones"><Loading /></Screen>;
@@ -45,6 +51,22 @@ export default function Investments() {
         <Button kind="secondary" label="Vender" onPress={() => router.push('/investment/sell')} style={{ flex: 1 }} />
         <Button kind="secondary" label="Dividendo" onPress={() => router.push('/investment/dividend')} style={{ flex: 1 }} />
       </Row>
+      {data.overview.portfolios.length > 0 ? (
+        paired ? (
+          <Row style={{ justifyContent: 'space-between' }}>
+            <Text variant="caption" tone="muted" style={{ flex: 1 }}>
+              {last ? `Precios de mercado · ${formatTimeAgo(last).toLowerCase()}` : 'Precios de mercado'}
+            </Text>
+            <Button kind="ghost" label="Actualizar" busy={market.busy} onPress={() => void market.run()} style={{ minHeight: 32, paddingVertical: 4 }} />
+          </Row>
+        ) : paired === false ? (
+          <Card onPress={() => router.push('/server')} accessibilityLabel="Conectar servidor para precios automáticos">
+            <Text variant="label">Precios automáticos</Text>
+            <Text variant="caption" tone="muted">Conecta tu servidor Siena para actualizar los precios de tus acciones y el tipo de cambio sin capturarlos.</Text>
+          </Card>
+        ) : null
+      ) : null}
+      {market.result?.problems.length ? <Banner tone="warning">{market.result.problems.join(' · ')}</Banner> : null}
       {data.overview.portfolios.length === 0 ? (
         <EmptyState
           title="Todavía no tienes inversiones registradas."
@@ -117,7 +139,7 @@ export default function Investments() {
       ) : null}
       <OperationSheet tx={openTx} lookups={data.lookups} onClose={() => setOpenTx(null)} />
       <Text variant="caption" tone="faint">
-        Precios manuales o del último registro; Siena no consulta mercados todavía (Alpha 0.4). Ganancias calculadas con FIFO; no constituyen asesoría fiscal.
+        Precios de mercado con tu servidor Siena conectado (con retraso según el proveedor); si no, manuales o de tu última operación. Ganancias calculadas con FIFO; no constituyen asesoría fiscal.
       </Text>
     </Screen>
   );

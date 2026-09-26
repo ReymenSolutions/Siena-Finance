@@ -24,6 +24,14 @@ pnpm web:export && pnpm web:serve &   # http://localhost:8088
 pnpm e2e                               # recorre onboarding, gastos, registro rápido, inversiones, presupuestos…
 ```
 
+Flujos que necesitan el servidor Siena (precios automáticos, `e2e/alpha-04.mjs`) usan una pila de prueba que sirve la app web y el relay con un proveedor de mercado simulado en el mismo origen:
+
+```bash
+npx esbuild apps/relay/test/e2e-stack.ts --bundle --platform=node --format=esm --outfile=/tmp/e2e-stack.mjs --external:node:sqlite
+node /tmp/e2e-stack.mjs apps/mobile/dist-web 8090 codigo-de-prueba-e2e &
+cd apps/mobile && SIENA_URL=http://localhost:8090 SIENA_RELAY_PAIRING_CODE=codigo-de-prueba-e2e node e2e/run.mjs e2e/alpha-04.mjs
+```
+
 `expo-local-authentication` y `expo-haptics` requieren un development build o Expo Go en un dispositivo. En web, el bloqueo biométrico se muestra como no disponible.
 
 ## Postgres (servidor futuro)

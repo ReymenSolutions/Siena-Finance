@@ -162,7 +162,7 @@ const rateSchema = z.object({
   currency,
   rate: z.string().regex(/^\d+(\.\d{1,8})?$/),
   effectiveOn: localDate,
-  source: z.literal('MANUAL'),
+  source: z.enum(['MANUAL', 'PROVIDER']),
 });
 const assetSchema = z.object({
   ...owned,

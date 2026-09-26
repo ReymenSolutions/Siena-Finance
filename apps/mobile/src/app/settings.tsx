@@ -115,10 +115,14 @@ export default function Settings() {
       <SectionTitle title="Tipos de cambio" />
       <Card>
         <Text variant="caption" tone="muted">
-          Moneda principal: {base}. Siena no inventa tipos de cambio: registra el que uses. Los movimientos guardan el tipo vigente al registrarse y no cambian después.
+          Moneda principal: {base}. Con tu servidor Siena conectado, los tipos de cambio se actualizan solos (BCE); también puedes registrar el que uses. Los movimientos guardan el tipo vigente al registrarse y no cambian después.
         </Text>
-        {data.rates.map((r) => (
-          <ListItem key={r.id} title={`1 ${r.currency} = ${r.rate} ${base}`} subtitle={`Desde ${formatLongDate(r.effectiveOn)}`} />
+        {latestRates(data.rates).map(({ rate: r, older }) => (
+          <ListItem
+            key={r.id}
+            title={`1 ${r.currency} = ${r.rate} ${base}`}
+            subtitle={`${r.source === 'PROVIDER' ? 'Automático' : 'Manual'} · desde ${formatLongDate(r.effectiveOn)}${older ? ` · ${older} anteriores` : ''}`}
+          />
         ))}
         <Row gap={space.sm}>
           <ChipGroup>
@@ -135,6 +139,7 @@ export default function Settings() {
       <SectionTitle title="Tus datos" />
       <Card>
         <ListItem title="Copia de seguridad" subtitle="Exportar o restaurar un backup JSON" onPress={() => router.push('/backup')} />
+        <ListItem title="Servidor Siena" subtitle="Precios y tipos de cambio automáticos" onPress={() => router.push('/server')} />
         <ListItem title="Integraciones" subtitle="iOS Shortcuts: registrar compras con Apple Pay" onPress={() => router.push('/integrations')} />
         <Text variant="caption" tone="muted">
           Siena guarda todo en este dispositivo (SQLite). No hay cuenta en la nube ni sincronización en esta versión, y no se envía nada a servicios externos.
@@ -143,4 +148,14 @@ export default function Settings() {
       </Card>
     </Screen>
   );
+}
+
+/** Newest rate per currency (by date, then last updated), with how many older ones exist. */
+function latestRates<T extends { id: string; currency: string; effectiveOn: string; updatedAt: string; deletedAt: string | null }>(rates: readonly T[]): { rate: T; older: number }[] {
+  const by = new Map<string, T[]>();
+  for (const r of rates) if (r.deletedAt === null) by.set(r.currency, [...(by.get(r.currency) ?? []), r]);
+  return [...by.values()].map((list) => {
+    const sorted = [...list].sort((a, b) => b.effectiveOn.localeCompare(a.effectiveOn) || b.updatedAt.localeCompare(a.updatedAt));
+    return { rate: sorted[0]!, older: sorted.length - 1 };
+  });
 }

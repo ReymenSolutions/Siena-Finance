@@ -12,7 +12,8 @@ export type DomainErrorCode =
   | 'CONFLICT'
   | 'INSUFFICIENT_QUANTITY'
   | 'INSUFFICIENT_BROKER_CASH'
-  | 'MISSING_EXCHANGE_RATE';
+  | 'MISSING_EXCHANGE_RATE'
+  | 'UNAVAILABLE';
 
 export class DomainError extends Error {
   constructor(
