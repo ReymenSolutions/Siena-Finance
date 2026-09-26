@@ -155,7 +155,7 @@ export class FinanceService {
   }
 
   budgetUsages(s: WorkspaceSnapshot, today: LocalDate): BudgetUsage[] {
-    return s.budgets.map((b) => calculateBudgetUsage(b, s.transactions, s.categories, today));
+    return s.budgets.map((b) => calculateBudgetUsage(b, s.transactions, s.categories, today, s.fx));
   }
 
   async overview(ctx: AccessContext, today: LocalDate): Promise<Overview> {

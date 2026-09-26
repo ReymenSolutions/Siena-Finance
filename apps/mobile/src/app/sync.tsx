@@ -142,7 +142,7 @@ export default function SyncScreen() {
             {result.uploaded ? 'Tus cambios se subieron.' : 'Nada nuevo que subir.'}
           </Text>
         ) : null}
-        <Text variant="caption" tone="muted">Se sincroniza sola al abrir Siena (cada 2 minutos como máximo).</Text>
+        <Text variant="caption" tone="muted">Mientras Siena está abierta se sincroniza sola: sube tus cambios a los pocos segundos y revisa cada 30 segundos si otro dispositivo cambió algo.</Text>
         {error ? <Banner tone="negative">{error}</Banner> : null}
         <Button label="Sincronizar ahora" busy={busy === 'sync'} onPress={() => void run('sync')} />
       </Card>

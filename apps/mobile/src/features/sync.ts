@@ -4,9 +4,8 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { utf8ToBytes } from '@noble/hashes/utils.js';
 import * as SecureStore from 'expo-secure-store';
 import Storage from 'expo-sqlite/kv-store';
-import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { useSession } from '../data/session';
 import { isPaired, RelayError, syncCall } from './shortcuts-relay';
 
@@ -227,22 +226,69 @@ export async function downloadVersion(version: number): Promise<Backup> {
   return decrypt(key, res.envelope);
 }
 
-/** Syncs on focus (every 2 minutes at most) while sync is on. */
-export function useAutoSync(): void {
+const POLL_MS = 30_000;
+const UPLOAD_DELAY_MS = 4_000;
+
+/**
+ * Keeps devices close to real time without push: while Siena is open it asks
+ * the server every 30 s whether another device uploaded (metadata only, a few
+ * bytes) and then merges; local changes are uploaded a few seconds after they
+ * are made; and it syncs when the app returns to the foreground. Renders nothing.
+ */
+export function SyncAgent(): null {
   const session = useSession();
+  const ready = session.status === 'ready' && !!session.ctx;
   const ref = useRef(session);
+  const ownRefresh = useRef(false);
+  const lastVersion = useRef<number | null>(null);
   useEffect(() => {
     ref.current = session;
   });
-  useFocusEffect(
-    useCallback(() => {
-      const s = ref.current;
-      if (s.status !== 'ready' || !s.ctx || !syncState().enabled) return;
-      void syncNow(s.services, s.ctx)
-        .then((r) => {
-          if (r && r.received > 0) ref.current.refresh();
-        })
+
+  const run = useCallback(async (force: boolean) => {
+    const s = ref.current;
+    if (!s.ctx || !syncState().enabled) return;
+    try {
+      const r = await syncNow(s.services, s.ctx, { force });
+      if (r && r.received > 0) {
+        ownRefresh.current = true;
+        s.refresh();
+      }
+    } catch {
+      // Offline or server down: the next attempt catches up, nothing is lost.
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    void run(false);
+    const timer = setInterval(() => {
+      if (AppState.currentState !== 'active' || !syncState().enabled) return;
+      void remoteVault()
+        .then((latest) => (latest && latest.version !== syncState().version ? run(true) : undefined))
         .catch(() => undefined);
-    }, []),
-  );
+    }, POLL_MS);
+    const sub = AppState.addEventListener('change', (state) => state === 'active' && void run(false));
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+    };
+  }, [ready, run]);
+
+  // Every local write bumps session.version: upload shortly after (debounced).
+  useEffect(() => {
+    if (!ready) return;
+    const first = lastVersion.current === null;
+    lastVersion.current = session.version;
+    if (first) return;
+    if (ownRefresh.current) {
+      ownRefresh.current = false;
+      return;
+    }
+    if (!syncState().enabled) return;
+    const timer = setTimeout(() => void run(true), UPLOAD_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [ready, session.version, run]);
+
+  return null;
 }

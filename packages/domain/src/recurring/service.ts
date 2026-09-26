@@ -122,9 +122,6 @@ export class RecurringService {
     const account = await requireAccount(repos, data.accountId);
     const destination = data.type === 'TRANSFER' ? await requireAccount(repos, data.destinationAccountId!) : null;
     if (destination && destination.id === account.id) throw new DomainError('INVALID_TRANSFER', 'La cuenta origen y destino deben ser distintas');
-    if (destination && destination.currency !== account.currency) {
-      throw new DomainError('CURRENCY_MISMATCH', 'Los recurrentes entre monedas distintas aún no están soportados');
-    }
     const category = data.type !== 'TRANSFER' && data.categoryId ? await requireCategory(repos, data.categoryId) : null;
     const amountMinor = parseMoney(data.amount, account.currency).amountMinor;
     if (amountMinor <= 0n) throw new DomainError('VALIDATION_FAILED', 'El monto debe ser mayor a cero');

@@ -67,6 +67,13 @@ export default async function ({ page, shot, base, newDevice }) {
   if (!t.includes('Nu')) throw new Error(`A no recibió la cuenta de B: ${t.slice(0, 300)}`);
   // 20,000 + 5,000
   if (!t.includes('$25,000')) throw new Error(`patrimonio esperado $25,000 en A: ${t.slice(0, 300)}`);
+
+  // Near real time: a purchase on B shows up on A (left open on Cuentas) without touching anything.
+  await b.go('/expense/new?amount=850&merchant=Costco');
+  await b.click('Guardar', { exact: true, wait: 1000 });
+  await a.waitText('$24,150', 60_000);
+  await shot('s6-live', page);
+
   await a.go('/sync');
   t = await a.body();
   if (!t.includes('Versiones guardadas')) throw new Error('sin historial de versiones');

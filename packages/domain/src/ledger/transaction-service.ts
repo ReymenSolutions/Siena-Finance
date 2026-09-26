@@ -3,7 +3,7 @@ import type { AccessContext } from '../access/access-context';
 import { assertAccessContext, hasScope, requireScope } from '../access/access-context';
 import { calculateAccountBalance } from '../engine/balances';
 import type { FxTable } from '../engine/fx';
-import { convertMinor, findRate } from '../engine/fx';
+import { convertBetween, convertMinor, findRate } from '../engine/fx';
 import { evaluateBudgetAlerts } from '../budgets/alerts';
 import type { RecurringRule } from '../recurring/model';
 import type { LocalDate } from '../shared/dates';
@@ -206,7 +206,7 @@ export class TransactionService {
   }
 
   /** Registers one scheduled occurrence of a recurring rule (spec §35). */
-  async recordOccurrence(ctx: AccessContext, rule: RecurringRule, on: LocalDate, overrides: { amount?: string } = {}): Promise<Transaction> {
+  async recordOccurrence(ctx: AccessContext, rule: RecurringRule, on: LocalDate, overrides: { amount?: string; destinationAmount?: string } = {}): Promise<Transaction> {
     requireScope(ctx, 'transactions:write');
     const repos = this.deps.store.forWorkspace(ctx);
     const existing = (await repos.transactions.query({ from: on, to: on })).find(
@@ -216,11 +216,22 @@ export class TransactionService {
     const account = await requireAccount(repos, rule.accountId);
     const destination = rule.destinationAccountId ? await requireAccount(repos, rule.destinationAccountId) : null;
     const category = rule.categoryId ? await repos.categories.get(rule.categoryId) : null;
+    // Between currencies: what arrives is converted with the exchange rate of that day (or the latest).
+    let destinationAmount = overrides.destinationAmount;
+    if (destination && destination.currency !== rule.currency && destinationAmount === undefined) {
+      const fx = await loadFx(this.deps, ctx, repos);
+      const sent = overrides.amount === undefined ? rule.amountMinor : parseMoney(overrides.amount, rule.currency).amountMinor;
+      const received = convertBetween(fx, sent, rule.currency, destination.currency, on) ?? convertBetween(fx, sent, rule.currency, destination.currency);
+      if (received === null) {
+        throw new DomainError('CURRENCY_MISMATCH', `Agrega el tipo de cambio de ${rule.currency === fx.baseCurrency ? destination.currency : rule.currency} para registrar ${rule.name}`);
+      }
+      destinationAmount = formatMinor(received, destination.currency);
+    }
     const tx = await this.build(ctx, repos, {
       type: rule.type,
       account,
       destination,
-      destinationAmount: undefined,
+      destinationAmount,
       category: category && category.deletedAt === null ? category : null,
       merchantName: rule.merchantName ?? rule.name,
       amount: overrides.amount ?? '0',
