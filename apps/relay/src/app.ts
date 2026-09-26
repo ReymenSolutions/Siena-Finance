@@ -2,6 +2,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { MarketDataProvider } from '@siena/domain';
 import { formatMoneyLabel, isDomainError, parseMoney, parseShortcutEvent } from '@siena/domain';
 import { z } from 'zod';
+import type { AiEngine } from './ai';
+import { AiRefusal } from './ai';
 import { RateLimiter } from './rate-limit';
 import { hashSecret, newId, newSecret, sameHash } from './security';
 import type { IntegrationRow, RelayStore } from './store';
@@ -19,6 +21,8 @@ export interface RelayOptions {
   readonly limits?: Partial<typeof DEFAULT_LIMITS>;
   /** Market data (Alpha 0.4), for paired phones only. */
   readonly market?: MarketDataProvider;
+  /** Siena AI (Alpha 0.2), for paired phones only. */
+  readonly ai?: AiEngine;
 }
 
 export const DEFAULT_LIMITS = {
@@ -33,12 +37,39 @@ export const DEFAULT_LIMITS = {
   perDeviceMinute: 120,
   /** Market data calls per device. */
   marketPerDeviceMinute: 30,
+  /** AI calls per device. */
+  aiPerDeviceMinute: 10,
+  aiPerDeviceDay: 300,
 };
 
 const MAX_BODY = 4 * 1024;
 const RETENTION_MS = 30 * 86_400_000;
 const PREFIX = '/api/shortcuts/v1';
 const MARKET = '/api/market/v1';
+const AI = '/api/ai/v1';
+const AI_LIMITS = { parse: 16 * 1024, receipt: 4 * 1024 * 1024, ask: 32 * 1024 } as const;
+const category = z.object({ id: z.string().max(64), name: z.string().max(60), kind: z.enum(['EXPENSE', 'INCOME']) });
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const currency3 = z.string().regex(/^[A-Z]{3}$/);
+const parseBody = z.object({
+  text: z.string().trim().min(1).max(1000),
+  today: day,
+  baseCurrency: currency3,
+  categories: z.array(category).max(300),
+  assets: z.array(z.object({ symbol: z.string().max(15), name: z.string().max(120) })).max(200).default([]),
+});
+const receiptBody = z.object({
+  imageBase64: z.string().min(100).max(4_000_000).regex(/^[A-Za-z0-9+/=]+$/),
+  mediaType: z.enum(['image/jpeg', 'image/png', 'image/webp']),
+  today: day,
+  baseCurrency: currency3,
+  categories: z.array(category).max(300),
+});
+const askBody = z.object({
+  question: z.string().trim().min(1).max(500),
+  context: z.record(z.string(), z.unknown()),
+  history: z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(4000) })).max(12).default([]),
+});
 const SYMBOLS = /^[A-Z0-9.\-^=]{1,15}(,[A-Z0-9.\-^=]{1,15}){0,49}$/;
 const CURRENCIES = /^[A-Z]{3}(,[A-Z]{3}){0,9}$/;
 
@@ -68,13 +99,13 @@ function parse<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
   return r.data;
 }
 
-async function readJson(req: IncomingMessage): Promise<unknown> {
+async function readJson(req: IncomingMessage, maxBody = MAX_BODY): Promise<unknown> {
   const type = req.headers['content-type'] ?? '';
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > MAX_BODY) throw new HttpError(413, 'payload_too_large', 'Solicitud demasiado grande');
+    if (size > maxBody) throw new HttpError(413, 'payload_too_large', 'Solicitud demasiado grande');
     chunks.push(chunk as Buffer);
   }
   if (size === 0) return {};
@@ -172,7 +203,7 @@ export function createRelay(options: RelayOptions) {
       lastPurge = now().getTime();
     }
 
-    if ((path === `${PREFIX}/health` || path === `${MARKET}/health`) && method === 'GET') return send(res, 200, { ok: true, market: !!options.market });
+    if ((path === `${PREFIX}/health` || path === `${MARKET}/health` || path === `${AI}/health`) && method === 'GET') return send(res, 200, { ok: true, market: !!options.market, ai: !!options.ai });
     if (!options.allowHttp && req.headers['x-forwarded-proto'] !== 'https') throw new HttpError(403, 'https_required', 'Usa HTTPS');
 
     // --- Shortcut: the only endpoint a Shortcut token can use.
@@ -236,6 +267,30 @@ export function createRelay(options: RelayOptions) {
 
     // --- Everything else is for the paired phone only.
     const device = authDevice(req);
+
+    // --- Siena AI: the phone sends the minimum; nothing is stored or logged.
+    if (path.startsWith(`${AI}/`) && method === 'POST') {
+      if (!options.ai) throw new HttpError(503, 'ai_unavailable', 'Este servidor no tiene la IA configurada');
+      if (!limiter.allow(`ai:${device.id}:m`, limits.aiPerDeviceMinute, 60_000) || !limiter.allow(`ai:${device.id}:d`, limits.aiPerDeviceDay, 86_400_000)) {
+        throw new HttpError(429, 'rate_limited', 'Llegaste al límite de consultas de IA. Intenta más tarde.');
+      }
+      const kind = path.slice(AI.length + 1) as keyof typeof AI_LIMITS;
+      if (!(kind in AI_LIMITS)) throw new HttpError(404, 'not_found', 'No encontrado');
+      const body = await readJson(req, AI_LIMITS[kind]);
+      try {
+        if (kind === 'parse') return send(res, 200, await options.ai.parse(parse(parseBody, body)));
+        if (kind === 'receipt') return send(res, 200, await options.ai.receipt(parse(receiptBody, body)));
+        const ask = parse(askBody, body);
+        // The conversation must start with the user.
+        const first = ask.history.findIndex((m) => m.role === 'user');
+        const history = first === -1 ? [] : ask.history.slice(first);
+        return send(res, 200, await options.ai.ask({ ...ask, history }));
+      } catch (error) {
+        if (error instanceof HttpError) throw error;
+        if (error instanceof AiRefusal) throw new HttpError(422, 'refused', error.message);
+        throw new HttpError(502, 'upstream_unavailable', 'La IA no respondió. Intenta de nuevo.');
+      }
+    }
 
     // --- Market data (read-only; the provider's API keys stay on this server).
     if (path.startsWith(`${MARKET}/`) && method === 'GET') {

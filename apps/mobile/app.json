@@ -43,7 +43,14 @@
           "faceIDPermission": "Siena usa Face ID para proteger tu información financiera."
         }
       ],
-      "expo-notifications"
+      "expo-notifications",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Siena usa tus fotos solo para leer recibos que tú eliges.",
+          "cameraPermission": "Siena usa la cámara para leer tus recibos."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": false

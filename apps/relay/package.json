@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "description": "Buz\u00f3n HTTPS para Atajos de iOS: recibe compras de Apple Pay y las entrega al tel\u00e9fono.",
+  "description": "Buzón HTTPS para Atajos de iOS: recibe compras de Apple Pay y las entrega al teléfono.",
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
@@ -11,6 +11,7 @@
     "start": "node dist/relay.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.128.0",
     "@siena/domain": "workspace:*",
     "zod": "^4.1.0"
   },

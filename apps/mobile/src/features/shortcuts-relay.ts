@@ -101,6 +101,13 @@ export async function marketCall<T>(path: string): Promise<T> {
   return request<T>(`${creds.relayUrl}/api/market/v1${path}`, { auth: `Device ${creds.deviceId}.${creds.deviceSecret}` });
 }
 
+/** Siena AI (Alpha 0.2) through the same paired device credentials. */
+export async function aiCall<T>(path: string, body: unknown): Promise<T> {
+  const creds = await readCredentials();
+  if (!creds) throw new RelayError(401, 'Este teléfono aún no está conectado al servidor de Siena');
+  return request<T>(`${creds.relayUrl}/api/ai/v1${path}`, { method: 'POST', body: JSON.stringify(body), auth: `Device ${creds.deviceId}.${creds.deviceSecret}` });
+}
+
 export async function isPaired(): Promise<boolean> {
   return (await readCredentials()) !== null;
 }

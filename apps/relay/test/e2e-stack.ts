@@ -9,6 +9,7 @@ import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import type { MarketDataProvider } from '@siena/domain';
+import type { AiEngine } from '../src/ai';
 import { createRelay } from '../src/app';
 import { RelayStore } from '../src/store';
 
@@ -33,7 +34,29 @@ const market: MarketDataProvider = {
     return currencies.map((c) => ({ currency: c, base, rate: c === 'USD' ? '18.4213' : '20.1', asOf: today, source: 'e2e' }));
   },
 };
-const relay = createRelay({ store: new RelayStore(':memory:'), pairingCode, market, allowHttp: true });
+// Fake Siena AI: deterministic answers so the browser flows can check the whole path.
+const ai: AiEngine = {
+  async parse(req) {
+    const food = req.categories.find((c) => c.kind === 'EXPENSE' && /comida|súper|super/i.test(c.name));
+    const amount = /(\d[\d,]*(?:\.\d+)?)/.exec(req.text)?.[1]?.replace(/,/g, '') ?? '0';
+    return {
+      entries: [{ kind: 'transaction', type: 'EXPENSE', amount, currency: null, merchant: 'Súper', categoryId: food?.id ?? null, occurredOn: req.today, note: null, confidence: 0.9, needsReview: !food, reasons: [], sourceText: req.text }],
+      unparsed: [],
+    };
+  },
+  async receipt(req) {
+    const food = req.categories.find((c) => c.kind === 'EXPENSE' && /comida/i.test(c.name));
+    return {
+      entry: { kind: 'transaction', type: 'EXPENSE', amount: '532.40', currency: null, merchant: 'Soriana', categoryId: food?.id ?? null, occurredOn: req.today, note: '2 artículos', confidence: 0.9, needsReview: true, reasons: [], sourceText: 'Recibo escaneado' },
+      items: [{ name: 'Leche', amount: '28.50' }, { name: 'Pan', amount: '503.90' }],
+    };
+  },
+  async ask(req) {
+    const month = (req.context as { mesActual?: { gastos?: string } }).mesActual;
+    return { answer: `Este mes llevas $${month?.gastos ?? '0'} en gastos.` };
+  },
+};
+const relay = createRelay({ store: new RelayStore(':memory:'), pairingCode, market, ai, allowHttp: true });
 const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.css': 'text/css' };
 
 createServer((req, res) => void serve(req, res)).listen(Number(portArg), () => process.stdout.write(`e2e stack on :${portArg}\n`));

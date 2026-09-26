@@ -6,6 +6,7 @@ import { Card, Divider, ListItem, Screen, Text } from '../../ui/primitives';
 import { usePalette } from '../../ui/theme';
 
 const ITEMS: { label: string; icon: IconName; href?: string; soon?: string }[] = [
+  { label: 'Pregúntale a Siena', icon: 'spark', href: '/assistant' },
   { label: 'Deudas · Me deben y Debo', icon: 'wallet', href: '/debts' },
   { label: 'Metas', icon: 'spark', href: '/goals' },
   { label: 'Calendario', icon: 'list', href: '/calendar' },
@@ -38,7 +39,7 @@ export default function More() {
           </View>
         ))}
       </Card>
-      <Text variant="caption" tone="faint">Siena Alpha 0.3 · Tus datos viven en este dispositivo.</Text>
+      <Text variant="caption" tone="faint">Siena Alpha 0.4 · Tus datos viven en este dispositivo.</Text>
     </Screen>
   );
 }

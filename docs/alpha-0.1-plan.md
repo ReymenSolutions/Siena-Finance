@@ -152,7 +152,7 @@ Adelantado de fases posteriores porque el modelo lo requería: dividendos, comis
 
 | Tema | Estado |
 | --- | --- |
-| IA (texto libre, voz, OCR de recibos, asistente, insights) | Alpha 0.2. El menú `+` muestra «Hablar» y «Escanear» deshabilitados. |
+| IA (texto libre, voz, OCR de recibos, asistente, insights) | Hechos con el servidor Siena: ver [ai-system.md](ai-system.md). |
 | Metas, deudas, calendario, proyección de fin de mes | Hechos: ver [alpha-0.3.md](alpha-0.3.md). La proyección de fin de mes se adelantó al inicio. |
 | Precios y tipos de cambio en línea | Hechos con el servidor Siena: ver [market-data.md](market-data.md). |
 | Notificaciones push del sistema, widgets, App Intents, servidor/API, sync, PWA instalable | Alpha 0.5. Ya existen: el centro de notificaciones dentro de la app; el relay HTTPS para Atajos de iOS, que registra compras de Apple Pay sin abrir Siena ([apple-pay-shortcuts.md](apple-pay-shortcuts.md)); y Gasto rápido ([shortcuts.md](shortcuts.md)). Las push remotas necesitan un development build. |

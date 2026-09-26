@@ -25,8 +25,9 @@ export const ADD_ACTIONS: readonly AddAction[] = [
   { id: 'quick', label: 'Registro por frase', glyph: '✎', href: '/quick' },
   { id: 'frequent', label: 'Frecuente', glyph: '★', href: '/frequent' },
   { id: 'dividend', label: 'Dividendo', glyph: '✦', href: '/investment/dividend' },
-  { id: 'voice', label: 'Hablar con Siena', glyph: '🎙', soon: 'Alpha 0.2' },
-  { id: 'receipt', label: 'Escanear recibo', glyph: '⌗', soon: 'Alpha 0.2' },
+  { id: 'voice', label: 'Dictar a Siena', glyph: '🎙', href: '/quick?voice=1' },
+  { id: 'receipt', label: 'Escanear recibo', glyph: '⌗', href: '/receipt' },
+  { id: 'assistant', label: 'Pregúntale a Siena', glyph: '✦', href: '/assistant' },
 ];
 
 /** Default layout (spec §7). Dividendo is available but not shown by default. */

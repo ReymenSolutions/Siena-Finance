@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { errorMessage } from '../data/errors';
 import { formatTimeAgo } from '../data/format';
 import { useData } from '../data/session';
+import { aiCloudEnabled, setAiCloud } from '../features/ai';
 import { lastMarketRefresh, marketAutoEnabled, setMarketAuto, useMarketRefresh } from '../features/market';
 import { defaultRelayUrl, forgetDevice, pairDevice, pairedRelayUrl } from '../features/shortcuts-relay';
 import { ConfirmSheet, useToast } from '../ui/feedback';
@@ -21,6 +22,7 @@ export default function Server() {
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [auto, setAuto] = useState(marketAutoEnabled());
+  const [aiOn, setAiOn] = useState(aiCloudEnabled());
   const refresh = useMarketRefresh();
   const last = refresh.result?.at ?? lastMarketRefresh();
 
@@ -63,6 +65,16 @@ export default function Server() {
             <Text variant="caption" tone="muted">{last ? `Última actualización: ${formatTimeAgo(last).toLowerCase()}` : 'Aún no se ha actualizado.'}</Text>
             {refresh.result?.problems.length ? <Banner tone="warning">{refresh.result.problems.join(' · ')}</Banner> : null}
             <Button kind="secondary" label="Actualizar ahora" busy={refresh.busy} onPress={() => void refresh.run()} />
+          </Card>
+          <SectionTitle title="Siena IA" />
+          <Card>
+            <Row style={{ justifyContent: 'space-between' }}>
+              <Text style={{ flex: 1 }}>IA en la nube</Text>
+              <Toggle value={aiOn} accessibilityLabel="IA en la nube" onValueChange={(v) => (setAiOn(v), setAiCloud(v))} />
+            </Row>
+            <Text variant="caption" tone="muted">
+              Frases libres en el registro rápido, lectura de recibos y «Pregúntale a Siena». Tu servidor usa Claude (Anthropic) con la clave que configuraste. Solo se envía lo necesario: el texto que escribes, la foto del recibo o un resumen de tus cifras. Nada se guarda en el servidor y siempre confirmas antes de registrar.
+            </Text>
           </Card>
           <Button kind="ghost" label="Desconectar este teléfono" onPress={() => setConfirm(true)} />
         </>

@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { createRelay } from './app';
+import { ClaudeAi } from './ai';
 import { marketFromEnv } from './market';
 import { RelayStore } from './store';
 
@@ -22,7 +23,9 @@ async function sendPush(message: { to: string; title: string; body: string; data
 }
 
 const market = process.env.SIENA_MARKET_ENABLED === '0' ? undefined : marketFromEnv(process.env);
-const handle = createRelay({ store, pairingCode, sendPush, ...(market ? { market } : {}), allowHttp: process.env.SIENA_RELAY_ALLOW_HTTP === '1' });
+// Siena AI only when the server has an Anthropic API key (never on the phone).
+const ai = process.env.ANTHROPIC_API_KEY ? new ClaudeAi(process.env.ANTHROPIC_API_KEY, process.env.SIENA_AI_MODEL || 'claude-opus-5') : undefined;
+const handle = createRelay({ store, pairingCode, sendPush, ...(market ? { market } : {}), ...(ai ? { ai } : {}), allowHttp: process.env.SIENA_RELAY_ALLOW_HTTP === '1' });
 
 createServer((req, res) => {
   const started = Date.now();

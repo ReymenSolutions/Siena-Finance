@@ -1,5 +1,5 @@
 import type { Transaction } from '@siena/domain';
-import { addDays, findPossibleDuplicates, formatMinor, LocalRuleProvider, parseMoney, rememberedCategory, suggestExpenseCategory } from '@siena/domain';
+import { addDays, findPossibleDuplicates, formatMinor, isLocalDate, LocalRuleProvider, parseMoney, rememberedCategory, suggestExpenseCategory } from '@siena/domain';
 import { router } from 'expo-router';
 import { goBack } from './navigation';
 import { useMemo, useState } from 'react';
@@ -17,7 +17,7 @@ const rules = new LocalRuleProvider();
 export interface TransactionFormProps {
   kind: 'EXPENSE' | 'INCOME';
   existing?: Transaction;
-  initial?: { amount?: string; merchant?: string; categoryId?: string; accountId?: string; note?: string };
+  initial?: { amount?: string; merchant?: string; categoryId?: string; accountId?: string; note?: string; date?: string; source?: string };
 }
 
 /**
@@ -38,7 +38,7 @@ export function TransactionForm({ kind, existing, initial = {} }: TransactionFor
   const [pickedCategoryId, setCategoryId] = useState<string | null>(existing?.categoryId ?? initial.categoryId ?? null);
   const [categoryTouched, setCategoryTouched] = useState(!!(existing?.categoryId ?? initial.categoryId));
   const [pickedAccountId, setAccountId] = useState<string | null>(existing?.accountId ?? initial.accountId ?? null);
-  const [date, setDate] = useState(existing?.occurredOn ?? day);
+  const [date, setDate] = useState(existing?.occurredOn ?? (initial.date && isLocalDate(initial.date) && initial.date <= day ? initial.date : day));
   const [note, setNote] = useState(existing?.note ?? initial.note ?? '');
   const [editedTags, setTags] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -122,7 +122,9 @@ export function TransactionForm({ kind, existing, initial = {} }: TransactionFor
         await s.updateTransaction(session.ctx, existing.id, common);
         toast({ message: 'Movimiento actualizado' });
       } else {
-        const tx = await (type === 'INCOME' ? s.recordIncome : type === 'REFUND' ? s.recordRefund : s.recordExpense).call(s, session.ctx, common);
+        // Only sources a form may legitimately carry (e.g. a scanned receipt).
+        const source = initial.source === 'RECEIPT' || initial.source === 'AI_TEXT' || initial.source === 'AI_VOICE' ? initial.source : undefined;
+        const tx = await (type === 'INCOME' ? s.recordIncome : type === 'REFUND' ? s.recordRefund : s.recordExpense).call(s, session.ctx, { ...common, ...(source ? { source } : {}) });
         toast({
           message: `${type === 'INCOME' ? 'Ingreso' : type === 'REFUND' ? 'Reembolso' : 'Gasto'} registrado`,
           action: {
