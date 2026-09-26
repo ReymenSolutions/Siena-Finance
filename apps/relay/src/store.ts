@@ -65,6 +65,7 @@ CREATE TABLE IF NOT EXISTS spaces (
 CREATE TABLE IF NOT EXISTS space_members (
   space_id TEXT NOT NULL REFERENCES spaces (id),
   device_id TEXT NOT NULL REFERENCES devices (id),
+  role TEXT NOT NULL DEFAULT 'EDITOR' CHECK (role IN ('EDITOR', 'VIEWER')),
   joined_at TEXT NOT NULL,
   PRIMARY KEY (space_id, device_id)
 );
@@ -72,6 +73,7 @@ CREATE TABLE IF NOT EXISTS space_invites (
   code_hash TEXT PRIMARY KEY,
   space_id TEXT NOT NULL REFERENCES spaces (id),
   created_by TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'EDITOR' CHECK (role IN ('EDITOR', 'VIEWER')),
   expires_at TEXT NOT NULL,
   used_at TEXT
 );
@@ -117,7 +119,10 @@ export type RelayAuditAction =
   | 'SPACE_CREATED'
   | 'SPACE_INVITE_CREATED'
   | 'SPACE_JOINED'
-  | 'SPACE_MEMBER_REMOVED';
+  | 'SPACE_MEMBER_REMOVED'
+  | 'SPACE_ROLE_CHANGED';
+
+export type SpaceRole = 'EDITOR' | 'VIEWER';
 
 export interface VaultRow {
   version: number;
@@ -141,6 +146,10 @@ export class RelayStore {
   private migrate(): void {
     const columns = (table: string) => (this.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
     if (columns('devices').length > 0 && !columns('devices').includes('space_id')) this.db.exec('ALTER TABLE devices ADD COLUMN space_id TEXT');
+    if (columns('space_members').length > 0 && !columns('space_members').includes('role')) {
+      this.db.exec("ALTER TABLE space_members ADD COLUMN role TEXT NOT NULL DEFAULT 'EDITOR' CHECK (role IN ('EDITOR', 'VIEWER'))");
+      this.db.exec("ALTER TABLE space_invites ADD COLUMN role TEXT NOT NULL DEFAULT 'EDITOR' CHECK (role IN ('EDITOR', 'VIEWER'))");
+    }
     if (columns('vault').length > 0) {
       this.db.exec(SCHEMA);
       this.db.exec(`INSERT OR IGNORE INTO vaults (space_id, version, device_id, device_name, size, envelope, created_at)
@@ -296,30 +305,35 @@ export class RelayStore {
     return this.db.prepare('SELECT id, created_by FROM spaces WHERE id = ?').get(id) as { id: string; created_by: string } | undefined;
   }
 
-  isMember(spaceId: string, deviceId: string): boolean {
-    return !!this.db.prepare('SELECT 1 FROM space_members WHERE space_id = ? AND device_id = ?').get(spaceId, deviceId);
+  /** The device's role in the space, or null when it is not a member. */
+  memberRole(spaceId: string, deviceId: string): SpaceRole | null {
+    return (this.db.prepare('SELECT role FROM space_members WHERE space_id = ? AND device_id = ?').get(spaceId, deviceId) as { role: SpaceRole } | undefined)?.role ?? null;
   }
 
-  members(spaceId: string): { device_id: string; name: string; joined_at: string; creator: number }[] {
+  setMemberRole(spaceId: string, deviceId: string, role: SpaceRole): boolean {
+    return Number(this.db.prepare('UPDATE space_members SET role = ? WHERE space_id = ? AND device_id = ?').run(role, spaceId, deviceId).changes) > 0;
+  }
+
+  members(spaceId: string): { device_id: string; name: string; role: SpaceRole; joined_at: string; creator: number }[] {
     return this.db
       .prepare(
-        `SELECT m.device_id, d.name, m.joined_at, (s.created_by = m.device_id) AS creator FROM space_members m
+        `SELECT m.device_id, d.name, m.role, m.joined_at, (s.created_by = m.device_id) AS creator FROM space_members m
          JOIN devices d ON d.id = m.device_id JOIN spaces s ON s.id = m.space_id
          WHERE m.space_id = ? AND d.revoked_at IS NULL ORDER BY m.joined_at`,
       )
       .all(spaceId) as never;
   }
 
-  addInvite(i: { codeHash: string; spaceId: string; deviceId: string; expiresAt: string }): void {
-    this.db.prepare('INSERT INTO space_invites (code_hash, space_id, created_by, expires_at) VALUES (?, ?, ?, ?)').run(i.codeHash, i.spaceId, i.deviceId, i.expiresAt);
+  addInvite(i: { codeHash: string; spaceId: string; deviceId: string; role: SpaceRole; expiresAt: string }): void {
+    this.db.prepare('INSERT INTO space_invites (code_hash, space_id, created_by, role, expires_at) VALUES (?, ?, ?, ?, ?)').run(i.codeHash, i.spaceId, i.deviceId, i.role, i.expiresAt);
   }
 
   /** Consumes a valid invitation (single use, not expired). Returns its space. */
-  useInvite(codeHash: string, at: string): string | null {
+  useInvite(codeHash: string, at: string): { spaceId: string; role: SpaceRole } | null {
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      const row = this.db.prepare('SELECT space_id, expires_at, used_at FROM space_invites WHERE code_hash = ?').get(codeHash) as
-        | { space_id: string; expires_at: string; used_at: string | null }
+      const row = this.db.prepare('SELECT space_id, role, expires_at, used_at FROM space_invites WHERE code_hash = ?').get(codeHash) as
+        | { space_id: string; role: SpaceRole; expires_at: string; used_at: string | null }
         | undefined;
       if (!row || row.used_at || row.expires_at < at) {
         this.db.exec('ROLLBACK');
@@ -327,15 +341,15 @@ export class RelayStore {
       }
       this.db.prepare('UPDATE space_invites SET used_at = ? WHERE code_hash = ?').run(at, codeHash);
       this.db.exec('COMMIT');
-      return row.space_id;
+      return { spaceId: row.space_id, role: row.role };
     } catch (error) {
       this.db.exec('ROLLBACK');
       throw error;
     }
   }
 
-  addMember(spaceId: string, deviceId: string, at: string): void {
-    this.db.prepare('INSERT OR IGNORE INTO space_members (space_id, device_id, joined_at) VALUES (?, ?, ?)').run(spaceId, deviceId, at);
+  addMember(spaceId: string, deviceId: string, role: SpaceRole, at: string): void {
+    this.db.prepare('INSERT OR IGNORE INTO space_members (space_id, device_id, role, joined_at) VALUES (?, ?, ?, ?)').run(spaceId, deviceId, role, at);
   }
 
   /** Removes a member; a device that only existed for this space is revoked too. */

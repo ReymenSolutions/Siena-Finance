@@ -82,7 +82,7 @@ export default function Home() {
             <Text variant="title" numberOfLines={1}>{session.user?.displayName ?? 'Siena'}</Text>
             {session.workspace.kind === 'SHARED' ? (
               <Pressable onPress={() => router.push('/spaces')} accessibilityRole="button" accessibilityLabel={`Espacio compartido ${session.workspace.name}. Cambiar de espacio`} hitSlop={8}>
-                <Text variant="caption" tone="accent" numberOfLines={1}>{session.workspace.name} · compartido ›</Text>
+                <Text variant="caption" tone="accent" numberOfLines={1}>{session.workspace.name} · {session.ctx.role === 'VIEWER' ? 'solo lectura' : 'compartido'} ›</Text>
               </Pressable>
             ) : null}
           </View>

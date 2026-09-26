@@ -2,6 +2,7 @@ import type { AccessContext, VaultEnvelope, Workspace } from '@siena/domain';
 import { base64ToBytes, bytesToBase64, deriveVaultKey } from '@siena/domain';
 import { bytesToUtf8, randomBytes, utf8ToBytes } from '@noble/ciphers/utils.js';
 import type { Session } from '../data/session';
+import { setSpaceReadOnly } from '../data/space-roles';
 import { credentialCall, deviceName, joinSpaceRequest, mainCredentials, normalizeRelayUrl, RelayError } from './shortcuts-relay';
 import type { SpaceConfig } from './sync';
 import { decryptVault, saveSpace, spaceConfig, syncNow } from './sync';
@@ -77,12 +78,13 @@ export async function createSharedSpace(session: ReadySession, name: string): Pr
 }
 
 /** A message ready to send: valid for 7 days and one person. */
-export async function createInvite(workspace: Workspace): Promise<{ message: string; expiresAt: string }> {
+export async function createInvite(workspace: Workspace, role: SpaceRole = 'EDITOR'): Promise<{ message: string; invite: string; expiresAt: string }> {
   const config = await requireConfig(workspace.id);
-  const { code, expiresAt } = await credentialCall<{ code: string; expiresAt: string }>(config, spacePath(config, '/invites'), { method: 'POST' });
+  const { code, expiresAt } = await credentialCall<{ code: string; expiresAt: string }>(config, spacePath(config, '/invites'), { method: 'POST', body: { role } });
   const invite = encodeInvite({ u: config.relayUrl, c: code, k: config.secret, n: workspace.name });
   return {
-    message: `Te invito a «${workspace.name}» en Siena. Abre Siena → Más → Espacios → Unirme con una invitación y pega este mensaje completo:\n\n${invite}\n\nEs personal y sirve una sola vez.`,
+    invite,
+    message: `Te invito a «${workspace.name}» en Siena${role === 'VIEWER' ? ' (solo para ver)' : ''}. Abre Siena → Más → Espacios → Unirme con una invitación y pega este mensaje completo:\n\n${invite}\n\nEs personal y sirve una sola vez.`,
     expiresAt,
   };
 }
@@ -95,11 +97,13 @@ export async function joinSharedSpace(session: ReadySession, text: string, name:
     throw e;
   });
   const config: SpaceConfig = { relayUrl: normalizeRelayUrl(invite.u), deviceId: res.deviceId, deviceSecret: res.deviceSecret, spaceId: res.spaceId, secret: invite.k };
+  const readOnly = res.role === 'VIEWER';
   const remote = await credentialCall<{ envelope?: VaultEnvelope }>(config, spacePath(config, '/vault?data=1'));
   if (!remote.envelope) throw new RelayError(0, 'El espacio aún no tiene datos. Pide a quien te invitó que abra Siena y vuelve a intentar.');
   const key = await deriveVaultKey(invite.k, remote.envelope.kdf.salt, remote.envelope.kdf.iterations);
   const backup = decryptVault(key, remote.envelope);
   const workspace = await session.createSharedWorkspace({ name: backup.source.workspaceName || invite.n || 'Espacio compartido', baseCurrency: backup.baseCurrency }, async (ctx) => {
+    setSpaceReadOnly(ctx.workspaceId, readOnly);
     await saveSpace(ctx.workspaceId, config, key);
     await syncNow(session.services, ctx, { force: true });
   });
@@ -107,9 +111,12 @@ export async function joinSharedSpace(session: ReadySession, text: string, name:
   return workspace;
 }
 
+export type SpaceRole = 'EDITOR' | 'VIEWER';
+
 export interface SpaceMember {
   readonly deviceId: string;
   readonly name: string;
+  readonly role: 'OWNER' | SpaceRole;
   readonly joinedAt: string;
   readonly creator: boolean;
   readonly you: boolean;
@@ -118,6 +125,12 @@ export interface SpaceMember {
 export async function spaceMembers(workspaceId: string): Promise<SpaceMember[]> {
   const config = await requireConfig(workspaceId);
   return (await credentialCall<{ members: SpaceMember[] }>(config, spacePath(config, '/members'))).members;
+}
+
+/** Only the creator can change what others may do (the server enforces it). */
+export async function setMemberRole(workspaceId: string, deviceId: string, role: SpaceRole): Promise<void> {
+  const config = await requireConfig(workspaceId);
+  await credentialCall(config, spacePath(config, `/members/${deviceId}`), { method: 'PATCH', body: { role } });
 }
 
 /** Only the creator can remove others; the removed device loses access at once. */
@@ -134,6 +147,7 @@ export async function leaveSharedSpace(session: ReadySession, workspaceId: strin
     if (!(e instanceof RelayError && (e.status === 401 || e.status === 404))) throw e;
   });
   await saveSpace(workspaceId, null);
+  setSpaceReadOnly(workspaceId, false);
   await session.leaveWorkspace(workspaceId);
 }
 

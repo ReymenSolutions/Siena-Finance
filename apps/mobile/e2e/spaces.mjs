@@ -75,5 +75,31 @@ export default async function ({ page, shot, base, newDevice }) {
   t = await a.body();
   if (!t.includes('Personal') || !t.includes('Casa')) throw new Error('lista de espacios incompleta');
   await shot('e5-spaces');
+
+  // A read-only member: sees Casa, cannot record (the server would refuse her uploads too).
+  const spaceUrl = /\/spaces\/[0-9a-f-]{36}/.exec(await page.evaluate(() => location.pathname))?.[0];
+  await a.go('/spaces');
+  await page.getByRole('button', { name: 'Detalles' }).first().click();
+  await page.waitForTimeout(1200);
+  await page.getByText('Solo ver', { exact: true }).first().click();
+  await a.click('Crear invitación', { wait: 1500 });
+  const viewerInvite = /Te invito a «Casa» en Siena \(solo para ver\)[\s\S]*?siena-inv:[A-Za-z0-9_-]+[\s\S]*?una sola vez\./.exec(await a.body())?.[0];
+  if (!viewerInvite) throw new Error(`no se generó la invitación de solo lectura ${spaceUrl ?? ''}`);
+  const pageC = await newDevice();
+  const c = await onboard(pageC, 'Mamá', 'Efectivo', '500');
+  await c.go('/spaces/join');
+  await pageC.getByLabel('Invitación').fill(viewerInvite);
+  await c.click('Unirme', { exact: true, wait: 500 });
+  await c.waitText('Casa · solo lectura');
+  await c.go('/movements');
+  await c.waitText('Oxxo');
+  await c.go('/expense/new?amount=99&merchant=Intento');
+  await c.click('Guardar', { exact: true, wait: 1000 });
+  await c.waitText('No tienes permiso');
+  await shot('e6-read-only', pageC);
+  await a.go('/spaces');
+  await page.getByRole('button', { name: 'Detalles' }).first().click();
+  await page.waitForTimeout(1500);
+  if (!(await a.body()).includes('Solo puede ver')) throw new Error('la lista de personas no muestra el permiso');
   console.log('spaces ok');
 }

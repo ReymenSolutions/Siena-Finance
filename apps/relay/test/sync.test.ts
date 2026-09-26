@@ -39,7 +39,7 @@ describe('encrypted sync vault', () => {
     const ipad = await pair('iPad');
     const k = await deriveVaultKey('frase secreta larga de prueba', undefined, 100_000);
     const env1 = sealVault(k, '{"ledger":"v1 Juan me debe 1500"}');
-    expect((await call('GET', '/api/sync/v1/vault', phone)).body).toEqual({ latest: null });
+    expect((await call('GET', '/api/sync/v1/vault', phone)).body).toEqual({ latest: null, role: 'OWNER' });
     expect((await call('PUT', '/api/sync/v1/vault', phone, { baseVersion: null, envelope: env1 })).body).toEqual({ ok: true, version: 1 });
     // The iPad still thinks there is nothing: conflict, must merge first.
     const stale = await call('PUT', '/api/sync/v1/vault', ipad, { baseVersion: null, envelope: sealVault(k, '{"ledger":"ipad"}') });
@@ -101,18 +101,41 @@ describe('shared spaces', () => {
     expect((await call('PUT', `${base}/vault`, ana, { baseVersion: 1, envelope: sealVault(k, 'casa v2') })).body).toEqual({ ok: true, version: 2 });
 
     // Separate from the personal space, which Ana cannot reach; nor AI, market or Shortcuts.
-    expect((await call('GET', '/api/sync/v1/vault', mine)).body).toEqual({ latest: null });
+    expect((await call('GET', '/api/sync/v1/vault', mine)).body).toEqual({ latest: null, role: 'OWNER' });
     expect((await call('GET', '/api/sync/v1/vault', ana)).status).toBe(403);
     expect((await call('GET', '/api/shortcuts/v1/inbox', ana)).status).toBe(403);
     expect((await call('POST', '/api/sync/v1/spaces', ana)).status).toBe(403);
 
     const members = (await call('GET', `${base}/members`, ana)).body.members as { name: string; creator: boolean; you: boolean }[];
     expect(members.map((m) => [m.name, m.creator, m.you])).toEqual([['iPhone', true, false], ['Ana', false, true]]);
+    expect((members as unknown as { role: string }[]).map((m) => m.role)).toEqual(['OWNER', 'EDITOR']);
 
     // Removing Ana revokes her device.
     const anaId = (joined.body.deviceId as string);
     expect((await call('DELETE', `${base}/members/${anaId}`, mine)).status).toBe(200);
     expect((await call('GET', `${base}/vault`, ana)).status).toBe(401);
+  });
+
+  it('read-only members download but the server refuses their uploads', async () => {
+    const { call, pair } = await start();
+    const mine = await pair('iPhone');
+    const spaceId = (await call('POST', '/api/sync/v1/spaces', mine)).body.spaceId as string;
+    const base = `/api/sync/v1/spaces/${spaceId}`;
+    const k = await deriveVaultKey('secreto-del-espacio-aleatorio', undefined, 100_000);
+    await call('PUT', `${base}/vault`, mine, { baseVersion: null, envelope: sealVault(k, 'v1') });
+    const code = (await call('POST', `${base}/invites`, mine, { role: 'VIEWER' })).body.code as string;
+    const joined = await call('POST', '/api/sync/v1/join', undefined, { code, name: 'Mamá' });
+    expect(joined.body.role).toBe('VIEWER');
+    const viewer = `Device ${joined.body.deviceId as string}.${joined.body.deviceSecret as string}`;
+    const got = await call('GET', `${base}/vault?data=1`, viewer);
+    expect(got.body.role).toBe('VIEWER');
+    expect((await call('PUT', `${base}/vault`, viewer, { baseVersion: 1, envelope: sealVault(k, 'hack') })).status).toBe(403);
+    // Nor can they invite others or change roles.
+    expect((await call('POST', `${base}/invites`, viewer)).status).toBe(403);
+    expect((await call('PATCH', `${base}/members/${joined.body.deviceId as string}`, viewer, { role: 'EDITOR' })).status).toBe(403);
+    // The creator can promote them.
+    expect((await call('PATCH', `${base}/members/${joined.body.deviceId as string}`, mine, { role: 'EDITOR' })).status).toBe(200);
+    expect((await call('PUT', `${base}/vault`, viewer, { baseVersion: 1, envelope: sealVault(k, 'v2') })).body).toEqual({ ok: true, version: 2 });
   });
 
   it('outsiders and expired or unknown invitations get nothing', async () => {

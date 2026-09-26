@@ -7,6 +7,7 @@ import Storage from 'expo-sqlite/kv-store';
 import { useCallback, useEffect, useRef } from 'react';
 import { AppState, Platform } from 'react-native';
 import { useSession } from '../data/session';
+import { setSpaceReadOnly } from '../data/space-roles';
 import type { DeviceCredentials } from './shortcuts-relay';
 import { credentialCall, isPaired, RelayError, syncCall } from './shortcuts-relay';
 
@@ -48,6 +49,8 @@ export interface VersionMeta {
 interface RemoteVault {
   readonly latest: VersionMeta | null;
   readonly envelope?: VaultEnvelope;
+  /** This device's access, as decided by the server. */
+  readonly role?: 'OWNER' | 'EDITOR' | 'VIEWER';
 }
 
 export interface SyncResult {
@@ -56,6 +59,8 @@ export interface SyncResult {
   readonly received: number;
   readonly uploaded: boolean;
   readonly at: string;
+  /** The server changed this device's access to the space (reopen it). */
+  readonly roleChanged?: boolean;
 }
 
 /** A shared space's connection, kept in the keychain. `secret` encrypts its data. */
@@ -272,23 +277,31 @@ export function syncNow(services: SienaServices, ctx: AccessContext, { force = f
       const key = await readKey(ws);
       if (!key) throw new RelayError(0, 'Escribe tu frase secreta en Sincronización para continuar.');
       let received = 0;
+      let roleChanged = false;
       for (let attempt = 0; attempt < 3; attempt++) {
         const remote = await ch.call<RemoteVault>('/vault?data=1');
+        if (ch.shared && remote.role) roleChanged = setSpaceReadOnly(ws, remote.role === 'VIEWER') || roleChanged;
         if (remote.envelope && remote.latest && remote.latest.version !== state.version) {
           received += (await services.backup.restoreBackup(ctx, decryptVault(key, remote.envelope), { adoptAuthors: ch.shared })).totalWritten;
+        }
+        if (remote.role === 'VIEWER') {
+          // Read-only: receive only (the server would refuse an upload anyway).
+          const at = new Date().toISOString();
+          saveState(ws, { version: remote.latest?.version ?? null, lastSyncAt: at });
+          return { version: remote.latest?.version ?? 0, received, uploaded: false, at, roleChanged };
         }
         const local = await services.backup.createBackup(ctx, { app: 'Siena sync', schemaVersion: 2 });
         const hash = hashData(local);
         const at = new Date().toISOString();
         if (remote.latest && hash === state.dataHash && remote.latest.version === state.version) {
           saveState(ws, { lastSyncAt: at });
-          return { version: remote.latest.version, received, uploaded: false, at };
+          return { version: remote.latest.version, received, uploaded: false, at, roleChanged };
         }
         const envelope = sealVault(key, serializeBackup(local));
         try {
           const put = await ch.call<{ version: number }>('/vault', { method: 'PUT', body: { baseVersion: remote.latest?.version ?? null, envelope } });
           saveState(ws, { version: put.version, lastSyncAt: at, dataHash: hash });
-          return { version: put.version, received, uploaded: true, at };
+          return { version: put.version, received, uploaded: true, at, roleChanged };
         } catch (e) {
           if (e instanceof RelayError && e.status === 409) continue;
           throw e;
@@ -339,10 +352,12 @@ export function SyncAgent(): null {
 
   const run = useCallback(async (force: boolean) => {
     const s = ref.current;
-    if (!s.ctx || !syncState(s.ctx.workspaceId).enabled) return;
+    const ctx = s.syncCtx;
+    if (!ctx || !syncState(ctx.workspaceId).enabled) return;
     try {
-      const r = await syncNow(s.services, s.ctx, { force });
-      if (r && r.received > 0) {
+      const r = await syncNow(s.services, ctx, { force });
+      if (r?.roleChanged) await s.reenter();
+      else if (r && r.received > 0) {
         ownRefresh.current = true;
         s.refresh();
       }

@@ -54,6 +54,8 @@ const VAULT_MAX = 25 * 1024 * 1024;
 const vaultBody = z.object({ baseVersion: z.number().int().min(1).nullable(), envelope: vaultEnvelopeSchema });
 const joinBody = z.object({ code: z.string().regex(/^inv_[A-Za-z0-9_-]{43}$/), name: z.string().trim().min(1).max(60) });
 const INVITE_TTL_MS = 7 * 86_400_000;
+const roleBody = z.object({ role: z.enum(['EDITOR', 'VIEWER']) });
+const inviteBody = z.object({ role: z.enum(['EDITOR', 'VIEWER']).default('EDITOR') });
 const AI_LIMITS = { parse: 16 * 1024, receipt: 4 * 1024 * 1024, ask: 32 * 1024 } as const;
 const category = z.object({ id: z.string().max(64), name: z.string().max(60), kind: z.enum(['EXPENSE', 'INCOME']) });
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -278,14 +280,15 @@ export function createRelay(options: RelayOptions) {
       if (!limiter.allow(`pair:${clientIp(req)}`, limits.pairingPerIpHour, 3_600_000)) throw new HttpError(429, 'rate_limited', 'Demasiados intentos');
       const body = joinBody.safeParse(await readJson(req).catch(() => null));
       if (!body.success) return authFailed(req);
-      const spaceId = store.useInvite(hashSecret(body.data.code), at);
-      if (!spaceId) return authFailed(req);
+      const invite = store.useInvite(hashSecret(body.data.code), at);
+      if (!invite) return authFailed(req);
+      const { spaceId, role } = invite;
       const id = newId();
       const secret = newSecret('sdk');
       store.insertDevice({ id, name: body.data.name, secretHash: hashSecret(secret), at, spaceId });
-      store.addMember(spaceId, id, at);
+      store.addMember(spaceId, id, role, at);
       store.audit('SPACE_JOINED', at, { deviceId: id });
-      return send(res, 201, { spaceId, deviceId: id, deviceSecret: secret });
+      return send(res, 201, { spaceId, role, deviceId: id, deviceSecret: secret });
     }
 
     // --- Everything else is for paired phones only.
@@ -306,21 +309,37 @@ export function createRelay(options: RelayOptions) {
       const sm = new RegExp(`^${SYNC}/spaces/([0-9a-f-]{36})(/.*)$`).exec(path);
       let space = '';
       let rest = path.slice(SYNC.length);
+      // The personal space belongs to the owner's own devices: full access.
+      let role: 'OWNER' | 'EDITOR' | 'VIEWER' = 'OWNER';
       if (sm) {
-        if (!store.space(sm[1]!) || !store.isMember(sm[1]!, device.id)) throw new HttpError(404, 'not_found', 'Espacio no encontrado');
+        const memberRole = store.space(sm[1]!) ? store.memberRole(sm[1]!, device.id) : null;
+        if (!memberRole) throw new HttpError(404, 'not_found', 'Espacio no encontrado');
         space = sm[1]!;
         rest = sm[2]!;
+        const creator = store.space(space)!.created_by === device.id;
+        role = creator ? 'OWNER' : memberRole;
         if (rest === '/invites' && method === 'POST') {
+          if (!creator) throw new HttpError(403, 'forbidden', 'Solo quien creó el espacio puede invitar');
+          const { role: inviteRole } = parse(inviteBody, await readJson(req).catch(() => ({})));
           const code = newSecret('inv');
           const expiresAt = new Date(now().getTime() + INVITE_TTL_MS).toISOString();
-          store.addInvite({ codeHash: hashSecret(code), spaceId: space, deviceId: device.id, expiresAt });
+          store.addInvite({ codeHash: hashSecret(code), spaceId: space, deviceId: device.id, role: inviteRole, expiresAt });
           store.audit('SPACE_INVITE_CREATED', at, { deviceId: device.id });
           return send(res, 201, { code, expiresAt });
         }
         if (rest === '/members' && method === 'GET') {
-          return send(res, 200, { members: store.members(space).map((m) => ({ deviceId: m.device_id, name: m.name, joinedAt: m.joined_at, creator: m.creator === 1, you: m.device_id === device.id })) });
+          return send(res, 200, {
+            members: store.members(space).map((m) => ({ deviceId: m.device_id, name: m.name, role: m.creator === 1 ? 'OWNER' : m.role, joinedAt: m.joined_at, creator: m.creator === 1, you: m.device_id === device.id })),
+          });
         }
         const mm = /^\/members\/([0-9a-f-]{36})$/.exec(rest);
+        if (mm && method === 'PATCH') {
+          if (!creator) throw new HttpError(403, 'forbidden', 'Solo quien creó el espacio puede cambiar permisos');
+          const { role: newRole } = parse(roleBody, await readJson(req));
+          if (mm[1] === device.id || !store.setMemberRole(space, mm[1]!, newRole)) throw new HttpError(404, 'not_found', 'Miembro no encontrado');
+          store.audit('SPACE_ROLE_CHANGED', at, { deviceId: mm[1]! });
+          return send(res, 200, { ok: true });
+        }
         if (mm && method === 'DELETE') {
           const creator = store.space(space)!.created_by;
           // The creator removes anyone; everyone else can only leave.
@@ -334,10 +353,12 @@ export function createRelay(options: RelayOptions) {
       const meta = (r: { version: number; device_name: string; size: number; created_at: string }) => ({ version: r.version, deviceName: r.device_name, size: r.size, createdAt: r.created_at });
       if (rest === '/vault' && method === 'GET') {
         const latest = store.vaultLatest(space, url.searchParams.get('data') === '1');
-        if (!latest) return send(res, 200, { latest: null });
-        return send(res, 200, { latest: meta(latest), ...(latest.envelope ? { envelope: JSON.parse(latest.envelope) as unknown } : {}) });
+        if (!latest) return send(res, 200, { latest: null, role });
+        return send(res, 200, { latest: meta(latest), role, ...(latest.envelope ? { envelope: JSON.parse(latest.envelope) as unknown } : {}) });
       }
       if (rest === '/vault' && method === 'PUT') {
+        // Read-only members can download but never change the space (enforced here, not in the app).
+        if (role === 'VIEWER') throw new HttpError(403, 'forbidden', 'Tienes acceso de solo lectura a este espacio');
         const body = parse(vaultBody, await readJson(req, VAULT_MAX));
         const result = store.vaultPut(space, { baseVersion: body.baseVersion, deviceId: device.id, deviceName: device.name, envelope: JSON.stringify(body.envelope), at });
         if (!result.ok) return send(res, 409, { ok: false, error: 'conflict', message: 'Otro dispositivo sincronizó antes; vuelve a intentar', latest: result.latest });

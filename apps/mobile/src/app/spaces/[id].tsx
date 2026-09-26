@@ -5,11 +5,11 @@ import { Platform, Share, View } from 'react-native';
 import { errorMessage } from '../../data/errors';
 import { formatTimeAgo } from '../../data/format';
 import { useData, useReady } from '../../data/session';
-import type { SpaceMember } from '../../features/spaces';
-import { createInvite, leaveSharedSpace, removeMember, spaceMembers } from '../../features/spaces';
+import type { SpaceMember, SpaceRole } from '../../features/spaces';
+import { createInvite, leaveSharedSpace, removeMember, setMemberRole, spaceMembers } from '../../features/spaces';
 import { syncState } from '../../features/sync';
 import { ConfirmSheet, hapticSuccess, useToast } from '../../ui/feedback';
-import { Banner, Button, Card, Divider, ListItem, Loading, Screen, SectionTitle, Text } from '../../ui/primitives';
+import { Banner, Button, Card, Divider, ListItem, Loading, Row, Screen, SectionTitle, Segmented, Text } from '../../ui/primitives';
 
 export default function SpaceDetail() {
   const session = useReady();
@@ -22,6 +22,7 @@ export default function SpaceDetail() {
     return { workspace, members };
   }, [id, version]);
   const [invite, setInvite] = useState<string | null>(null);
+  const [inviteRole, setInviteRole] = useState<SpaceRole>('EDITOR');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ kind: 'remove'; member: SpaceMember } | { kind: 'leave' } | null>(null);
@@ -37,7 +38,7 @@ export default function SpaceDetail() {
     setBusy(true);
     setError(null);
     try {
-      const { message } = await createInvite(w);
+      const { message } = await createInvite(w, inviteRole);
       setInvite(message);
       if (Platform.OS === 'web') {
         // The browser may refuse clipboard access; the text stays visible below.
@@ -55,7 +56,7 @@ export default function SpaceDetail() {
   return (
     <Screen back title={w.name}>
       <Card>
-        <Text variant="label" tone="muted">Espacio compartido · {w.baseCurrency}</Text>
+        <Text variant="label" tone="muted">Espacio compartido · {w.baseCurrency}{me && me.role === 'VIEWER' ? ' · solo lectura' : ''}</Text>
         <Text variant="caption" tone="muted">
           {state.lastSyncAt ? `Sincronizado ${formatTimeAgo(state.lastSyncAt).toLowerCase()}. ` : ''}Cifrado de extremo a extremo: el servidor no puede leerlo.
         </Text>
@@ -70,9 +71,18 @@ export default function SpaceDetail() {
             {i > 0 ? <Divider /> : null}
             <ListItem
               title={`${m.name}${m.you ? ' (tú)' : ''}`}
-              subtitle={`${m.creator ? 'Creó el espacio' : 'Miembro'} · desde ${formatTimeAgo(m.joinedAt).toLowerCase()}`}
+              subtitle={`${m.creator ? 'Creó el espacio' : m.role === 'VIEWER' ? 'Solo puede ver' : 'Puede editar'} · desde ${formatTimeAgo(m.joinedAt).toLowerCase()}`}
               right={me?.creator && !m.you ? <Button kind="ghost" label="Quitar" onPress={() => setConfirm({ kind: 'remove', member: m })} /> : undefined}
             />
+            {me?.creator && !m.creator ? (
+              <Row style={{ justifyContent: 'flex-end' }}>
+                <Button
+                  kind="ghost"
+                  label={m.role === 'VIEWER' ? 'Permitir editar' : 'Hacer solo lectura'}
+                  onPress={() => void setMemberRole(w.id, m.deviceId, m.role === 'VIEWER' ? 'EDITOR' : 'VIEWER').then(() => setVersion((v) => v + 1), (e: unknown) => setError(errorMessage(e)))}
+                />
+              </Row>
+            ) : null}
           </View>
         ))}
       </Card>
@@ -81,6 +91,7 @@ export default function SpaceDetail() {
         <Card>
           <Text variant="heading">Invitar a alguien</Text>
           <Text variant="caption" tone="muted">Genera un mensaje para enviarlo por WhatsApp o iMessage. Sirve una sola vez durante 7 días e incluye la llave del espacio: envíalo solo a esa persona.</Text>
+          <Segmented options={[{ value: 'EDITOR', label: 'Puede editar' }, { value: 'VIEWER', label: 'Solo ver' }]} value={inviteRole} onChange={setInviteRole} />
           <Button icon="plus" label="Crear invitación" busy={busy} onPress={() => void makeInvite()} />
           {invite ? (
             <>

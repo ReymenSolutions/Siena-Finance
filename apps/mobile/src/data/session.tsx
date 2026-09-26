@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { openStore } from './db';
 import type { DevicePrefs } from './prefs';
 import { DEFAULT_PREFS, readPrefs, writePref } from './prefs';
+import { readOnlySpaces } from './space-roles';
 
 type Status = 'loading' | 'onboarding' | 'ready' | 'error';
 
@@ -13,6 +14,8 @@ export interface Session {
   readonly error: string | null;
   readonly services: SienaServices;
   readonly ctx: AccessContext | null;
+  /** Full access to the open workspace, only for applying synced data (a read-only member still receives updates). */
+  readonly syncCtx: AccessContext | null;
   readonly workspace: Workspace | null;
   readonly user: User | null;
   /** Bumped after every write so screens re-read derived data. */
@@ -29,6 +32,8 @@ export interface Session {
   switchWorkspace(id: string): Promise<void>;
   /** Hides a shared space you left (its local copy is no longer shown). */
   leaveWorkspace(id: string): Promise<void>;
+  /** Re-reads access for the open workspace (after its role on this device changed). */
+  reenter(): Promise<void>;
   /** Display name of whoever created a row (shared spaces). */
   authorName(userId: string): Promise<string | null>;
 }
@@ -42,6 +47,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status>('loading');
   const [error, setError] = useState<string | null>(null);
   const [ctx, setCtx] = useState<AccessContext | null>(null);
+  const [syncCtx, setSyncCtx] = useState<AccessContext | null>(null);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [version, setVersion] = useState(0);
@@ -49,9 +55,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const enter = useCallback(
     async (userId: string, workspaceId: string) => {
       const store = storeRef.current!;
-      const access = await authorize(store, { kind: 'local-device', userId: userId as UserId }, workspaceId as WorkspaceId);
+      const principal = { kind: 'local-device', userId: userId as UserId } as const;
+      const full = await authorize(store, principal, workspaceId as WorkspaceId);
+      const access = readOnlySpaces().includes(workspaceId) ? await authorize(store, principal, workspaceId as WorkspaceId, { maxRole: 'VIEWER' }) : full;
       setUser(await store.getUser(userId as UserId));
       setWorkspace(await store.getWorkspace(workspaceId as WorkspaceId));
+      setSyncCtx(full);
       setCtx(access);
       setStatus('ready');
     },
@@ -134,6 +143,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [ctx, listWorkspaces, switchWorkspace, user],
   );
 
+  const reenter = useCallback(async () => {
+    if (user && ctx) await enter(user.id, ctx.workspaceId);
+    setVersion((v) => v + 1);
+  }, [enter, user, ctx]);
+
   const authorName = useCallback(async (userId: string) => (await storeRef.current?.getUser(userId as UserId))?.displayName ?? null, []);
 
   const value = useMemo<Session>(
@@ -142,6 +156,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       error,
       services: services as SienaServices,
       ctx,
+      syncCtx,
       workspace,
       user,
       version,
@@ -154,8 +169,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       switchWorkspace,
       leaveWorkspace,
       authorName,
+      reenter,
     }),
-    [status, error, services, ctx, workspace, user, version, prefs, setPref, onboard, listWorkspaces, createSharedWorkspace, switchWorkspace, leaveWorkspace, authorName],
+    [status, error, services, ctx, syncCtx, workspace, user, version, prefs, setPref, onboard, listWorkspaces, createSharedWorkspace, switchWorkspace, leaveWorkspace, authorName, reenter],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

@@ -114,7 +114,7 @@ export async function mainCredentials(): Promise<DeviceCredentials | null> {
 }
 
 /** A call with explicit credentials (a shared space may live on someone else's server). */
-export async function credentialCall<T>(creds: DeviceCredentials, path: string, init: { method?: 'GET' | 'PUT' | 'POST' | 'DELETE'; body?: unknown } = {}): Promise<T> {
+export async function credentialCall<T>(creds: DeviceCredentials, path: string, init: { method?: 'GET' | 'PUT' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown } = {}): Promise<T> {
   return request<T>(`${creds.relayUrl}${path}`, {
     method: init.method ?? 'GET',
     ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
@@ -123,7 +123,7 @@ export async function credentialCall<T>(creds: DeviceCredentials, path: string, 
 }
 
 /** Accepts a shared-space invitation: the server returns a credential valid only for that space. */
-export async function joinSpaceRequest(relayUrl: string, code: string, name: string): Promise<{ spaceId: string; deviceId: string; deviceSecret: string }> {
+export async function joinSpaceRequest(relayUrl: string, code: string, name: string): Promise<{ spaceId: string; role: 'EDITOR' | 'VIEWER'; deviceId: string; deviceSecret: string }> {
   return request(`${normalizeRelayUrl(relayUrl)}/api/sync/v1/join`, { method: 'POST', body: JSON.stringify({ code, name }) });
 }
 
