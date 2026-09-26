@@ -11,13 +11,16 @@ export function AccountPicker({
   value,
   onChange,
   filter,
+  withPurpose = false,
 }: {
   accounts: readonly Account[];
   value: string | null;
   onChange: (id: string) => void;
   filter?: (a: Account) => boolean;
+  /** Also offer «Me deben», «Debo» and «Metas» (transfers, recurring transfers). */
+  withPurpose?: boolean;
 }) {
-  const list = accounts.filter((a) => a.archivedAt === null && a.deletedAt === null && (!filter || filter(a)));
+  const list = accounts.filter((a) => a.archivedAt === null && a.deletedAt === null && (withPurpose || a.purpose === null) && (!filter || filter(a)));
   if (list.length === 0) return <Text tone="muted" variant="caption">No hay cuentas disponibles.</Text>;
   return (
     <ChipGroup>
@@ -124,4 +127,36 @@ export function parseTags(text: string): string[] {
     .split(/[\s,]+/)
     .map((t) => t.replace(/^#+/, '').trim())
     .filter(Boolean);
+}
+
+/** Optional date: «Sin fecha» or a typed AAAA-MM-DD, with quick picks. */
+export function OptionalDatePicker({ value, onChange, today, presets = [] }: { value: LocalDate | null; onChange: (d: LocalDate | null) => void; today: LocalDate; presets?: readonly { label: string; date: LocalDate }[] }) {
+  const [text, setText] = useState<string>(value ?? '');
+  const [custom, setCustom] = useState(value !== null && !presets.some((p) => p.date === value));
+  return (
+    <View style={{ gap: space.sm }}>
+      <ChipGroup>
+        <Chip label="Sin fecha" selected={value === null && !custom} onPress={() => (setCustom(false), onChange(null))} />
+        {presets.map((p) => (
+          <Chip key={p.label} label={p.label} selected={!custom && value === p.date} onPress={() => (setCustom(false), onChange(p.date))} />
+        ))}
+        <Chip label="Otra fecha" selected={custom} onPress={() => setCustom(true)} />
+      </ChipGroup>
+      {custom ? (
+        <>
+          <Input
+            value={text}
+            accessibilityLabel="Fecha (AAAA-MM-DD)"
+            placeholder={today}
+            keyboardType="numbers-and-punctuation"
+            onChangeText={(t) => {
+              setText(t);
+              onChange(isLocalDate(t) ? t : null);
+            }}
+          />
+          {isLocalDate(text) ? <Text variant="caption" tone="muted">{formatLongDate(text)}</Text> : <Text variant="caption" tone="warning">Formato AAAA-MM-DD</Text>}
+        </>
+      ) : null}
+    </View>
+  );
 }

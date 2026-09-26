@@ -18,7 +18,7 @@
 
 | Tabla | Campos clave |
 | --- | --- |
-| `accounts` | tipo (efectivo, débito, banco, ahorro, tarjeta, brokerage, inversión, wallet, otro), moneda, `opening_balance_minor` (con signo), `include_in_liquidity`, institución, `last4`, límite, día de corte, día de pago |
+| `accounts` | tipo (efectivo, débito, banco, ahorro, tarjeta, brokerage, inversión, wallet, otro), moneda, `opening_balance_minor` (con signo), `include_in_liquidity`, institución, `last4`, límite, día de corte, día de pago; `purpose` (RECEIVABLE «Me deben», LOAN «Debo», GOAL «Meta»), `target_minor`, `due_on`, `installment_minor` (Alpha 0.3, ver [alpha-0.3.md](alpha-0.3.md)) |
 | `categories` | EXPENSE / INCOME, `parent_id` (un nivel), icono, color, orden |
 | `tags` + `transaction_tags` | etiquetas independientes, relación N:M con FKs compuestas |
 | `transactions` | EXPENSE, INCOME, TRANSFER, REFUND, ADJUSTMENT; `amount_minor > 0` en la moneda de la cuenta; `destination_amount_minor` (transferencias, incluso entre monedas); `adjustment_direction`; comercio; nota; `source`; `exchange_rate` y `base_amount_minor` congelados; `recurring_rule_id` + `recurrence_on` (único por ocurrencia) |

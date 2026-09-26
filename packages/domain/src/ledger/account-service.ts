@@ -6,14 +6,14 @@ import { DomainError } from '../shared/errors';
 import type { AccountId } from '../shared/ids';
 import type { Money } from '../shared/money';
 import { parseMoney } from '../shared/money';
-import { amountField, currencyField, optionalText } from '../shared/schemas';
+import { amountField, currencyField, localDateField, optionalText } from '../shared/schemas';
 import { newSyncMetadata } from '../shared/sync';
 import { parseInput } from '../shared/validation';
 import type { LedgerServiceDeps } from './deps';
 import type { Patch } from './deps';
 import { recordAudit, touch } from './deps';
 import type { Account } from './model';
-import { ACCOUNT_TYPES, isLiquidByDefault } from './model';
+import { ACCOUNT_PURPOSES, ACCOUNT_TYPES, isLiquidByDefault } from './model';
 
 const dayField = z.number().int().min(1).max(31).optional().nullable();
 
@@ -30,12 +30,16 @@ const accountFields = {
   statementDay: dayField,
   paymentDueDay: dayField,
   notes: optionalText(500),
+  target: amountField.optional().nullable(),
+  dueOn: localDateField.optional().nullable(),
+  installment: amountField.optional().nullable(),
 };
 
 const createAccountInput = z.object({
   ...accountFields,
   type: z.enum(ACCOUNT_TYPES),
   currency: currencyField,
+  purpose: z.enum(ACCOUNT_PURPOSES).optional().nullable(),
   /** Decimal string; may be prefixed with "-" for liabilities. */
   openingBalance: amountField.default('0'),
 });
@@ -50,15 +54,24 @@ export function parseSignedMoney(value: string | number, currency: string): bigi
   return negative ? -magnitude : magnitude;
 }
 
+function positiveOrNull(value: string | number | null | undefined, currency: string): bigint | null {
+  if (value === null || value === undefined || value === '') return null;
+  const minor = parseMoney(value, currency).amountMinor;
+  if (minor <= 0n) throw new DomainError('VALIDATION_FAILED', 'El monto debe ser mayor a cero');
+  return minor;
+}
+
 export class AccountService {
   constructor(private readonly deps: LedgerServiceDeps) {}
 
   async createAccount(ctx: AccessContext, input: z.input<typeof createAccountInput>): Promise<Account> {
     requireScope(ctx, 'accounts:write');
     const data = parseInput(createAccountInput, input);
+    const purpose = data.purpose ?? null;
     let opening = parseSignedMoney(data.openingBalance, data.currency);
-    // A credit card balance entered as a positive "owed" amount is a liability.
-    if (data.type === 'CREDIT_CARD' && opening > 0n) opening = -opening;
+    // A credit card or loan balance entered as a positive "owed" amount is a liability.
+    if ((data.type === 'CREDIT_CARD' || purpose === 'LOAN') && opening > 0n) opening = -opening;
+    if (purpose === 'RECEIVABLE' && opening < 0n) throw new DomainError('VALIDATION_FAILED', 'Lo que te deben no puede ser negativo');
     const account: Account = {
       id: this.deps.ids.next() as AccountId,
       workspaceId: ctx.workspaceId,
@@ -67,7 +80,8 @@ export class AccountService {
       type: data.type,
       currency: data.currency,
       openingBalanceMinor: opening,
-      includeInLiquidity: data.includeInLiquidity ?? isLiquidByDefault(data.type),
+      // Debts, loans and goals are never everyday spending money.
+      includeInLiquidity: purpose ? false : data.includeInLiquidity ?? isLiquidByDefault(data.type),
       institution: data.institution,
       last4: data.last4 ?? null,
       creditLimitMinor: data.creditLimit != null ? parseMoney(data.creditLimit, data.currency).amountMinor : null,
@@ -75,6 +89,10 @@ export class AccountService {
       paymentDueDay: data.paymentDueDay ?? null,
       notes: data.notes,
       archivedAt: null,
+      purpose,
+      targetMinor: positiveOrNull(data.target, data.currency),
+      dueOn: data.dueOn ?? null,
+      installmentMinor: positiveOrNull(data.installment, data.currency),
       ...newSyncMetadata(this.deps.clock),
     };
     const repos = this.deps.store.forWorkspace(ctx);
@@ -99,6 +117,10 @@ export class AccountService {
     if (data.statementDay !== undefined) patch.statementDay = data.statementDay;
     if (data.paymentDueDay !== undefined) patch.paymentDueDay = data.paymentDueDay;
     if (data.notes !== undefined) patch.notes = data.notes;
+    if (data.target !== undefined) patch.targetMinor = positiveOrNull(data.target, account.currency);
+    if (data.dueOn !== undefined) patch.dueOn = data.dueOn;
+    if (data.installment !== undefined) patch.installmentMinor = positiveOrNull(data.installment, account.currency);
+    if (account.purpose && patch.includeInLiquidity) throw new DomainError('VALIDATION_FAILED', 'Una deuda o meta no cuenta como dinero disponible');
     const updated = touch(account, this.deps.clock, patch);
     await repos.accounts.save(updated);
     await recordAudit(this.deps, ctx, repos, 'UPDATE', 'account', id);

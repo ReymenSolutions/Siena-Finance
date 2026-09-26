@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ACCOUNT_TYPES, TRANSACTION_SOURCES, TRANSACTION_TYPES } from '../ledger/model';
+import { ACCOUNT_PURPOSES, ACCOUNT_TYPES, TRANSACTION_SOURCES, TRANSACTION_TYPES } from '../ledger/model';
 import type { Account, Category, Tag, Transaction } from '../ledger/model';
 import type { Budget } from '../budgets/model';
 import { BUDGET_PERIODS } from '../budgets/model';
@@ -91,6 +91,11 @@ const accountSchema = z.object({
   paymentDueDay: z.number().int().min(1).max(31).nullable(),
   notes: text(500),
   archivedAt: iso.nullable(),
+  // Alpha 0.3; absent in older backups.
+  purpose: z.enum(ACCOUNT_PURPOSES).nullable().default(null),
+  targetMinor: big.nullable().default(null),
+  dueOn: localDate.nullable().default(null),
+  installmentMinor: big.nullable().default(null),
 });
 const categorySchema = z.object({
   ...owned,

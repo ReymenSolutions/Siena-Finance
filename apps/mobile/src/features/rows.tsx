@@ -50,7 +50,7 @@ export function TransactionRow({ tx, lookups, today }: { tx: Transaction; lookup
       sign = 0;
       break;
     case 'ADJUSTMENT':
-      title = 'Ajuste de saldo';
+      title = tx.note && tx.note !== 'Ajuste de saldo' ? tx.note : 'Ajuste de saldo';
       subtitle = `${hideNames ? '' : `${account?.name ?? ''} · `}${formatDay(tx.occurredOn, today)}`;
       glyph = '≈';
       sign = tx.adjustmentDirection === 'DECREASE' ? -1 : 1;

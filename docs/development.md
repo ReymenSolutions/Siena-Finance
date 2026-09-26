@@ -34,6 +34,7 @@ psql -d siena_verify -f infra/postgres/migrations/0001_identity_and_ledger.sql
 psql -d siena_verify -f infra/postgres/migrations/0002_alpha_0_1.sql
 psql -d siena_verify -f infra/postgres/migrations/0003_notifications.sql
 psql -d siena_verify -f infra/postgres/migrations/0004_shortcut_imports.sql
+psql -d siena_verify -f infra/postgres/migrations/0005_account_purposes.sql
 psql -d siena_verify -f infra/postgres/verify-isolation.sql
 ```
 

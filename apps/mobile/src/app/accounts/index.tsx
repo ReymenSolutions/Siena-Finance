@@ -4,10 +4,13 @@ import { router } from 'expo-router';
 import { View } from 'react-native';
 import { useData, useReady } from '../../data/session';
 import { today } from '../../features/lookups';
+import { routeForAccount } from '../../features/obligations';
 import { Amount } from '../../ui/money';
 import { Button, Card, Divider, EmptyState, ListItem, Loading, Row, Screen, SectionTitle, Text } from '../../ui/primitives';
 
-const ORDER: NetWorthGroup[] = ['LIQUIDITY', 'SAVINGS', 'INVESTMENTS', 'OTHER', 'DEBT'];
+const ORDER: NetWorthGroup[] = ['LIQUIDITY', 'SAVINGS', 'INVESTMENTS', 'RECEIVABLES', 'OTHER', 'DEBT'];
+
+const PURPOSE_LABEL = { RECEIVABLE: 'Me debe', LOAN: 'Deuda', GOAL: 'Meta' } as const;
 
 /** Accounts grouped as in net worth (spec §9, §25). */
 export default function Accounts() {
@@ -41,8 +44,8 @@ export default function Accounts() {
                   {i > 0 ? <Divider /> : null}
                   <ListItem
                     title={hideNames ? ACCOUNT_TYPE_LABELS[v.account.type] : v.account.name}
-                    subtitle={`${ACCOUNT_TYPE_LABELS[v.account.type]}${v.account.last4 && !hideNames ? ` ·${v.account.last4}` : ''}${v.holdingsMinor !== 0n ? ' · efectivo + posiciones' : ''}`}
-                    onPress={() => router.push(`/accounts/${v.account.id}`)}
+                    subtitle={`${v.account.purpose ? PURPOSE_LABEL[v.account.purpose] : ACCOUNT_TYPE_LABELS[v.account.type]}${v.account.last4 && !hideNames ? ` ·${v.account.last4}` : ''}${v.holdingsMinor !== 0n ? ' · efectivo + posiciones' : ''}`}
+                    onPress={() => router.push(routeForAccount(v.account) as never)}
                     right={<Amount minor={v.totalMinor} currency={v.account.currency} />}
                   />
                 </View>

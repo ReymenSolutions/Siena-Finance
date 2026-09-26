@@ -1,5 +1,5 @@
 import { ACCOUNT_TYPE_LABELS, calculateAccountBalance, filterTransactions, formatMinor } from '@siena/domain';
-import { router, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { goBack } from '../../features/navigation';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -7,6 +7,7 @@ import { errorMessage } from '../../data/errors';
 import { useData, useReady } from '../../data/session';
 import { AccountForm } from '../../features/account-form';
 import { buildLookups, today } from '../../features/lookups';
+import { routeForAccount } from '../../features/obligations';
 import { TransactionRow } from '../../features/rows';
 import { ConfirmSheet, Sheet, useToast } from '../../ui/feedback';
 import { Amount, MoneyInput } from '../../ui/money';
@@ -35,6 +36,8 @@ export default function AccountDetail() {
   if (!data) return <Screen back title="Cuenta"><Loading /></Screen>;
   const { account } = data;
   if (!account) return <Screen back title="Cuenta"><Text tone="muted">Esta cuenta ya no existe.</Text></Screen>;
+  // Debts and goals have their own screens.
+  if (account.purpose) return <Redirect href={routeForAccount(account) as never} />;
   if (editing) return <AccountForm existing={account} />;
   const isCard = account.type === 'CREDIT_CARD';
   const used = isCard && data.balance < 0n ? -data.balance : 0n;

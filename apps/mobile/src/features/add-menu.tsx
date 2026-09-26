@@ -18,6 +18,7 @@ export const ADD_ACTIONS: readonly AddAction[] = [
   { id: 'expense', label: 'Gasto', glyph: '−', href: '/expense/new' },
   { id: 'income', label: 'Ingreso', glyph: '+', href: '/income/new' },
   { id: 'transfer', label: 'Transferencia', glyph: '⇄', href: '/transfer/new' },
+  { id: 'lend', label: 'Me deben', glyph: '↩', href: '/debts/new?kind=RECEIVABLE' },
   { id: 'buy', label: 'Compra de acción', glyph: '▲', href: '/investment/buy' },
   { id: 'sell', label: 'Venta de acción', glyph: '↗', href: '/investment/sell' },
   { id: 'quickExpense', label: 'Gasto rápido', glyph: 'bolt', href: '/gasto-rapido' },
@@ -29,7 +30,7 @@ export const ADD_ACTIONS: readonly AddAction[] = [
 ];
 
 /** Default layout (spec §7). Dividendo is available but not shown by default. */
-export const DEFAULT_ADD_MENU = ['quickExpense', 'expense', 'income', 'transfer', 'buy', 'sell', 'quick', 'frequent', 'voice', 'receipt'];
+export const DEFAULT_ADD_MENU = ['quickExpense', 'expense', 'income', 'transfer', 'lend', 'buy', 'sell', 'quick', 'frequent', 'voice', 'receipt'];
 
 /** Visible actions in the user's order (spec §7: "permitir personalizar estas acciones"). */
 export function useAddMenuActions(): AddAction[] {

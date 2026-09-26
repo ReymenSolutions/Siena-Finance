@@ -86,11 +86,11 @@ export default function NewTransfer() {
     <Screen back title="Transferencia" footer={<Button label="Guardar" busy={busy} disabled={!amount || !from || !to || missingReceived} onPress={save} />}>
       <MoneyInput value={amount} onChange={setAmount} autoFocus currency={source?.currency} />
       <Field label="Desde">
-        <AccountPicker accounts={data} value={from} onChange={setFrom} />
+        <AccountPicker accounts={data} value={from} onChange={setFrom} withPurpose />
       </Field>
       {source ? <Available account={source} balance={snap!.balances.get(source.id) ?? 0n} amountMinor={amountMinor} /> : null}
       <Field label="Hacia" hint={dest?.type === 'CREDIT_CARD' ? 'Pago de tarjeta: no se cuenta como gasto otra vez.' : undefined}>
-        <AccountPicker accounts={data} value={to} onChange={setTo} filter={(a) => a.id !== from} />
+        <AccountPicker accounts={data} value={to} onChange={setTo} filter={(a) => a.id !== from} withPurpose />
       </Field>
       {crossCurrency ? (
         <Field

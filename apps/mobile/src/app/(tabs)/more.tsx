@@ -6,6 +6,9 @@ import { Card, Divider, ListItem, Screen, Text } from '../../ui/primitives';
 import { usePalette } from '../../ui/theme';
 
 const ITEMS: { label: string; icon: IconName; href?: string; soon?: string }[] = [
+  { label: 'Deudas · Me deben y Debo', icon: 'wallet', href: '/debts' },
+  { label: 'Metas', icon: 'spark', href: '/goals' },
+  { label: 'Calendario', icon: 'list', href: '/calendar' },
   { label: 'Inversiones', icon: 'trend', href: '/investments' },
   { label: 'Estadísticas', icon: 'chart', href: '/stats' },
   { label: 'Cuentas', icon: 'wallet', href: '/accounts' },
@@ -15,9 +18,6 @@ const ITEMS: { label: string; icon: IconName; href?: string; soon?: string }[] =
   { label: 'Exportar CSV y PDF', icon: 'download', href: '/export' },
   { label: 'Copia de seguridad', icon: 'lock', href: '/backup' },
   { label: 'Configuración', icon: 'gear', href: '/settings' },
-  { label: 'Metas', icon: 'spark', soon: 'Alpha 0.3' },
-  { label: 'Deudas', icon: 'wallet', soon: 'Alpha 0.3' },
-  { label: 'Calendario', icon: 'list', soon: 'Alpha 0.3' },
 ];
 
 export default function More() {
@@ -38,7 +38,7 @@ export default function More() {
           </View>
         ))}
       </Card>
-      <Text variant="caption" tone="faint">Siena Alpha 0.1 · Tus datos viven en este dispositivo.</Text>
+      <Text variant="caption" tone="faint">Siena Alpha 0.3 · Tus datos viven en este dispositivo.</Text>
     </Screen>
   );
 }

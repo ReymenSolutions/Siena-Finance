@@ -428,6 +428,18 @@ CREATE TABLE merchant_rules (
 );
 `,
   },
+  {
+    version: 5,
+    name: 'account_purposes',
+    sql: `
+-- Alpha 0.3: «Me deben», «Debo» and «Metas» are accounts with a purpose, so
+-- lending, repaying and saving are ordinary transfers in the same ledger.
+ALTER TABLE accounts ADD COLUMN purpose TEXT CHECK (purpose IS NULL OR purpose IN ('RECEIVABLE', 'LOAN', 'GOAL'));
+ALTER TABLE accounts ADD COLUMN target_minor INTEGER CHECK (target_minor IS NULL OR target_minor > 0);
+ALTER TABLE accounts ADD COLUMN due_on TEXT;
+ALTER TABLE accounts ADD COLUMN installment_minor INTEGER CHECK (installment_minor IS NULL OR installment_minor > 0);
+`,
+  },
 ];
 
 export function migrate(db: SqlDriver, migrations: readonly Migration[] = MIGRATIONS): number[] {

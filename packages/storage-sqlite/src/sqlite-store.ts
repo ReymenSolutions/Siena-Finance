@@ -102,6 +102,10 @@ const ACCOUNTS = spec<Account>('accounts', [
   ['paymentDueDay', 'payment_due_day', 'int'],
   ['notes', 'notes', 'text'],
   ['archivedAt', 'archived_at', 'text'],
+  ['purpose', 'purpose', 'text'],
+  ['targetMinor', 'target_minor', 'money'],
+  ['dueOn', 'due_on', 'text'],
+  ['installmentMinor', 'installment_minor', 'money'],
 ]);
 const CATEGORIES = spec<Category>('categories', [
   ...OWNED,
