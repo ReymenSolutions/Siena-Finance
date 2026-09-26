@@ -1,0 +1,85 @@
+/*
+ * Siena web: works offline once opened (installable PWA, spec §173).
+ *
+ * - Pages: network first, so an update is picked up as soon as there is
+ *   connection; offline, the last saved app shell is served.
+ * - /_expo and /assets: content-hashed, never change → cache first.
+ * - /api/*: never touched (the server's answers must be live).
+ *
+ * Financial data is not here: it lives in the browser's own storage (SQLite
+ * on OPFS). This cache only holds the app's code, fonts and icons.
+ */
+const CACHE = 'siena-shell-v1';
+const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-180.png', '/icons/icon-192.png', '/icons/icon-512.png'];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    (async () => {
+      const cache = await caches.open(CACHE);
+      await cache.addAll(SHELL);
+      // The bundles the current page needs, so the first offline open already works.
+      const html = await (await fetch('/', { cache: 'no-store' })).text();
+      const assets = [...html.matchAll(/(?:src|href)="(\/_expo\/[^"]+)"/g)].map((m) => m[1]);
+      await cache.addAll(assets);
+      await self.skipWaiting();
+    })(),
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    (async () => {
+      for (const key of await caches.keys()) if (key !== CACHE) await caches.delete(key);
+      await self.clients.claim();
+    })(),
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname === '/healthz') return;
+
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      (async () => {
+        try {
+          const fresh = await fetch(request);
+          if (fresh.ok) (await caches.open(CACHE)).put('/', fresh.clone());
+          return fresh;
+        } catch {
+          return (await caches.match('/')) ?? Response.error();
+        }
+      })(),
+    );
+    return;
+  }
+
+  if (url.pathname.startsWith('/_expo/') || url.pathname.startsWith('/assets/')) {
+    event.respondWith(
+      (async () => {
+        const cached = await caches.match(request);
+        if (cached) return cached;
+        const fresh = await fetch(request);
+        if (fresh.ok) (await caches.open(CACHE)).put(request, fresh.clone());
+        return fresh;
+      })(),
+    );
+    return;
+  }
+
+  // Icons, manifest, favicon: serve what we have, refresh in the background.
+  event.respondWith(
+    (async () => {
+      const cached = await caches.match(request);
+      const refresh = fetch(request)
+        .then(async (fresh) => {
+          if (fresh.ok) await (await caches.open(CACHE)).put(request, fresh.clone());
+          return fresh;
+        })
+        .catch(() => undefined);
+      return cached ?? (await refresh) ?? Response.error();
+    })(),
+  );
+});

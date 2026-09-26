@@ -8,6 +8,7 @@ import type { LockTimeout, PrivacyLevel, ThemePref } from '../data/prefs';
 import { useData, useReady } from '../data/session';
 import { authenticate, lockAvailable } from '../features/lock';
 import { AccountPicker } from '../features/pickers';
+import { isInstalledWebApp, isIosBrowser } from '../features/pwa';
 import { useToast } from '../ui/feedback';
 import { MoneyInput } from '../ui/money';
 import { Banner, Button, Card, Chip, ChipGroup, Divider, Field, Input, ListItem, Loading, Row, Screen, Segmented, SectionTitle, Text, Toggle } from '../ui/primitives';
@@ -135,6 +136,17 @@ export default function Settings() {
         <Button kind="secondary" label="Agregar tipo de cambio" disabled={!rate} onPress={() => void update(async () => { await session.services.settings.addRate(session.ctx, { currency: rateCurrency, rate }); setRate(''); }, 'Tipo de cambio guardado')} />
       </Card>
       {error ? <Banner tone="negative">{error}</Banner> : null}
+
+      {Platform.OS === 'web' && !isInstalledWebApp() ? (
+        <Card>
+          <Text variant="heading">Instala Siena</Text>
+          <Text tone="muted">
+            {isIosBrowser()
+              ? 'En Safari toca Compartir y luego «Agregar a pantalla de inicio». Siena se abrirá como app y funcionará sin conexión.'
+              : 'Usa «Instalar app» en el menú del navegador. Siena se abrirá como app y funcionará sin conexión.'}
+          </Text>
+        </Card>
+      ) : null}
 
       <SectionTitle title="Tus datos" />
       <Card>

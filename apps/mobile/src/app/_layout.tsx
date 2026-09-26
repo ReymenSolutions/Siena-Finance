@@ -6,12 +6,15 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { SessionProvider, useSession } from '../data/session';
 import { LockGate } from '../features/lock';
 import { InboxSync } from '../features/inbox-sync';
+import { registerServiceWorker } from '../features/pwa';
 import { SyncAgent } from '../features/sync';
 import { NotificationPopups } from '../features/notifications';
 import { ToastProvider } from '../ui/feedback';
 import { Text } from '../ui/primitives';
 import { SienaLoader } from '../ui/SienaLoader';
 import { usePalette } from '../ui/theme';
+
+registerServiceWorker();
 
 function Gate() {
   const session = useSession();
