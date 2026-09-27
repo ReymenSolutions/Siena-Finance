@@ -10,8 +10,8 @@
  * Financial data is not here: it lives in the browser's own storage (SQLite
  * on OPFS). This cache only holds the app's code, fonts and icons.
  */
-const CACHE = 'siena-shell-v1';
-const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-180.png', '/icons/icon-192.png', '/icons/icon-512.png'];
+const CACHE = 'siena-shell-v2';
+const SHELL = ['/manifest.webmanifest', '/icons/icon-180.png', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -19,7 +19,10 @@ self.addEventListener('install', (event) => {
       const cache = await caches.open(CACHE);
       await cache.addAll(SHELL);
       // The bundles the current page needs, so the first offline open already works.
-      const html = await (await fetch('/', { cache: 'no-store' })).text();
+      const page = await fetch('/', { cache: 'no-store' });
+      if (!page.ok || page.redirected) return self.skipWaiting(); // signed out: cache on the next visit
+      await cache.put('/', page.clone());
+      const html = await page.text();
       const assets = [...html.matchAll(/(?:src|href)="(\/_expo\/[^"]+)"/g)].map((m) => m[1]);
       await cache.addAll(assets);
       await self.skipWaiting();
@@ -40,14 +43,15 @@ self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname === '/healthz') return;
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/login/') || url.pathname === '/healthz') return;
 
   if (request.mode === 'navigate') {
     event.respondWith(
       (async () => {
         try {
           const fresh = await fetch(request);
-          if (fresh.ok) (await caches.open(CACHE)).put('/', fresh.clone());
+          // Only the real app shell is kept: never the login page a signed-out visit redirects to.
+          if (fresh.ok && !fresh.redirected) (await caches.open(CACHE)).put('/', fresh.clone());
           return fresh;
         } catch {
           return (await caches.match('/')) ?? Response.error();

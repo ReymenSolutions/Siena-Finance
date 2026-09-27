@@ -1,4 +1,4 @@
-import type { z } from 'zod';
+import { z } from 'zod';
 import { DomainError } from './errors';
 
 export function parseInput<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
@@ -9,4 +9,12 @@ export function parseInput<S extends z.ZodType>(schema: S, input: unknown): z.ou
     });
   }
   return result.data;
+}
+
+/**
+ * Browsers with a strict Content-Security-Policy (no 'unsafe-eval'): Zod must not
+ * compile validators with `new Function`. Call once before any validation runs.
+ */
+export function enableJitlessValidation(): void {
+  z.config({ jitless: true });
 }

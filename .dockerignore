@@ -1,6 +1,15 @@
 **/node_modules
+**/dist
 **/dist-web
 **/.expo
 **/e2e/screenshots
+**/coverage
 .git
-deploy/siena/.env
+# Secrets never enter a build context (and so never a layer or cache).
+**/.env
+**/.env.*
+!**/.env.example
+**/*.db
+**/*.sqlite
+**/*.pem
+**/*.key

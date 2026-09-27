@@ -27,6 +27,8 @@ const warnings = [];
 // Each call is a separate browser profile: a second "device" with its own local data.
 const newDevice = async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, colorScheme: scheme, ...(httpCredentials ? { httpCredentials } : {}) });
+  // SIENA_E2E_HEADERS='{"X-Forwarded-Proto":"https"}': what the VPS proxy would add (docker test stack).
+  if (process.env.SIENA_E2E_HEADERS) await context.setExtraHTTPHeaders(JSON.parse(process.env.SIENA_E2E_HEADERS));
   const p = await context.newPage();
   p.on('pageerror', (e) => errors.push(e.message));
   // 4xx answers the app handles (e.g. a reused invitation) are logged by the browser, not app errors.

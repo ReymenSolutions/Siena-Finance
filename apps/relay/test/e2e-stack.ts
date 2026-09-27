@@ -6,6 +6,7 @@
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import type { MarketDataProvider } from '@siena/domain';
@@ -57,6 +58,17 @@ const ai: AiEngine = {
   },
 };
 const relay = createRelay({ store: new RelayStore(':memory:'), pairingCode, market, ai, allowHttp: true });
+// Plain HTTP here, so the HTTPS upgrade directive is dropped.
+const CSP = (() => {
+  try {
+    const conf = readFileSync(process.env.SIENA_SECURITY_HEADERS ?? '../../deploy/siena/security-headers.conf', 'utf8');
+    return /Content-Security-Policy "([^"]+)"/.exec(conf)?.[1]?.replace(/;\s*upgrade-insecure-requests/, '') ?? null;
+  } catch {
+    return null;
+  }
+})();
+if (!CSP) process.stderr.write('e2e stack: sin CSP (no se encontró deploy/siena/security-headers.conf)\n');
+
 const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.css': 'text/css' };
 
 createServer((req, res) => void serve(req, res)).listen(Number(portArg), () => process.stdout.write(`e2e stack on :${portArg}\n`));
@@ -72,7 +84,14 @@ async function serve(req: IncomingMessage, res: ServerResponse): Promise<void> {
   }
   try {
     const body = await readFile(path);
-    res.writeHead(200, { 'Content-Type': types[extname(path)] ?? 'application/octet-stream', 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp', 'Cross-Origin-Resource-Policy': 'same-origin' });
+    res.writeHead(200, {
+      'Content-Type': types[extname(path)] ?? 'application/octet-stream',
+      'Cross-Origin-Opener-Policy': 'same-origin',
+      'Cross-Origin-Embedder-Policy': 'require-corp',
+      'Cross-Origin-Resource-Policy': 'same-origin',
+      // The production CSP (deploy/siena/security-headers.conf), so e2e flows fail on any violation.
+      ...(CSP ? { 'Content-Security-Policy': CSP } : {}),
+    });
     res.end(body);
   } catch {
     res.writeHead(404);

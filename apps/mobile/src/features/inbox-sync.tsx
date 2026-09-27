@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { useEffect, useRef } from 'react';
 import { AppState, Platform } from 'react-native';
 import { useSession } from '../data/session';
+import { pollSecurityEvents } from './security';
 import { isPaired, registerPushToken, syncInbox } from './shortcuts-relay';
 
 const EVERY_MS = 60_000;
@@ -37,7 +38,9 @@ export function InboxSync() {
       if (stopped || !s.ctx) return;
       try {
         const r = await syncInbox(s.services, s.ctx);
-        if (r.created + r.rejected + r.tests > 0) s.refresh();
+        // Security alerts land in the personal space (the owner's own notification center).
+        const alerts = s.workspace?.kind === 'PERSONAL' && s.syncCtx ? await pollSecurityEvents(s.services, s.syncCtx).catch(() => 0) : 0;
+        if (r.created + r.rejected + r.tests + alerts > 0) s.refresh();
       } catch {
         // Offline or relay down: the events wait on the relay, nothing is lost.
       }

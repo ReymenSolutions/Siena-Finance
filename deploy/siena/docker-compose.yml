@@ -1,30 +1,50 @@
-# Siena web (PWA). Publishes only on localhost:8090; the VPS reverse proxy
-# forwards https://siena.reymen.mx to it. See deploy/siena/README.md.
+# Siena on a VPS. Only siena-web publishes a port, and only on localhost:8090:
+# the VPS reverse proxy terminates HTTPS and forwards https://tu-dominio to it.
+# See deploy/siena/README.md and docs/security.md.
+x-hardening: &hardening
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
 services:
   siena:
+    <<: *hardening
     build:
       context: ../..
       dockerfile: deploy/siena/Dockerfile
     image: siena-web:latest
     container_name: siena-web
-    restart: unless-stopped
-    env_file: .env
+    # The web container needs no secrets at all: sessions are checked by the relay.
     ports:
       - "127.0.0.1:8090:8080"
+    tmpfs:
+      - /tmp:size=16m
+    mem_limit: 128m
+    pids_limit: 100
     depends_on:
       - relay
 
-  # Buzón HTTPS para Atajos de iOS (docs/apple-pay-shortcuts.md). Sin puerto
-  # publicado: solo se llega a través de siena-web en /api/shortcuts/.
+  # API for the phone and the browser (sessions, Shortcuts, sync, prices, AI).
+  # No published port: it is only reachable through siena-web.
   relay:
+    <<: *hardening
     build:
       context: ../..
       dockerfile: deploy/siena/Dockerfile.relay
     image: siena-relay:latest
     container_name: siena-relay
-    restart: unless-stopped
+    # Only the variables the relay uses (never the whole .env).
     environment:
+      NODE_ENV: production
       SIENA_RELAY_PAIRING_CODE: ${SIENA_RELAY_PAIRING_CODE:?define SIENA_RELAY_PAIRING_CODE en .env}
+      # scrypt hash of the web password (node relay.mjs hash-password). Without it web login is disabled.
+      SIENA_WEB_PASSWORD_HASH: ${SIENA_WEB_PASSWORD_HASH:-}
+      # https://tu-dominio — browsers' Origin must match it.
+      SIENA_PUBLIC_ORIGIN: ${SIENA_PUBLIC_ORIGIN:?define SIENA_PUBLIC_ORIGIN en .env (https://tu-dominio)}
       # Opcional: precios en tiempo real y búsqueda de acciones. Sin clave se usa el cierre diario de EE. UU.
       SIENA_MARKET_FINNHUB_KEY: ${SIENA_MARKET_FINNHUB_KEY:-}
       # Opcional: Siena IA (registro en texto libre, recibos, asistente). Sin clave, la IA queda apagada.
@@ -32,6 +52,10 @@ services:
       SIENA_AI_MODEL: ${SIENA_AI_MODEL:-claude-opus-5}
     volumes:
       - siena-relay-data:/data
+    tmpfs:
+      - /tmp:size=16m
+    mem_limit: 512m
+    pids_limit: 100
 
 volumes:
   siena-relay-data:

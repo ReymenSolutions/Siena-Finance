@@ -32,9 +32,30 @@ export class RelayError extends Error {
   }
 }
 
+/**
+ * On the web build the credential is an HttpOnly session cookie set by the
+ * server (login or pairing): JavaScript never sees it. These credentials only
+ * say "use the cookie"; the check runs once per page load.
+ */
+let webSession: Promise<boolean> | null = null;
+const WEB_CREDENTIALS = (): DeviceCredentials => ({ relayUrl: window.location.origin, deviceId: 'web', deviceSecret: '' });
+const isCookie = (c: DeviceCredentials) => c.deviceSecret === '';
+
 async function readCredentials(): Promise<DeviceCredentials | null> {
+  if (Platform.OS === 'web') {
+    // Older builds kept a device secret in browser storage: drop it, the cookie replaces it.
+    await Storage.removeItemAsync(DEVICE_KEY).catch(() => undefined);
+    if (typeof window === 'undefined') return null;
+    // Offline: nothing to ask (and no failed request logged); the check runs once back online.
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
+    webSession ??= fetch(`${window.location.origin}/api/auth/v1/check`, { credentials: 'same-origin', headers: { 'x-siena-request': '1' } }).then(
+      (r) => r.status === 204,
+      () => false,
+    );
+    return (await webSession) ? WEB_CREDENTIALS() : null;
+  }
   try {
-    const raw = Platform.OS === 'web' ? await Storage.getItemAsync(DEVICE_KEY) : await SecureStore.getItemAsync(DEVICE_KEY);
+    const raw = await SecureStore.getItemAsync(DEVICE_KEY);
     return raw ? (JSON.parse(raw) as DeviceCredentials) : null;
   } catch {
     return null;
@@ -42,15 +63,17 @@ async function readCredentials(): Promise<DeviceCredentials | null> {
 }
 
 async function writeCredentials(value: DeviceCredentials | null): Promise<void> {
-  const raw = value ? JSON.stringify(value) : null;
   if (Platform.OS === 'web') {
-    if (raw) await Storage.setItemAsync(DEVICE_KEY, raw);
-    else await Storage.removeItemAsync(DEVICE_KEY);
-  } else if (raw) {
-    await SecureStore.setItemAsync(DEVICE_KEY, raw, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
-  } else {
-    await SecureStore.deleteItemAsync(DEVICE_KEY);
+    webSession = null;
+    return;
   }
+  if (value) await SecureStore.setItemAsync(DEVICE_KEY, JSON.stringify(value), { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
+  else await SecureStore.deleteItemAsync(DEVICE_KEY);
+}
+
+/** How a call proves who it is: the keychain secret, or the browser's session cookie. */
+function authFor(c: DeviceCredentials): { auth?: string; headers?: Record<string, string>; credentials?: RequestCredentials } {
+  return isCookie(c) ? { headers: { 'x-siena-request': '1' }, credentials: 'same-origin' } : { auth: `Device ${c.deviceId}.${c.deviceSecret}` };
 }
 
 /** `https://siena.tu-dominio` (no trailing slash). On the web build, the same origin serves the relay. */
@@ -68,22 +91,30 @@ export function normalizeRelayUrl(input: string): string {
   return url;
 }
 
-async function request<T>(url: string, init: RequestInit & { auth?: string } = {}): Promise<T> {
+async function request<T>(url: string, init: RequestInit & { auth?: string; timeoutMs?: number } = {}): Promise<T> {
+  const { auth, timeoutMs = 30_000, ...rest } = init;
+  // No call may hang forever (a dead network would otherwise block sync or a form).
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   let res: Response;
   try {
     res = await fetch(url, {
-      ...init,
+      ...rest,
+      signal: controller.signal,
       headers: {
         accept: 'application/json',
-        ...(init.body ? { 'content-type': 'application/json' } : {}),
-        ...(init.auth ? { authorization: init.auth } : {}),
-        ...(init.headers as Record<string, string> | undefined),
+        ...(rest.body ? { 'content-type': 'application/json' } : {}),
+        ...(auth ? { authorization: auth } : {}),
+        ...(rest.headers as Record<string, string> | undefined),
       },
     });
   } catch {
-    throw new RelayError(0, 'No pudimos conectar con el servidor de Siena. Revisa tu conexión y la dirección.');
+    throw new RelayError(0, controller.signal.aborted ? 'El servidor de Siena tardó demasiado en responder. Intenta de nuevo.' : 'No pudimos conectar con el servidor de Siena. Revisa tu conexión y la dirección.');
+  } finally {
+    clearTimeout(timer);
   }
   const body = (await res.json().catch(() => ({}))) as { message?: string };
+  if (res.status === 401 && Platform.OS === 'web') webSession = null;
   if (!res.ok) throw new RelayError(res.status, body.message ?? `Error ${res.status}`);
   return body as T;
 }
@@ -91,21 +122,22 @@ async function request<T>(url: string, init: RequestInit & { auth?: string } = {
 async function deviceCall<T>(path: string, init: RequestInit = {}): Promise<T> {
   const creds = await readCredentials();
   if (!creds) throw new RelayError(401, 'Este teléfono aún no está conectado al servidor de Siena');
-  return request<T>(`${creds.relayUrl}${API}${path}`, { ...init, auth: `Device ${creds.deviceId}.${creds.deviceSecret}` });
+  const a = authFor(creds);
+  return request<T>(`${creds.relayUrl}${API}${path}`, { ...init, ...a, headers: { ...(init.headers as Record<string, string> | undefined), ...a.headers } });
 }
 
 /** Market data (Alpha 0.4) through the same paired device credentials. */
 export async function marketCall<T>(path: string): Promise<T> {
   const creds = await readCredentials();
   if (!creds) throw new RelayError(401, 'Este teléfono aún no está conectado al servidor de Siena');
-  return request<T>(`${creds.relayUrl}/api/market/v1${path}`, { auth: `Device ${creds.deviceId}.${creds.deviceSecret}` });
+  return request<T>(`${creds.relayUrl}/api/market/v1${path}`, authFor(creds));
 }
 
 /** Siena AI (Alpha 0.2) through the same paired device credentials. */
 export async function aiCall<T>(path: string, body: unknown): Promise<T> {
   const creds = await readCredentials();
   if (!creds) throw new RelayError(401, 'Este teléfono aún no está conectado al servidor de Siena');
-  return request<T>(`${creds.relayUrl}/api/ai/v1${path}`, { method: 'POST', body: JSON.stringify(body), auth: `Device ${creds.deviceId}.${creds.deviceSecret}` });
+  return request<T>(`${creds.relayUrl}/api/ai/v1${path}`, { method: 'POST', body: JSON.stringify(body), timeoutMs: 150_000, ...authFor(creds) });
 }
 
 /** The phone's own server credential (from pairing), if any. */
@@ -118,13 +150,29 @@ export async function credentialCall<T>(creds: DeviceCredentials, path: string, 
   return request<T>(`${creds.relayUrl}${path}`, {
     method: init.method ?? 'GET',
     ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
-    auth: `Device ${creds.deviceId}.${creds.deviceSecret}`,
+    timeoutMs: 90_000,
+    ...authFor(creds),
   });
 }
 
 /** Accepts a shared-space invitation: the server returns a credential valid only for that space. */
 export async function joinSpaceRequest(relayUrl: string, code: string, name: string): Promise<{ spaceId: string; role: 'EDITOR' | 'VIEWER'; deviceId: string; deviceSecret: string }> {
   return request(`${normalizeRelayUrl(relayUrl)}/api/sync/v1/join`, { method: 'POST', body: JSON.stringify({ code, name }) });
+}
+
+/** Sessions and security alerts (the owner's phones and browsers). */
+export async function authCall<T>(path: string, init: { method?: 'GET' | 'POST' | 'DELETE' } = {}): Promise<T> {
+  const creds = await readCredentials();
+  if (!creds) throw new RelayError(401, 'Este dispositivo aún no está conectado al servidor de Siena');
+  return request<T>(`${creds.relayUrl}/api/auth/v1${path}`, { method: init.method ?? 'GET', ...authFor(creds) });
+}
+
+/** A paired phone replaces its own secret (the old one stops working at once). */
+export async function rotateDeviceSecret(): Promise<void> {
+  const creds = await readCredentials();
+  if (!creds || isCookie(creds)) return;
+  const res = await authCall<{ deviceId: string; deviceSecret: string }>('/sessions/current/rotate', { method: 'POST' });
+  await writeCredentials({ ...creds, deviceId: res.deviceId, deviceSecret: res.deviceSecret });
 }
 
 /** Encrypted sync (Alpha 0.5): the server only ever sees sealed envelopes. */
@@ -134,7 +182,8 @@ export async function syncCall<T>(path: string, init: { method?: 'GET' | 'PUT'; 
   return request<T>(`${creds.relayUrl}/api/sync/v1${path}`, {
     method: init.method ?? 'GET',
     ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
-    auth: `Device ${creds.deviceId}.${creds.deviceSecret}`,
+    timeoutMs: 90_000,
+    ...authFor(creds),
   });
 }
 
@@ -156,15 +205,22 @@ export function deviceName(): string {
 /** One-time pairing with the code configured on the server. */
 export async function pairDevice(relayUrl: string, pairingCode: string, name: string): Promise<void> {
   const url = normalizeRelayUrl(relayUrl);
-  const res = await request<{ deviceId: string; deviceSecret: string }>(`${url}${API}/devices`, {
+  const web = Platform.OS === 'web';
+  const res = await request<{ deviceId: string; deviceSecret?: string }>(`${url}${API}/devices`, {
     method: 'POST',
-    headers: { 'x-siena-pairing-code': pairingCode.trim() },
+    // A browser asks for an HttpOnly cookie instead of a secret it would have to store.
+    headers: { 'x-siena-pairing-code': pairingCode.trim(), ...(web ? { 'x-siena-web': '1', 'x-siena-request': '1' } : {}) },
+    ...(web ? { credentials: 'same-origin' as const } : {}),
     body: JSON.stringify({ name }),
   });
-  await writeCredentials({ relayUrl: url, deviceId: res.deviceId, deviceSecret: res.deviceSecret });
+  await writeCredentials(web ? null : { relayUrl: url, deviceId: res.deviceId, deviceSecret: res.deviceSecret ?? '' });
 }
 
 export async function forgetDevice(): Promise<void> {
+  if (Platform.OS === 'web') {
+    // Ends the session on the server and clears the cookie.
+    await request(`${window.location.origin}/api/auth/v1/logout`, { method: 'POST', headers: { 'x-siena-request': '1' }, credentials: 'same-origin' }).catch(() => undefined);
+  }
   await writeCredentials(null);
 }
 

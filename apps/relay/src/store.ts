@@ -14,6 +14,14 @@ CREATE TABLE IF NOT EXISTS devices (
   push_token TEXT,
   -- Set for devices that joined through an invitation: they only reach that shared space.
   space_id TEXT,
+  -- 'app' (paired phone, secret in its keychain) or 'web' (browser session, secret in an HttpOnly cookie).
+  kind TEXT NOT NULL DEFAULT 'app' CHECK (kind IN ('app', 'web')),
+  label TEXT,
+  expires_at TEXT,
+  rotated_at TEXT,
+  -- The previous secret stays valid a few seconds after a rotation (requests already in flight).
+  prev_secret_hash TEXT,
+  prev_valid_until TEXT,
   created_at TEXT NOT NULL,
   last_seen_at TEXT,
   revoked_at TEXT
@@ -92,6 +100,14 @@ export interface DeviceRow {
   secret_hash: string;
   push_token: string | null;
   space_id: string | null;
+  kind: 'app' | 'web';
+  label: string | null;
+  created_at: string;
+  last_seen_at: string | null;
+  expires_at: string | null;
+  rotated_at: string | null;
+  prev_secret_hash: string | null;
+  prev_valid_until: string | null;
   revoked_at: string | null;
 }
 
@@ -120,7 +136,15 @@ export type RelayAuditAction =
   | 'SPACE_INVITE_CREATED'
   | 'SPACE_JOINED'
   | 'SPACE_MEMBER_REMOVED'
-  | 'SPACE_ROLE_CHANGED';
+  | 'SPACE_ROLE_CHANGED'
+  | 'LOGIN_SUCCEEDED'
+  | 'LOGIN_FAILED'
+  | 'LOGIN_LOCKED'
+  | 'LOGOUT'
+  | 'DEVICE_REVOKED'
+  | 'DEVICE_SECRET_ROTATED'
+  | 'VAULT_DELETED'
+  | 'SPACE_DELETED';
 
 export type SpaceRole = 'EDITOR' | 'VIEWER';
 
@@ -146,6 +170,11 @@ export class RelayStore {
   private migrate(): void {
     const columns = (table: string) => (this.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
     if (columns('devices').length > 0 && !columns('devices').includes('space_id')) this.db.exec('ALTER TABLE devices ADD COLUMN space_id TEXT');
+    if (columns('devices').length > 0 && !columns('devices').includes('kind')) {
+      this.db.exec(`ALTER TABLE devices ADD COLUMN kind TEXT NOT NULL DEFAULT 'app' CHECK (kind IN ('app', 'web'));
+        ALTER TABLE devices ADD COLUMN label TEXT; ALTER TABLE devices ADD COLUMN expires_at TEXT; ALTER TABLE devices ADD COLUMN rotated_at TEXT;
+        ALTER TABLE devices ADD COLUMN prev_secret_hash TEXT; ALTER TABLE devices ADD COLUMN prev_valid_until TEXT;`);
+    }
     if (columns('space_members').length > 0 && !columns('space_members').includes('role')) {
       this.db.exec("ALTER TABLE space_members ADD COLUMN role TEXT NOT NULL DEFAULT 'EDITOR' CHECK (role IN ('EDITOR', 'VIEWER'))");
       this.db.exec("ALTER TABLE space_invites ADD COLUMN role TEXT NOT NULL DEFAULT 'EDITOR' CHECK (role IN ('EDITOR', 'VIEWER'))");
@@ -169,12 +198,42 @@ export class RelayStore {
     return this.db.prepare('SELECT action, device_id, integration_id FROM audit ORDER BY id').all() as never;
   }
 
-  insertDevice(d: { id: string; name: string; secretHash: string; at: string; spaceId?: string }): void {
-    this.db.prepare('INSERT INTO devices (id, name, secret_hash, space_id, created_at) VALUES (?, ?, ?, ?, ?)').run(d.id, d.name, d.secretHash, d.spaceId ?? null, d.at);
+  insertDevice(d: { id: string; name: string; secretHash: string; at: string; spaceId?: string; kind?: 'app' | 'web'; label?: string; expiresAt?: string }): void {
+    this.db
+      .prepare('INSERT INTO devices (id, name, secret_hash, space_id, kind, label, expires_at, rotated_at, last_seen_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(d.id, d.name, d.secretHash, d.spaceId ?? null, d.kind ?? 'app', d.label ?? null, d.expiresAt ?? null, d.at, d.at, d.at);
+  }
+
+  /** New secret; the old one keeps working until `prevValidUntil` (requests already in flight). */
+  rotateDeviceSecret(id: string, newHash: string, prevValidUntil: string, at: string): void {
+    this.db.prepare('UPDATE devices SET prev_secret_hash = secret_hash, prev_valid_until = ?, secret_hash = ?, rotated_at = ? WHERE id = ?').run(prevValidUntil, newHash, at, id);
+  }
+
+  revokeDevice(id: string, at: string): boolean {
+    return Number(this.db.prepare('UPDATE devices SET revoked_at = ?, push_token = NULL WHERE id = ? AND revoked_at IS NULL').run(at, id).changes) > 0;
+  }
+
+  /** The owner's own devices and browser sessions (not guests of shared spaces). */
+  ownerDevices(): DeviceRow[] {
+    return this.db.prepare('SELECT * FROM devices WHERE space_id IS NULL AND revoked_at IS NULL ORDER BY COALESCE(last_seen_at, created_at) DESC').all() as unknown as DeviceRow[];
+  }
+
+  /** Security-relevant events after `afterId` (no payloads, no secrets). */
+  securityEvents(afterId: number, actions: readonly string[], limit = 50): { id: number; at: string; action: string; device_id: string | null; device_name: string | null; device_label: string | null }[] {
+    return this.db
+      .prepare(
+        `SELECT a.id, a.at, a.action, a.device_id, d.name AS device_name, d.label AS device_label FROM audit a LEFT JOIN devices d ON d.id = a.device_id
+         WHERE a.id > ? AND a.action IN (${actions.map(() => '?').join(', ')}) ORDER BY a.id LIMIT ?`,
+      )
+      .all(afterId, ...actions, limit) as never;
+  }
+
+  lastAuditId(): number {
+    return (this.db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM audit').get() as { id: number }).id;
   }
 
   device(id: string): DeviceRow | undefined {
-    return this.db.prepare('SELECT id, name, secret_hash, push_token, space_id, revoked_at FROM devices WHERE id = ?').get(id) as DeviceRow | undefined;
+    return this.db.prepare('SELECT * FROM devices WHERE id = ?').get(id) as DeviceRow | undefined;
   }
 
   touchDevice(id: string, at: string): void {
@@ -360,8 +419,24 @@ export class RelayStore {
   }
 
   /** Retention: undelivered events and replay memory live 30 days at most. */
-  purge(before: string): void {
-    this.db.prepare('DELETE FROM inbox WHERE received_at < ?').run(before);
-    this.db.prepare('DELETE FROM seen_events WHERE seen_at < ?').run(before);
+  /**
+   * Retention: undelivered purchases 30 days; replay memory (event ids only)
+   * 400 days, so a captured Shortcut request cannot be replayed later; audit
+   * 1 year; expired sessions and idle devices are revoked.
+   */
+  purge(now: Date, idle: { webMs: number; appMs: number }): void {
+    const ago = (ms: number) => new Date(now.getTime() - ms).toISOString();
+    const at = now.toISOString();
+    this.db.prepare('DELETE FROM inbox WHERE received_at < ?').run(ago(30 * 86_400_000));
+    this.db.prepare('DELETE FROM seen_events WHERE seen_at < ?').run(ago(400 * 86_400_000));
+    this.db.prepare('DELETE FROM audit WHERE at < ?').run(ago(365 * 86_400_000));
+    this.db
+      .prepare(
+        `UPDATE devices SET revoked_at = ?, push_token = NULL WHERE revoked_at IS NULL AND (
+           (expires_at IS NOT NULL AND expires_at < ?)
+           OR (kind = 'web' AND COALESCE(last_seen_at, created_at) < ?)
+           OR (kind = 'app' AND COALESCE(last_seen_at, created_at) < ?))`,
+      )
+      .run(at, at, ago(idle.webMs), ago(idle.appMs));
   }
 }
