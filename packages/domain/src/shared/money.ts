@@ -49,8 +49,10 @@ export function parseMoney(input: string | number, currency: CurrencyCode): Mone
   if (!match) {
     throw new DomainError('VALIDATION_FAILED', 'Monto inválido');
   }
-  const whole = match[1]!;
+  const whole = match[1]!.replace(/^0+(?=\d)/, '');
   const fraction = match[2] ?? '';
+  // Up to 999 billones: far beyond any personal account, and always inside SQLite's 64-bit integers.
+  if (whole.length > 15) throw new DomainError('VALIDATION_FAILED', 'El monto es demasiado grande');
   if (fraction.length > exponent) {
     throw new DomainError('VALIDATION_FAILED', `El monto admite como máximo ${exponent} decimales`);
   }

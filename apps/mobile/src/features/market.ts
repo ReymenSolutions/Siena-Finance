@@ -1,0 +1,170 @@
+import type { AccessContext, FxQuote, MarketDataProvider, MarketQuote, SienaServices, SymbolMatch } from '@siena/domain';
+import Storage from 'expo-sqlite/kv-store';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSession } from '../data/session';
+import { isPaired, marketCall } from './shortcuts-relay';
+
+/** The Siena server's market endpoints; its providers' keys never reach the phone. */
+export const serverMarket: MarketDataProvider = {
+  async getQuotes(symbols) {
+    const out: MarketQuote[] = [];
+    for (let i = 0; i < symbols.length; i += 50) {
+      const chunk = symbols.slice(i, i + 50).join(',');
+      out.push(...(await marketCall<{ quotes: MarketQuote[] }>(`/quotes?symbols=${encodeURIComponent(chunk)}`)).quotes);
+    }
+    return out;
+  },
+  async searchSymbol(query) {
+    return (await marketCall<{ results: SymbolMatch[] }>(`/search?q=${encodeURIComponent(query)}`)).results;
+  },
+  async getExchangeRates(base, currencies) {
+    return (await marketCall<{ rates: FxQuote[] }>(`/fx?base=${base}&currencies=${currencies.join(',')}`)).rates;
+  },
+};
+
+const LAST = 'siena.market.lastRefresh';
+const AUTO = 'siena.market.auto';
+const EVERY_MS = 15 * 60_000;
+
+export function marketAutoEnabled(): boolean {
+  try {
+    return Storage.getItemSync(AUTO) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+export function setMarketAuto(on: boolean): void {
+  Storage.setItemSync(AUTO, on ? '1' : '0');
+}
+
+export function lastMarketRefresh(): string | null {
+  try {
+    return Storage.getItemSync(LAST);
+  } catch {
+    return null;
+  }
+}
+
+export interface MarketRefreshResult {
+  readonly prices: number;
+  readonly rates: number;
+  readonly problems: readonly string[];
+  readonly at: string;
+}
+
+let inFlight: Promise<MarketRefreshResult | null> | null = null;
+
+/**
+ * Updates exchange rates and the prices of your positions and favorites from
+ * the Siena server. Throttled to once every 15 minutes unless `force`. Without
+ * a paired server (or offline) it does nothing: the last known values stay.
+ */
+export function refreshMarket(services: SienaServices, ctx: AccessContext, { force = false } = {}): Promise<MarketRefreshResult | null> {
+  inFlight ??= (async () => {
+    try {
+      if (!(await isPaired())) return null;
+      const last = lastMarketRefresh();
+      if (!force && last && Date.now() - Date.parse(last) < EVERY_MS) return null;
+      const problems: string[] = [];
+      let rates = 0;
+      let prices = 0;
+      try {
+        rates = (await services.market.refreshRates(ctx, serverMarket)).updated;
+      } catch (e) {
+        problems.push(e instanceof Error ? e.message : 'Tipos de cambio no disponibles');
+      }
+      try {
+        const q = await services.market.refreshQuotes(ctx, serverMarket);
+        prices = q.updated + q.unchanged;
+        if (q.missing.length) problems.push(`Sin precio para ${q.missing.join(', ')}`);
+      } catch (e) {
+        problems.push(e instanceof Error ? e.message : 'Precios no disponibles');
+      }
+      const at = new Date().toISOString();
+      if (problems.length < 2) Storage.setItemSync(LAST, at);
+      return { prices, rates, problems, at };
+    } finally {
+      inFlight = null;
+    }
+  })();
+  return inFlight;
+}
+
+/** Refreshes on focus (throttled) when automatic prices are on. */
+export function useMarketAutoRefresh(): void {
+  const session = useSession();
+  const ref = useRef(session);
+  useEffect(() => {
+    ref.current = session;
+  });
+  useFocusEffect(
+    useCallback(() => {
+      const s = ref.current;
+      if (s.status !== 'ready' || !s.ctx || !marketAutoEnabled()) return;
+      void refreshMarket(s.services, s.ctx)
+        .then((r) => {
+          if (r && r.prices + r.rates > 0) ref.current.refresh();
+        })
+        .catch(() => undefined);
+    }, []),
+  );
+}
+
+/** Manual «Actualizar precios» with its own busy/result state. */
+export function useMarketRefresh() {
+  const session = useSession();
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<MarketRefreshResult | null>(null);
+  const run = useCallback(async () => {
+    if (!session.ctx) return;
+    setBusy(true);
+    try {
+      const r = await refreshMarket(session.services, session.ctx, { force: true });
+      setResult(r);
+      session.refresh();
+    } finally {
+      setBusy(false);
+    }
+  }, [session]);
+  return { busy, result, run };
+}
+
+/**
+ * While typing a ticker: company matches (buy form) and the current market
+ * price for the typed symbol. Debounced; silent when offline or unpaired.
+ */
+export function useTickerLookup(symbol: string, { search }: { search: boolean }) {
+  const [paired, setPaired] = useState<boolean | null>(null);
+  const [matches, setMatches] = useState<SymbolMatch[]>([]);
+  const [quote, setQuote] = useState<MarketQuote | null>(null);
+  useEffect(() => {
+    void isPaired().then(setPaired);
+  }, []);
+  useEffect(() => {
+    const s = symbol.trim().toUpperCase();
+    if (!paired || !s) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      if (search) {
+        void serverMarket
+          .searchSymbol(s)
+          .then((r) => !cancelled && setMatches(r.slice(0, 6)))
+          .catch(() => !cancelled && setMatches([]));
+      }
+      if (/^[A-Z0-9.\-^=]{1,15}$/.test(s)) {
+        void serverMarket
+          .getQuotes([s])
+          .then((r) => !cancelled && setQuote(r[0] ?? null))
+          .catch(() => !cancelled && setQuote(null));
+      }
+    }, 450);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [symbol, paired, search]);
+  const s = symbol.trim().toUpperCase();
+  return { paired, matches: s ? matches : [], quote: quote && quote.symbol === s ? quote : null };
+}

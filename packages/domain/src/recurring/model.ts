@@ -39,4 +39,11 @@ export interface RecurringRule extends SyncMetadata, WorkspaceOwned {
   /** Shown in "Suscripciones" (spec §37). */
   readonly isSubscription: boolean;
   readonly isActive: boolean;
+  /**
+   * Charged automatically by the bank (payroll deduction, direct debit): each
+   * occurrence on or after `autoPostSince` is recorded by itself when due,
+   * without asking. Otherwise every occurrence waits to be confirmed.
+   */
+  readonly autoPost: boolean;
+  readonly autoPostSince: LocalDate | null;
 }

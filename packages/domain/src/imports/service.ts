@@ -15,10 +15,16 @@ import { formatMoneyLabel, parseMoney } from '../shared/money';
 import { newSyncMetadata } from '../shared/sync';
 import { parseInput } from '../shared/validation';
 import type { NormalizedMerchant } from './merchant';
-import { DEFAULT_AUTO_CONFIRM_THRESHOLD, classifyMerchant, merchantKey, normalizeMerchantName } from './merchant';
+import { DEFAULT_AUTO_CONFIRM_THRESHOLD, classifyMerchant, merchantKey, normalizeMerchantName, ruleMatches } from './merchant';
 import type { MerchantRule, ShortcutIntegration, TransactionImport } from './model';
 import type { ParsedShortcutEvent } from './schemas';
 import { parseShortcutEvent, safeText } from './schemas';
+
+const merchantRuleInput = z.object({
+  merchant: z.string().trim().min(1, 'Escribe el comercio').max(120),
+  categoryId: z.string(),
+  applyToExisting: z.boolean().default(false),
+});
 
 /** Same amount and merchant from the same integration this close together is the same purchase. */
 export const SECONDARY_DEDUPE_WINDOW_MS = 2 * 60_000;
@@ -234,7 +240,83 @@ export class TransactionImportService {
 
   async merchantRules(ctx: AccessContext): Promise<MerchantRule[]> {
     requireScope(ctx, 'categories:read');
-    return (await this.deps.store.forWorkspace(ctx).merchantRules.list()).filter((r) => r.deletedAt === null);
+    return (await this.deps.store.forWorkspace(ctx).merchantRules.list())
+      .filter((r) => r.deletedAt === null)
+      .sort((a, b) => Number(b.source === 'USER') - Number(a.source === 'USER') || a.normalizedMerchant.localeCompare(b.normalizedMerchant));
+  }
+
+  /**
+   * «Reglas de categorización»: creates or edits a rule «when the merchant
+   * says X, the category is Y». It matches the whole name or whole words in
+   * it («oxxo» also matches «OXXO INSURGENTES 12»). With `applyToExisting`,
+   * past expenses that match are recategorized too.
+   */
+  async saveMerchantRule(
+    ctx: AccessContext,
+    input: z.input<typeof merchantRuleInput>,
+    id: MerchantRuleId | null = null,
+  ): Promise<{ rule: MerchantRule; recategorized: number }> {
+    requireScope(ctx, 'categories:write');
+    const data = parseInput(merchantRuleInput, input);
+    const repos = this.deps.store.forWorkspace(ctx);
+    const pattern = merchantKey(data.merchant);
+    if (pattern.length < 2) throw new DomainError('VALIDATION_FAILED', 'Escribe el nombre del comercio (al menos 2 letras o números)');
+    const category = await repos.categories.get(data.categoryId as CategoryId);
+    if (!category || category.deletedAt !== null || category.kind !== 'EXPENSE') throw new DomainError('VALIDATION_FAILED', 'Elige una categoría de gasto');
+    const all = await repos.merchantRules.list();
+    const current = id ? all.find((r) => r.id === id && r.deletedAt === null) : null;
+    if (id && !current) throw new DomainError('NOT_FOUND', 'Regla no encontrada');
+    const samePattern = all.find((r) => r.pattern === pattern && r.id !== id);
+    if (samePattern && samePattern.deletedAt === null && current) throw new DomainError('CONFLICT', `Ya tienes una regla para «${samePattern.normalizedMerchant}»`);
+    const name = data.merchant.trim().replace(/\s+/g, ' ');
+    return this.deps.store.atomically(async () => {
+      // One rule per merchant: a new rule for a merchant that already has (or had) one updates it.
+      // Editing into a pattern that a deleted rule still holds (UNIQUE per space): revive that one instead.
+      const target = samePattern ?? current ?? null;
+      if (current && samePattern) {
+        await repos.merchantRules.save(touch(current, this.deps.clock, { deletedAt: this.deps.clock.now().toISOString() }));
+      }
+      let rule: MerchantRule;
+      if (target) {
+        rule = touch(target, this.deps.clock, { pattern, normalizedMerchant: name, categoryId: category.id, source: 'USER', deletedAt: null });
+        await repos.merchantRules.save(rule);
+        await recordAudit(this.deps, ctx, repos, 'UPDATE', 'merchant_rule', rule.id);
+      } else {
+        rule = {
+          id: this.deps.ids.next() as MerchantRuleId,
+          workspaceId: ctx.workspaceId,
+          createdBy: ctx.userId,
+          pattern,
+          normalizedMerchant: name,
+          categoryId: category.id,
+          source: 'USER',
+          hits: 0,
+          ...newSyncMetadata(this.deps.clock),
+        };
+        await repos.merchantRules.save(rule);
+        await recordAudit(this.deps, ctx, repos, 'CREATE', 'merchant_rule', rule.id);
+      }
+      let recategorized = 0;
+      if (data.applyToExisting) {
+        requireScope(ctx, 'transactions:write');
+        for (const tx of await repos.transactions.query({})) {
+          if (tx.type !== 'EXPENSE' || !tx.merchantName || tx.categoryId === category.id) continue;
+          if (!ruleMatches(pattern, merchantKey(tx.merchantName))) continue;
+          await this.transactions.updateTransaction(ctx, tx.id, { categoryId: category.id });
+          recategorized++;
+        }
+      }
+      return { rule, recategorized };
+    });
+  }
+
+  async deleteMerchantRule(ctx: AccessContext, id: MerchantRuleId): Promise<void> {
+    requireScope(ctx, 'categories:write');
+    const repos = this.deps.store.forWorkspace(ctx);
+    const rule = await repos.merchantRules.get(id);
+    if (!rule || rule.deletedAt !== null) throw new DomainError('NOT_FOUND', 'Regla no encontrada');
+    await repos.merchantRules.save(touch(rule, this.deps.clock, { deletedAt: this.deps.clock.now().toISOString() }));
+    await recordAudit(this.deps, ctx, repos, 'DELETE', 'merchant_rule', id);
   }
 
   private async learn(ctx: AccessContext, repos: WorkspaceRepositories, merchantName: string, rawMerchant: string | null, categoryId: CategoryId): Promise<void> {

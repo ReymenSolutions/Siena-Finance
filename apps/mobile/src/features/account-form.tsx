@@ -99,9 +99,12 @@ export function AccountForm({ existing, initialType }: { existing?: Account; ini
       <Field label="Banco o institución" hint="Opcional">
         <Input value={institution} onChangeText={setInstitution} placeholder="BBVA, GBM…" />
       </Field>
-      <Field label="Últimos 4 dígitos" hint="Opcional. Nunca pedimos el número completo, CVV ni NIP.">
-        <Input value={last4} onChangeText={(t) => setLast4(t.replace(/\D/g, '').slice(0, 4))} keyboardType="number-pad" placeholder="1234" maxLength={4} />
-      </Field>
+      {/* Minimization: new accounts no longer ask for card digits; an older value can be cleared. */}
+      {existing?.last4 ? (
+        <Field label="Últimos 4 dígitos" hint="Siena no los necesita: puedes borrarlos. Nunca pedimos el número completo, CVV ni NIP.">
+          <Input value={last4} onChangeText={(t) => setLast4(t.replace(/\D/g, '').slice(0, 4))} keyboardType="number-pad" placeholder="1234" maxLength={4} />
+        </Field>
+      ) : null}
       {isCard ? (
         <>
           <Field label="Límite de crédito">
@@ -109,10 +112,10 @@ export function AccountForm({ existing, initialType }: { existing?: Account; ini
           </Field>
           <Row gap={space.md}>
             <View style={{ flex: 1 }}>
-              <Field label="Día de corte"><Input value={statementDay} onChangeText={(t) => setStatementDay(t.replace(/\D/g, '').slice(0, 2))} keyboardType="number-pad" placeholder="18" /></Field>
+              <Field label="Día de corte"><Input accessibilityLabel="Día de corte" value={statementDay} onChangeText={(t) => setStatementDay(t.replace(/\D/g, '').slice(0, 2))} keyboardType="number-pad" placeholder="18" /></Field>
             </View>
             <View style={{ flex: 1 }}>
-              <Field label="Día límite de pago"><Input value={dueDay} onChangeText={(t) => setDueDay(t.replace(/\D/g, '').slice(0, 2))} keyboardType="number-pad" placeholder="5" /></Field>
+              <Field label="Día límite de pago"><Input accessibilityLabel="Día límite de pago" value={dueDay} onChangeText={(t) => setDueDay(t.replace(/\D/g, '').slice(0, 2))} keyboardType="number-pad" placeholder="5" /></Field>
             </View>
           </Row>
         </>

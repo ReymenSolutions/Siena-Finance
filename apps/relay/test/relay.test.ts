@@ -213,9 +213,12 @@ describe('relay: transport and hygiene', () => {
     await r.purchase(on.token, { eventId: 'evt-000000018', amount: '349.90', currency: 'MXN', merchant: 'Costco' });
     await r.purchase(off.token, { eventId: 'evt-000000019', amount: 1 });
     await r.purchase(on.token, { eventId: 'evt-000000018', amount: '349.90', currency: 'MXN', merchant: 'Costco' });
-    expect(r.pushes).toEqual([
-      { to: 'ExponentPushToken[abcdefghijklmnop]', title: 'Siena detectó un gasto de $349.90 MXN', body: 'Costco · Toca para revisar', data: { url: 'siena://review/event/evt-000000018' } },
-    ]);
+    // Discreet by default: no amount or merchant on a possibly locked screen.
+    expect(r.pushes).toEqual([{ to: 'ExponentPushToken[abcdefghijklmnop]', title: 'Siena', body: 'Tienes un gasto nuevo para revisar.', data: { url: 'siena://review/event/evt-000000018' } }]);
+    // Details only if the owner turns discreet mode off.
+    await r.call('PUT', '/devices/push-token', { auth: device, body: { expoPushToken: 'ExponentPushToken[abcdefghijklmnop]', discreet: false } });
+    await r.purchase(on.token, { eventId: 'evt-000000021', amount: '349.90', currency: 'MXN', merchant: 'Costco' });
+    expect(r.pushes[1]).toMatchObject({ title: 'Siena detectó un gasto de $349.90 MXN', body: 'Costco · Toca para revisar' });
   });
 });
 

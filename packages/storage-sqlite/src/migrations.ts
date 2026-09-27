@@ -428,6 +428,36 @@ CREATE TABLE merchant_rules (
 );
 `,
   },
+  {
+    version: 5,
+    name: 'account_purposes',
+    sql: `
+-- Alpha 0.3: «Me deben», «Debo» and «Metas» are accounts with a purpose, so
+-- lending, repaying and saving are ordinary transfers in the same ledger.
+ALTER TABLE accounts ADD COLUMN purpose TEXT CHECK (purpose IS NULL OR purpose IN ('RECEIVABLE', 'LOAN', 'GOAL'));
+ALTER TABLE accounts ADD COLUMN target_minor INTEGER CHECK (target_minor IS NULL OR target_minor > 0);
+ALTER TABLE accounts ADD COLUMN due_on TEXT;
+ALTER TABLE accounts ADD COLUMN installment_minor INTEGER CHECK (installment_minor IS NULL OR installment_minor > 0);
+`,
+  },
+  {
+    version: 6,
+    name: 'recurring_auto_post',
+    sql: `
+-- Payroll deductions and direct debits: occurrences recorded by themselves when due.
+ALTER TABLE recurring_rules ADD COLUMN auto_post INTEGER NOT NULL DEFAULT 0 CHECK (auto_post IN (0, 1));
+ALTER TABLE recurring_rules ADD COLUMN auto_post_since TEXT;
+`,
+  },
+  {
+    version: 7,
+    name: 'loan_interest',
+    sql: `
+-- Loans with an interest rate: each payment first adds the interest accrued since the last movement.
+ALTER TABLE accounts ADD COLUMN interest_rate_bps INTEGER CHECK (interest_rate_bps IS NULL OR interest_rate_bps BETWEEN 0 AND 20000);
+ALTER TABLE accounts ADD COLUMN interest_vat INTEGER NOT NULL DEFAULT 0 CHECK (interest_vat IN (0, 1));
+`,
+  },
 ];
 
 export function migrate(db: SqlDriver, migrations: readonly Migration[] = MIGRATIONS): number[] {

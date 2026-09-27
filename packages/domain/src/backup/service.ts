@@ -1,3 +1,4 @@
+import { newSyncMetadata } from '../shared/sync';
 import type { AccessContext } from '../access/access-context';
 import { requireScope } from '../access/access-context';
 import { replayPositions } from '../investments/engine';
@@ -81,12 +82,33 @@ export class BackupService {
       app: options.app ?? 'Siena',
       source: { workspaceId: workspace.id, workspaceName: workspace.name, displayName: user?.displayName ?? '' },
       baseCurrency: workspace.baseCurrency,
+      authors: await this.authorsOf(data),
       data,
     };
   }
 
-  async restoreBackup(ctx: AccessContext, backup: Backup): Promise<RestoreSummary> {
+  private async authorsOf(data: BackupData): Promise<{ id: string; displayName: string }[]> {
+    const ids = new Set<string>();
+    for (const rows of Object.values(data)) {
+      if (!Array.isArray(rows)) continue;
+      for (const r of rows as { createdBy?: string }[]) if (r.createdBy) ids.add(r.createdBy);
+    }
+    const users = await Promise.all([...ids].map((id) => this.deps.identity.getUser(id as UserId)));
+    return users.filter((u) => u !== null).map((u) => ({ id: u.id, displayName: u.displayName }));
+  }
+
+  /**
+   * `adoptAuthors` (sync of shared spaces): people who created rows on other
+   * devices are registered locally, so their rows keep their author.
+   */
+  async restoreBackup(ctx: AccessContext, backup: Backup, options: { adoptAuthors?: boolean } = {}): Promise<RestoreSummary> {
     requireScope(ctx, 'workspace:manage');
+    if (options.adoptAuthors) {
+      for (const a of backup.authors ?? []) {
+        if (await this.deps.identity.getUser(a.id as UserId)) continue;
+        await this.deps.identity.saveUser({ id: a.id as UserId, displayName: a.displayName || 'Otra persona', identityKind: 'LINKED', ...newSyncMetadata(this.deps.clock) });
+      }
+    }
     const repos = this.deps.store.forWorkspace(ctx);
     const fx = await loadFx(this.deps, ctx, repos);
     if (backup.baseCurrency !== fx.baseCurrency) {

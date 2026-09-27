@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 
 /** 256 bits of entropy; the prefix makes a leaked token easy to recognise and revoke. */
-export function newSecret(prefix: 'sst' | 'sdk'): string {
+export function newSecret(prefix: 'sst' | 'sdk' | 'inv' | 'sws'): string {
   return `${prefix}_${randomBytes(32).toString('base64url')}`;
 }
 

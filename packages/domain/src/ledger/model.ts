@@ -28,6 +28,20 @@ export const ACCOUNT_TYPE_LABELS: Readonly<Record<AccountType, string>> = {
   OTHER: 'Otro',
 };
 
+/**
+ * What an account is for, beyond holding money (Alpha 0.3). Modelling these
+ * as accounts keeps the ledger whole: lending is a transfer to the person,
+ * a repayment a transfer back, a loan payment a transfer to the loan, and a
+ * goal contribution a transfer into the goal. Balances, net worth, history
+ * and backups need nothing special.
+ *
+ *   RECEIVABLE — «Me deben»: one person who owes you (positive balance).
+ *   LOAN       — «Debo»: a loan, credit or MSI purchase you owe (negative).
+ *   GOAL       — «Meta»: money set aside toward a target.
+ */
+export const ACCOUNT_PURPOSES = ['RECEIVABLE', 'LOAN', 'GOAL'] as const;
+export type AccountPurpose = (typeof ACCOUNT_PURPOSES)[number];
+
 /** Whether money in an account of this type counts as everyday liquidity by default. */
 export function isLiquidByDefault(type: AccountType): boolean {
   return type === 'CASH' || type === 'DEBIT' || type === 'BANK' || type === 'DIGITAL_WALLET';
@@ -51,6 +65,18 @@ export interface Account extends SyncMetadata, WorkspaceOwned {
   readonly paymentDueDay: number | null;
   readonly notes: string | null;
   readonly archivedAt: string | null;
+  /** Null for everyday accounts. */
+  readonly purpose: AccountPurpose | null;
+  /** GOAL: amount to reach. LOAN: original amount borrowed (informative). Positive. */
+  readonly targetMinor: bigint | null;
+  /** GOAL: target date. RECEIVABLE: date they promised to pay. LOAN: last payment date. */
+  readonly dueOn: LocalDate | null;
+  /** LOAN: regular payment amount (monthly), positive. */
+  readonly installmentMinor: bigint | null;
+  /** LOAN: annual interest rate in basis points (15.49% → 1549). Null: interest not tracked. */
+  readonly interestRateBps: number | null;
+  /** LOAN: IVA (16%) is charged on the interest, as in Mexican car and personal loans. */
+  readonly interestVat: boolean;
 }
 
 export interface Category extends SyncMetadata, WorkspaceOwned {

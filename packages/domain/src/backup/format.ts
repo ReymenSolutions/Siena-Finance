@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ACCOUNT_TYPES, TRANSACTION_SOURCES, TRANSACTION_TYPES } from '../ledger/model';
+import { ACCOUNT_PURPOSES, ACCOUNT_TYPES, TRANSACTION_SOURCES, TRANSACTION_TYPES } from '../ledger/model';
 import type { Account, Category, Tag, Transaction } from '../ledger/model';
 import type { Budget } from '../budgets/model';
 import { BUDGET_PERIODS } from '../budgets/model';
@@ -51,6 +51,8 @@ export interface Backup {
   readonly app: string;
   readonly source: { readonly workspaceId: string; readonly workspaceName: string; readonly displayName: string };
   readonly baseCurrency: string;
+  /** Who created the rows (shared spaces show «Registrado por …»). Optional in older files. */
+  readonly authors?: readonly { readonly id: string; readonly displayName: string }[];
   readonly data: BackupData;
 }
 
@@ -91,6 +93,14 @@ const accountSchema = z.object({
   paymentDueDay: z.number().int().min(1).max(31).nullable(),
   notes: text(500),
   archivedAt: iso.nullable(),
+  // Alpha 0.3; absent in older backups.
+  purpose: z.enum(ACCOUNT_PURPOSES).nullable().default(null),
+  targetMinor: big.nullable().default(null),
+  dueOn: localDate.nullable().default(null),
+  installmentMinor: big.nullable().default(null),
+  // Loan interest; absent in older backups.
+  interestRateBps: z.number().int().min(0).max(20000).nullable().default(null),
+  interestVat: z.boolean().default(false),
 });
 const categorySchema = z.object({
   ...owned,
@@ -151,13 +161,15 @@ const ruleSchema = z.object({
   dayOfMonth: z.union([z.number().int().min(1).max(31), z.literal('LAST')]).nullable(),
   isSubscription: z.boolean(),
   isActive: z.boolean(),
+  autoPost: z.boolean().default(false),
+  autoPostSince: localDate.nullable().default(null),
 });
 const rateSchema = z.object({
   ...owned,
   currency,
   rate: z.string().regex(/^\d+(\.\d{1,8})?$/),
   effectiveOn: localDate,
-  source: z.literal('MANUAL'),
+  source: z.enum(['MANUAL', 'PROVIDER']),
 });
 const assetSchema = z.object({
   ...owned,
@@ -248,6 +260,7 @@ const backupSchema = z.object({
   app: z.string(),
   source: z.object({ workspaceId: id, workspaceName: z.string(), displayName: z.string() }),
   baseCurrency: currency,
+  authors: z.array(z.object({ id, displayName: z.string().max(80) })).max(200).optional(),
   data: z.object({
     accounts: z.array(accountSchema),
     categories: z.array(categorySchema),

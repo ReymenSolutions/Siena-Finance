@@ -8,6 +8,8 @@ import type { LockTimeout, PrivacyLevel, ThemePref } from '../data/prefs';
 import { useData, useReady } from '../data/session';
 import { authenticate, lockAvailable } from '../features/lock';
 import { AccountPicker } from '../features/pickers';
+import { pushDiscreet, setPushDiscreet } from '../features/shortcuts-relay';
+import { isInstalledWebApp, isIosBrowser } from '../features/pwa';
 import { useToast } from '../ui/feedback';
 import { MoneyInput } from '../ui/money';
 import { Banner, Button, Card, Chip, ChipGroup, Divider, Field, Input, ListItem, Loading, Row, Screen, Segmented, SectionTitle, Text, Toggle } from '../ui/primitives';
@@ -17,6 +19,7 @@ export default function Settings() {
   const session = useReady();
   const toast = useToast();
   const [editedReserve, setReserve] = useState<string | null>(null);
+  const [discreet, setDiscreet] = useState(pushDiscreet);
   const [rateCurrency, setRateCurrency] = useState('USD');
   const [rate, setRate] = useState('');
   const [bio, setBio] = useState<boolean | null>(null);
@@ -69,7 +72,13 @@ export default function Settings() {
           <View style={{ flex: 1 }}>
             <Text>Iniciar sesión con Face ID / huella</Text>
             <Text variant="caption" tone="muted">
-              {Platform.OS === 'web' ? 'Disponible en la app para iPhone y Android.' : bio === false ? 'Configura un código, Face ID o huella en tu teléfono.' : 'Se pide al abrir Siena. También puedes usar el código del teléfono.'}
+              {Platform.OS === 'web'
+                ? bio === false
+                  ? 'Este navegador o equipo no tiene Face ID, huella ni Windows Hello.'
+                  : 'Se pide al abrir Siena en este navegador (Face ID, huella o Windows Hello).'
+                : bio === false
+                  ? 'Configura un código, Face ID o huella en tu teléfono.'
+                  : 'Se pide al abrir Siena. También puedes usar el código del teléfono.'}
             </Text>
           </View>
           <Toggle
@@ -82,6 +91,18 @@ export default function Settings() {
             }}
           />
         </Row>
+        {Platform.OS !== 'web' ? (
+          <>
+            <Divider />
+            <Row style={{ justifyContent: 'space-between' }}>
+              <View style={{ flex: 1 }}>
+                <Text>Notificaciones discretas</Text>
+                <Text variant="caption" tone="muted">Sin montos ni comercios: «Tienes un gasto nuevo para revisar». Se pueden ver con el teléfono bloqueado.</Text>
+              </View>
+              <Toggle value={discreet} accessibilityLabel="Notificaciones discretas" onValueChange={(v) => (setDiscreet(v), void setPushDiscreet(v).catch(() => undefined))} />
+            </Row>
+          </>
+        ) : null}
         {session.prefs.lockEnabled ? (
           <>
             <Text variant="label" tone="muted">Volver a pedirlo al regresar a Siena</Text>
@@ -115,10 +136,14 @@ export default function Settings() {
       <SectionTitle title="Tipos de cambio" />
       <Card>
         <Text variant="caption" tone="muted">
-          Moneda principal: {base}. Siena no inventa tipos de cambio: registra el que uses. Los movimientos guardan el tipo vigente al registrarse y no cambian después.
+          Moneda principal: {base}. Con tu servidor Siena conectado, los tipos de cambio se actualizan solos (BCE); también puedes registrar el que uses. Los movimientos guardan el tipo vigente al registrarse y no cambian después.
         </Text>
-        {data.rates.map((r) => (
-          <ListItem key={r.id} title={`1 ${r.currency} = ${r.rate} ${base}`} subtitle={`Desde ${formatLongDate(r.effectiveOn)}`} />
+        {latestRates(data.rates).map(({ rate: r, older }) => (
+          <ListItem
+            key={r.id}
+            title={`1 ${r.currency} = ${r.rate} ${base}`}
+            subtitle={`${r.source === 'PROVIDER' ? 'Automático' : 'Manual'} · desde ${formatLongDate(r.effectiveOn)}${older ? ` · ${older} anteriores` : ''}`}
+          />
         ))}
         <Row gap={space.sm}>
           <ChipGroup>
@@ -132,15 +157,41 @@ export default function Settings() {
       </Card>
       {error ? <Banner tone="negative">{error}</Banner> : null}
 
+      {Platform.OS === 'web' && !isInstalledWebApp() ? (
+        <Card>
+          <Text variant="heading">Instala Siena</Text>
+          <Text tone="muted">
+            {isIosBrowser()
+              ? 'En Safari toca Compartir y luego «Agregar a pantalla de inicio». Siena se abrirá como app y funcionará sin conexión.'
+              : 'Usa «Instalar app» en el menú del navegador. Siena se abrirá como app y funcionará sin conexión.'}
+          </Text>
+        </Card>
+      ) : null}
+
       <SectionTitle title="Tus datos" />
       <Card>
         <ListItem title="Copia de seguridad" subtitle="Exportar o restaurar un backup JSON" onPress={() => router.push('/backup')} />
+        <ListItem title="Servidor Siena" subtitle="Precios, tipos de cambio e IA" onPress={() => router.push('/server')} />
+        <ListItem title="Sincronización" subtitle="Tus datos en iPhone, iPad y web, cifrados" onPress={() => router.push('/sync')} />
+        <ListItem title="Espacios" subtitle="Comparte gastos de la casa con tu pareja o familia" onPress={() => router.push('/spaces')} />
+        <ListItem title="Sesiones activas" subtitle="Teléfonos y navegadores con acceso a tu servidor" onPress={() => router.push('/sessions')} />
+        <ListItem title="Eliminar mis datos" subtitle="En este dispositivo o también en tu servidor" onPress={() => router.push('/erase')} />
         <ListItem title="Integraciones" subtitle="iOS Shortcuts: registrar compras con Apple Pay" onPress={() => router.push('/integrations')} />
         <Text variant="caption" tone="muted">
-          Siena guarda todo en este dispositivo (SQLite). No hay cuenta en la nube ni sincronización en esta versión, y no se envía nada a servicios externos.
+          Siena guarda todo en este dispositivo (SQLite). Si activas la sincronización, tus datos viajan cifrados a tu propio servidor y solo tus dispositivos pueden leerlos.
         </Text>
         <Text variant="caption" tone="faint">Espacio: {session.workspace.name} · {session.user?.displayName}</Text>
       </Card>
     </Screen>
   );
+}
+
+/** Newest rate per currency (by date, then last updated), with how many older ones exist. */
+function latestRates<T extends { id: string; currency: string; effectiveOn: string; updatedAt: string; deletedAt: string | null }>(rates: readonly T[]): { rate: T; older: number }[] {
+  const by = new Map<string, T[]>();
+  for (const r of rates) if (r.deletedAt === null) by.set(r.currency, [...(by.get(r.currency) ?? []), r]);
+  return [...by.values()].map((list) => {
+    const sorted = [...list].sort((a, b) => b.effectiveOn.localeCompare(a.effectiveOn) || b.updatedAt.localeCompare(a.updatedAt));
+    return { rate: sorted[0]!, older: sorted.length - 1 };
+  });
 }

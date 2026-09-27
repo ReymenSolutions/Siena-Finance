@@ -1,9 +1,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { formatMoneyLabel, isDomainError, parseMoney, parseShortcutEvent } from '@siena/domain';
+import type { MarketDataProvider } from '@siena/domain';
+import { formatMoneyLabel, isDomainError, parseMoney, parseShortcutEvent, vaultEnvelopeSchema } from '@siena/domain';
 import { z } from 'zod';
+import type { AiEngine } from './ai';
+import { AiRefusal } from './ai';
 import { RateLimiter } from './rate-limit';
 import { hashSecret, newId, newSecret, sameHash } from './security';
-import type { IntegrationRow, RelayStore } from './store';
+import { clearSessionCookie, describeUserAgent, DUMMY_HASH, readCookie, serializeSessionCookie, sessionCookieName, verifyPassword } from './web-auth';
+import type { DeviceRow, IntegrationRow, RelayStore } from './store';
 
 export interface RelayOptions {
   readonly store: RelayStore;
@@ -16,6 +20,14 @@ export interface RelayOptions {
   /** Remote push (Expo). Best effort; never blocks the response. */
   readonly sendPush?: (message: { to: string; title: string; body: string; data: Record<string, string> }) => Promise<void>;
   readonly limits?: Partial<typeof DEFAULT_LIMITS>;
+  /** Market data (Alpha 0.4), for paired phones only. */
+  readonly market?: MarketDataProvider;
+  /** scrypt hash of the web password (`node relay.mjs hash-password`). Without it, web login is disabled. */
+  readonly webPasswordHash?: string;
+  /** `https://siena.tu-dominio`: browsers' Origin must match it for cookie-authenticated calls. */
+  readonly publicOrigin?: string;
+  /** Siena AI (Alpha 0.2), for paired phones only. */
+  readonly ai?: AiEngine;
 }
 
 export const DEFAULT_LIMITS = {
@@ -28,11 +40,77 @@ export const DEFAULT_LIMITS = {
   pairingPerIpHour: 10,
   /** Device calls (sync, settings). */
   perDeviceMinute: 120,
+  /** Market data calls per device. */
+  marketPerDeviceMinute: 30,
+  /** AI calls per device. */
+  aiPerDeviceMinute: 10,
+  aiPerDeviceDay: 300,
+  /** Encrypted sync uploads/downloads per device. */
+  syncPerDeviceMinute: 20,
+  /** Web login: wrong passwords per IP before a 15-minute lock. */
+  loginFailuresPerIp: 5,
+  /** Wrong passwords (all IPs) per hour before logins are slowed to one every 5 s. */
+  loginFailuresGlobalHour: 30,
 };
 
+/** Web sessions: idle 7 days, at most 30 days, new token every 24 h. App devices: idle 180 days. */
+export const SESSION_POLICY = {
+  webIdleMs: 7 * 86_400_000,
+  webMaxMs: 30 * 86_400_000,
+  webRotateMs: 86_400_000,
+  appIdleMs: 180 * 86_400_000,
+  rotateGraceMs: 60_000,
+  lockMs: 15 * 60_000,
+};
+const SECURITY_EVENTS = ['DEVICE_PAIRED', 'LOGIN_SUCCEEDED', 'LOGIN_LOCKED', 'SHORTCUT_TOKEN_CREATED', 'DEVICE_REVOKED', 'DEVICE_SECRET_ROTATED'] as const;
+
 const MAX_BODY = 4 * 1024;
-const RETENTION_MS = 30 * 86_400_000;
 const PREFIX = '/api/shortcuts/v1';
+const MARKET = '/api/market/v1';
+const AI = '/api/ai/v1';
+const SYNC = '/api/sync/v1';
+const AUTH = '/api/auth/v1';
+const loginBody = z.object({ password: z.string().min(1).max(256) });
+const eraseBody = z.object({ confirm: z.literal('ELIMINAR') });
+const VAULT_MAX = 25 * 1024 * 1024;
+const vaultBody = z.object({ baseVersion: z.number().int().min(1).nullable(), envelope: vaultEnvelopeSchema });
+const joinBody = z.object({ code: z.string().regex(/^inv_[A-Za-z0-9_-]{43}$/), name: z.string().trim().min(1).max(60) });
+const INVITE_TTL_MS = 7 * 86_400_000;
+const roleBody = z.object({ role: z.enum(['EDITOR', 'VIEWER']) });
+const inviteBody = z.object({ role: z.enum(['EDITOR', 'VIEWER']).default('EDITOR') });
+const AI_LIMITS = { parse: 16 * 1024, receipt: 4 * 1024 * 1024, ask: 32 * 1024 } as const;
+const category = z.object({ id: z.string().max(64), name: z.string().max(60), kind: z.enum(['EXPENSE', 'INCOME']) });
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const currency3 = z.string().regex(/^[A-Z]{3}$/);
+const parseBody = z.object({
+  text: z.string().trim().min(1).max(1000),
+  today: day,
+  baseCurrency: currency3,
+  categories: z.array(category).max(300),
+  assets: z.array(z.object({ symbol: z.string().max(15), name: z.string().max(120) })).max(200).default([]),
+});
+const receiptBody = z.object({
+  imageBase64: z.string().min(100).max(4_000_000).regex(/^[A-Za-z0-9+/=]+$/),
+  mediaType: z.enum(['image/jpeg', 'image/png', 'image/webp']),
+  today: day,
+  baseCurrency: currency3,
+  categories: z.array(category).max(300),
+});
+const askBody = z.object({
+  question: z.string().trim().min(1).max(500),
+  context: z.record(z.string(), z.unknown()),
+  history: z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(4000) })).max(12).default([]),
+});
+const SYMBOLS = /^[A-Z0-9.\-^=]{1,15}(,[A-Z0-9.\-^=]{1,15}){0,49}$/;
+const CURRENCIES = /^[A-Z]{3}(,[A-Z]{3}){0,9}$/;
+
+/** Magic bytes of the image formats the AI accepts (the image is never stored). */
+function matchesImageType(base64: string, mediaType: 'image/jpeg' | 'image/png' | 'image/webp'): boolean {
+  const head = Buffer.from(base64.slice(0, 24), 'base64');
+  if (mediaType === 'image/jpeg') return head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
+  if (mediaType === 'image/png') return head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  return head.subarray(0, 4).toString('latin1') === 'RIFF' && head.subarray(8, 12).toString('latin1') === 'WEBP';
+}
 
 class HttpError extends Error {
   constructor(
@@ -51,7 +129,7 @@ const integrationBody = z.object({
   notify: z.boolean().default(true),
 });
 const integrationPatch = z.object({ saveLocation: z.boolean().optional(), notify: z.boolean().optional() });
-const pushBody = z.object({ expoPushToken: z.string().regex(/^(Expo|Exponent)PushToken\[[A-Za-z0-9_-]{10,100}\]$/).nullable() });
+const pushBody = z.object({ expoPushToken: z.string().regex(/^(Expo|Exponent)PushToken\[[A-Za-z0-9_-]{10,100}\]$/).nullable(), discreet: z.boolean().optional() });
 const ackBody = z.object({ ids: z.array(z.string().uuid()).max(200) });
 
 function parse<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
@@ -60,13 +138,13 @@ function parse<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
   return r.data;
 }
 
-async function readJson(req: IncomingMessage): Promise<unknown> {
+async function readJson(req: IncomingMessage, maxBody = MAX_BODY): Promise<unknown> {
   const type = req.headers['content-type'] ?? '';
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > MAX_BODY) throw new HttpError(413, 'payload_too_large', 'Solicitud demasiado grande');
+    if (size > maxBody) throw new HttpError(413, 'payload_too_large', 'Solicitud demasiado grande');
     chunks.push(chunk as Buffer);
   }
   if (size === 0) return {};
@@ -114,14 +192,77 @@ export function createRelay(options: RelayOptions) {
     throw new HttpError(401, 'unauthorized', 'Credenciales inválidas');
   };
 
-  function authDevice(req: IncomingMessage) {
-    const m = /^Device ([0-9a-f-]{36})\.(sdk_[A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? '');
-    if (!m) return authFailed(req);
-    const device = store.device(m[1]!);
-    if (!device || device.revoked_at || !sameHash(device.secret_hash, hashSecret(m[2]!))) return authFailed(req);
+  const secureCookies = !options.allowHttp;
+  const cookieName = sessionCookieName(secureCookies);
+  const locks = new Map<string, number>();
+  let verifying = 0;
+
+  const secretMatches = (device: DeviceRow, secret: string): boolean => {
+    const h = hashSecret(secret);
+    if (sameHash(device.secret_hash, h)) return true;
+    return !!device.prev_secret_hash && !!device.prev_valid_until && device.prev_valid_until > now().toISOString() && sameHash(device.prev_secret_hash, h);
+  };
+
+  /** Cookie-authenticated calls must come from Siena's own pages (CSRF). */
+  const checkCsrf = (req: IncomingMessage): void => {
+    const site = req.headers['sec-fetch-site'];
+    const origin = req.headers.origin;
+    if (req.headers['x-siena-request'] !== '1') throw new HttpError(403, 'forbidden', 'Solicitud no permitida');
+    if (site && site !== 'same-origin' && site !== 'none') throw new HttpError(403, 'forbidden', 'Solicitud no permitida');
+    if (origin && options.publicOrigin && origin !== options.publicOrigin) throw new HttpError(403, 'forbidden', 'Solicitud no permitida');
+  };
+
+  const setSession = (res: ServerResponse, deviceId: string, secret: string, expiresAt: string) => {
+    const maxAge = Math.max(0, Math.floor((Date.parse(expiresAt) - now().getTime()) / 1000));
+    res.setHeader('set-cookie', serializeSessionCookie(`${deviceId}.${secret}`, { secure: secureCookies, maxAgeSeconds: maxAge }));
+  };
+
+  const newWebSession = (req: IncomingMessage, res: ServerResponse, name: string, at: string) => {
+    const id = newId();
+    const secret = newSecret('sws');
+    const expiresAt = new Date(now().getTime() + SESSION_POLICY.webMaxMs).toISOString();
+    store.insertDevice({ id, name, secretHash: hashSecret(secret), at, kind: 'web', label: describeUserAgent(req.headers['user-agent']), expiresAt });
+    setSession(res, id, secret, expiresAt);
+    return id;
+  };
+
+  /**
+   * Paired phone (`Authorization: Device …`) or browser session (HttpOnly
+   * cookie + CSRF checks). Expired, idle or revoked credentials never pass.
+   */
+  function authDevice(req: IncomingMessage, res: ServerResponse, { csrf = true } = {}): DeviceRow & { viaCookie: boolean } {
+    let device: DeviceRow | undefined;
+    let viaCookie = false;
+    const header = req.headers.authorization;
+    if (header) {
+      const m = /^Device ([0-9a-f-]{36})\.(sdk_[A-Za-z0-9_-]{43})$/.exec(header);
+      if (!m) return authFailed(req);
+      device = store.device(m[1]!);
+      if (!device || device.kind !== 'app' || !secretMatches(device, m[2]!)) return authFailed(req);
+    } else {
+      const m = /^([0-9a-f-]{36})\.(sws_[A-Za-z0-9_-]{43})$/.exec(readCookie(req, cookieName) ?? '');
+      if (!m) return authFailed(req);
+      device = store.device(m[1]!);
+      if (!device || device.kind !== 'web' || !secretMatches(device, m[2]!)) return authFailed(req);
+      if (csrf) checkCsrf(req);
+      viaCookie = true;
+    }
+    const nowIso = now().toISOString();
+    const lastSeen = Date.parse(device.last_seen_at ?? device.created_at);
+    const idle = device.kind === 'web' ? SESSION_POLICY.webIdleMs : SESSION_POLICY.appIdleMs;
+    if (device.revoked_at || (device.expires_at && device.expires_at <= nowIso) || now().getTime() - lastSeen > idle) {
+      if (viaCookie) res.setHeader('set-cookie', clearSessionCookie(secureCookies));
+      return authFailed(req);
+    }
     if (!limiter.allow(`device:${device.id}`, limits.perDeviceMinute, 60_000)) throw new HttpError(429, 'rate_limited', 'Demasiadas solicitudes');
-    store.touchDevice(device.id, now().toISOString());
-    return device;
+    store.touchDevice(device.id, nowIso);
+    // Web sessions get a fresh token every day (the old one lingers a minute for requests in flight).
+    if (viaCookie && now().getTime() - Date.parse(device.rotated_at ?? device.created_at) > SESSION_POLICY.webRotateMs) {
+      const secret = newSecret('sws');
+      store.rotateDeviceSecret(device.id, hashSecret(secret), new Date(now().getTime() + SESSION_POLICY.rotateGraceMs).toISOString(), nowIso);
+      setSession(res, device.id, secret, device.expires_at ?? new Date(now().getTime() + SESSION_POLICY.webMaxMs).toISOString());
+    }
+    return { ...device, viaCookie };
   }
 
   function authShortcut(req: IncomingMessage): IntegrationRow {
@@ -160,11 +301,11 @@ export function createRelay(options: RelayOptions) {
     const method = req.method ?? 'GET';
     const at = now().toISOString();
     if (now().getTime() - lastPurge > 3_600_000) {
-      store.purge(new Date(now().getTime() - RETENTION_MS).toISOString());
+      store.purge(now(), { webMs: SESSION_POLICY.webIdleMs, appMs: SESSION_POLICY.appIdleMs });
       lastPurge = now().getTime();
     }
 
-    if (path === `${PREFIX}/health` && method === 'GET') return send(res, 200, { ok: true });
+    if ((path === `${PREFIX}/health` || path === `${MARKET}/health` || path === `${AI}/health`) && method === 'GET') return send(res, 200, { ok: true, market: !!options.market, ai: !!options.ai });
     if (!options.allowHttp && req.headers['x-forwarded-proto'] !== 'https') throw new HttpError(403, 'https_required', 'Usa HTTPS');
 
     // --- Shortcut: the only endpoint a Shortcut token can use.
@@ -202,8 +343,10 @@ export function createRelay(options: RelayOptions) {
           void options
             .sendPush({
               to: device.push_token,
-              title: `Siena detectó un gasto de ${label}`,
-              body: `${event.merchant ?? 'Comercio sin nombre'} · Toca para revisar`,
+              // Discreet (default): nothing financial on a possibly locked screen or in Apple's/Expo's push logs.
+              ...(device.push_discreet === 1
+                ? { title: 'Siena', body: 'Tienes un gasto nuevo para revisar.' }
+                : { title: `Siena detectó un gasto de ${label}`, body: `${event.merchant ?? 'Comercio sin nombre'} · Toca para revisar` }),
               data: { url: `siena://review/event/${event.eventId}` },
             })
             .catch(() => undefined);
@@ -218,6 +361,13 @@ export function createRelay(options: RelayOptions) {
       const code = String(req.headers['x-siena-pairing-code'] ?? '');
       if (!options.pairingCode || !sameHash(hashSecret(code), hashSecret(options.pairingCode))) return authFailed(req);
       const { name } = parse(deviceBody, await readJson(req));
+      if (req.headers['x-siena-web'] === '1') {
+        // A browser: the credential goes into an HttpOnly cookie, never to JavaScript.
+        checkCsrf(req);
+        const id = newWebSession(req, res, name, at);
+        store.audit('DEVICE_PAIRED', at, { deviceId: id });
+        return send(res, 201, { deviceId: id, cookie: true });
+      }
       const id = newId();
       const secret = newSecret('sdk');
       store.insertDevice({ id, name, secretHash: hashSecret(secret), at });
@@ -226,12 +376,282 @@ export function createRelay(options: RelayOptions) {
       return send(res, 201, { deviceId: id, deviceSecret: secret });
     }
 
-    // --- Everything else is for the paired phone only.
-    const device = authDevice(req);
+    // --- Joining a shared space with an invitation (no pairing code needed).
+    // The new device can only ever reach that space.
+    if (path === `${SYNC}/join` && method === 'POST') {
+      if (!limiter.allow(`pair:${clientIp(req)}`, limits.pairingPerIpHour, 3_600_000)) throw new HttpError(429, 'rate_limited', 'Demasiados intentos');
+      const body = joinBody.safeParse(await readJson(req).catch(() => null));
+      if (!body.success) return authFailed(req);
+      const invite = store.useInvite(hashSecret(body.data.code), at);
+      if (!invite) return authFailed(req);
+      const { spaceId, role } = invite;
+      const id = newId();
+      const secret = newSecret('sdk');
+      store.insertDevice({ id, name: body.data.name, secretHash: hashSecret(secret), at, spaceId });
+      store.addMember(spaceId, id, role, at);
+      store.audit('SPACE_JOINED', at, { deviceId: id });
+      return send(res, 201, { spaceId, role, deviceId: id, deviceSecret: secret });
+    }
+
+    // --- Web login (one owner, no user names: nothing to enumerate).
+    if (path === `${AUTH}/login` && method === 'POST') {
+      checkCsrf(req);
+      const ip = clientIp(req);
+      if ((locks.get(ip) ?? 0) > now().getTime()) {
+        res.setHeader('retry-after', String(Math.ceil(((locks.get(ip) ?? 0) - now().getTime()) / 1000)));
+        throw new HttpError(429, 'rate_limited', 'Demasiados intentos. Intenta más tarde.');
+      }
+      // Many failures overall (a distributed attack): slow everyone down instead of locking the owner out.
+      if ((locks.get('*') ?? 0) > now().getTime() && !limiter.allow('login:slow', 1, 5_000)) throw new HttpError(429, 'rate_limited', 'Demasiados intentos. Intenta en unos segundos.');
+      if (!limiter.allow(`login:${ip}`, 10, 60_000) || verifying >= 2) throw new HttpError(429, 'rate_limited', 'Demasiados intentos. Intenta en unos segundos.');
+      const { password } = parse(loginBody, await readJson(req));
+      verifying++;
+      let ok: boolean;
+      try {
+        // Same work whether or not login is configured, so timing reveals nothing.
+        ok = (await verifyPassword(password, options.webPasswordHash || DUMMY_HASH)) && !!options.webPasswordHash;
+      } finally {
+        verifying--;
+      }
+      if (!ok) {
+        store.audit('LOGIN_FAILED', at);
+        // The Nth failure locks (allow() refuses the call after `max`).
+        if (!limiter.allow(`login-fail:${ip}`, limits.loginFailuresPerIp - 1, SESSION_POLICY.lockMs)) {
+          locks.set(ip, now().getTime() + SESSION_POLICY.lockMs);
+          store.audit('LOGIN_LOCKED', at);
+        }
+        if (!limiter.allow('login-fail:*', limits.loginFailuresGlobalHour, 3_600_000) && (locks.get('*') ?? 0) <= now().getTime()) {
+          locks.set('*', now().getTime() + SESSION_POLICY.lockMs);
+          store.audit('LOGIN_LOCKED', at);
+        }
+        throw new HttpError(401, 'unauthorized', 'Credenciales incorrectas');
+      }
+      // Always a brand-new session (no fixation): any cookie sent is ignored.
+      const id = newWebSession(req, res, 'Web', at);
+      store.audit('LOGIN_SUCCEEDED', at, { deviceId: id });
+      return send(res, 200, { ok: true });
+    }
+
+    // Used by nginx (auth_request) before serving the web app: no body, no CSRF header.
+    if (path === `${AUTH}/check` && method === 'GET') {
+      // nginx only understands 2xx/401/403 here; a guessed cookie is 256 random bits, so no lockout needed.
+      const cookie = readCookie(req, cookieName);
+      try {
+        if (!cookie) throw new HttpError(401, 'unauthorized', 'Inicia sesión');
+        authDevice(req, res, { csrf: false });
+      } catch (error) {
+        if (!(error instanceof HttpError) || error.status === 429) throw error;
+        res.writeHead(401, { 'cache-control': 'no-store' });
+        res.end();
+        return;
+      }
+      res.writeHead(204, { 'cache-control': 'no-store' });
+      res.end();
+      return;
+    }
+
+    // --- Everything else is for paired phones and signed-in browsers only.
+    const device = authDevice(req, res);
+
+    if (path === `${AUTH}/logout` && method === 'POST') {
+      store.revokeDevice(device.id, at);
+      store.audit('LOGOUT', at, { deviceId: device.id });
+      res.setHeader('set-cookie', clearSessionCookie(secureCookies));
+      return send(res, 200, { ok: true });
+    }
+    // Invited devices reach nothing but their shared space.
+    if (device.space_id && !path.startsWith(`${SYNC}/spaces/${device.space_id}/`)) throw new HttpError(403, 'forbidden', 'Este dispositivo solo tiene acceso a su espacio compartido');
+
+    // --- Active sessions: the owner's phones and browsers; close any of them.
+    if (path === `${AUTH}/sessions` && method === 'GET') {
+      return send(res, 200, {
+        sessions: store.ownerDevices().map((d) => ({
+          id: d.id,
+          kind: d.kind,
+          name: d.kind === 'web' ? (d.label ?? 'Navegador') : d.name,
+          createdAt: d.created_at,
+          lastSeenAt: d.last_seen_at,
+          current: d.id === device.id,
+        })),
+      });
+    }
+    const sess = new RegExp(`^${AUTH}/sessions/([0-9a-f-]{36})$`).exec(path);
+    if (sess && method === 'DELETE') {
+      const target = store.device(sess[1]!);
+      if (!target || target.space_id || target.revoked_at) throw new HttpError(404, 'not_found', 'Sesión no encontrada');
+      store.revokeDevice(target.id, at);
+      store.audit('DEVICE_REVOKED', at, { deviceId: target.id });
+      if (target.id === device.id && device.viaCookie) res.setHeader('set-cookie', clearSessionCookie(secureCookies));
+      return send(res, 200, { ok: true });
+    }
+    // A paired phone can replace its own secret (e.g. if it may have leaked).
+    if (path === `${AUTH}/sessions/current/rotate` && method === 'POST') {
+      if (device.kind !== 'app') throw new HttpError(400, 'invalid', 'Las sesiones web se renuevan solas');
+      const secret = newSecret('sdk');
+      store.rotateDeviceSecret(device.id, hashSecret(secret), at, at);
+      store.audit('DEVICE_SECRET_ROTATED', at, { deviceId: device.id });
+      return send(res, 200, { deviceId: device.id, deviceSecret: secret });
+    }
+    // Delete all the owner's data on this server (asked twice in the app).
+    if (path === `${AUTH}/erase` && method === 'POST') {
+      parse(eraseBody, await readJson(req));
+      const summary = store.eraseOwnerData(at);
+      store.audit('VAULT_DELETED', at, { deviceId: device.id });
+      if (device.viaCookie) res.setHeader('set-cookie', clearSessionCookie(secureCookies));
+      return send(res, 200, { ok: true, ...summary });
+    }
+    // Security alerts: what happened since the app last looked (no secrets, no amounts).
+    if (path === `${AUTH}/events` && method === 'GET') {
+      const raw = url.searchParams.get('after');
+      const after = raw === null || raw === '' ? NaN : Number(raw);
+      if (!Number.isInteger(after) || after < 0) return send(res, 200, { events: [], cursor: store.lastAuditId() });
+      const events = store.securityEvents(after, SECURITY_EVENTS);
+      return send(res, 200, {
+        events: events.map((e) => ({ id: e.id, at: e.at, action: e.action, device: e.device_label ?? e.device_name ?? null, you: e.device_id === device.id })),
+        cursor: events.at(-1)?.id ?? after,
+      });
+    }
+
+    // --- Encrypted sync (Alpha 0.5): opaque envelopes, optimistic versions.
+    // /vault is the owner's personal space; /spaces/<id>/vault a shared one.
+    if (path.startsWith(`${SYNC}/`)) {
+      if (!limiter.allow(`sync:${device.id}`, limits.syncPerDeviceMinute, 60_000)) throw new HttpError(429, 'rate_limited', 'Demasiadas sincronizaciones seguidas');
+      if (path === `${SYNC}/spaces` && method === 'POST') {
+        const id = newId();
+        store.createSpace(id, device.id, at);
+        store.audit('SPACE_CREATED', at, { deviceId: device.id });
+        return send(res, 201, { spaceId: id });
+      }
+      const sm = new RegExp(`^${SYNC}/spaces/([0-9a-f-]{36})(/.*)$`).exec(path);
+      let space = '';
+      let rest = path.slice(SYNC.length);
+      // The personal space belongs to the owner's own devices: full access.
+      let role: 'OWNER' | 'EDITOR' | 'VIEWER' = 'OWNER';
+      if (sm) {
+        const memberRole = store.space(sm[1]!) ? store.memberRole(sm[1]!, device.id) : null;
+        if (!memberRole) throw new HttpError(404, 'not_found', 'Espacio no encontrado');
+        space = sm[1]!;
+        rest = sm[2]!;
+        const creator = store.space(space)!.created_by === device.id;
+        role = creator ? 'OWNER' : memberRole;
+        if (rest === '/invites' && method === 'POST') {
+          if (!creator) throw new HttpError(403, 'forbidden', 'Solo quien creó el espacio puede invitar');
+          const { role: inviteRole } = parse(inviteBody, await readJson(req).catch(() => ({})));
+          const code = newSecret('inv');
+          const expiresAt = new Date(now().getTime() + INVITE_TTL_MS).toISOString();
+          store.addInvite({ codeHash: hashSecret(code), spaceId: space, deviceId: device.id, role: inviteRole, expiresAt });
+          store.audit('SPACE_INVITE_CREATED', at, { deviceId: device.id });
+          return send(res, 201, { code, expiresAt });
+        }
+        if (rest === '/members' && method === 'GET') {
+          return send(res, 200, {
+            members: store.members(space).map((m) => ({ deviceId: m.device_id, name: m.name, role: m.creator === 1 ? 'OWNER' : m.role, joinedAt: m.joined_at, creator: m.creator === 1, you: m.device_id === device.id })),
+          });
+        }
+        const mm = /^\/members\/([0-9a-f-]{36})$/.exec(rest);
+        if (mm && method === 'PATCH') {
+          if (!creator) throw new HttpError(403, 'forbidden', 'Solo quien creó el espacio puede cambiar permisos');
+          const { role: newRole } = parse(roleBody, await readJson(req));
+          if (mm[1] === device.id || !store.setMemberRole(space, mm[1]!, newRole)) throw new HttpError(404, 'not_found', 'Miembro no encontrado');
+          store.audit('SPACE_ROLE_CHANGED', at, { deviceId: mm[1]! });
+          return send(res, 200, { ok: true });
+        }
+        if (mm && method === 'DELETE') {
+          const creator = store.space(space)!.created_by;
+          // The creator removes anyone; everyone else can only leave.
+          if (mm[1] !== device.id && creator !== device.id) throw new HttpError(403, 'forbidden', 'Solo quien creó el espacio puede quitar miembros');
+          if (mm[1] === creator) throw new HttpError(400, 'invalid', 'Quien creó el espacio no puede salir de él');
+          if (!store.removeMember(space, mm[1]!, at)) throw new HttpError(404, 'not_found', 'Miembro no encontrado');
+          store.audit('SPACE_MEMBER_REMOVED', at, { deviceId: mm[1]! });
+          return send(res, 200, { ok: true });
+        }
+      }
+      const meta = (r: { version: number; device_name: string; size: number; created_at: string }) => ({ version: r.version, deviceName: r.device_name, size: r.size, createdAt: r.created_at });
+      if (rest === '/vault' && method === 'GET') {
+        const latest = store.vaultLatest(space, url.searchParams.get('data') === '1');
+        if (!latest) return send(res, 200, { latest: null, role });
+        return send(res, 200, { latest: meta(latest), role, ...(latest.envelope ? { envelope: JSON.parse(latest.envelope) as unknown } : {}) });
+      }
+      if (rest === '/vault' && method === 'PUT') {
+        // Read-only members can download but never change the space (enforced here, not in the app).
+        if (role === 'VIEWER') throw new HttpError(403, 'forbidden', 'Tienes acceso de solo lectura a este espacio');
+        const body = parse(vaultBody, await readJson(req, VAULT_MAX));
+        const result = store.vaultPut(space, { baseVersion: body.baseVersion, deviceId: device.id, deviceName: device.name, envelope: JSON.stringify(body.envelope), at });
+        if (!result.ok) return send(res, 409, { ok: false, error: 'conflict', message: 'Otro dispositivo sincronizó antes; vuelve a intentar', latest: result.latest });
+        store.audit('VAULT_UPLOADED', at, { deviceId: device.id });
+        return send(res, 200, { ok: true, version: result.version });
+      }
+      if (rest === '/vault/history' && method === 'GET') return send(res, 200, { versions: store.vaultHistory(space).map(meta) });
+      const vm = /^\/vault\/history\/(\d{1,9})$/.exec(rest);
+      if (vm && method === 'GET') {
+        const row = store.vaultVersion(space, Number(vm[1]));
+        if (!row?.envelope) throw new HttpError(404, 'not_found', 'Versión no encontrada');
+        return send(res, 200, { latest: meta(row), envelope: JSON.parse(row.envelope) as unknown });
+      }
+      throw new HttpError(404, 'not_found', 'No encontrado');
+    }
+
+    // --- Siena AI: the phone sends the minimum; nothing is stored or logged.
+    if (path.startsWith(`${AI}/`) && method === 'POST') {
+      if (!options.ai) throw new HttpError(503, 'ai_unavailable', 'Este servidor no tiene la IA configurada');
+      if (!limiter.allow(`ai:${device.id}:m`, limits.aiPerDeviceMinute, 60_000) || !limiter.allow(`ai:${device.id}:d`, limits.aiPerDeviceDay, 86_400_000)) {
+        throw new HttpError(429, 'rate_limited', 'Llegaste al límite de consultas de IA. Intenta más tarde.');
+      }
+      const kind = path.slice(AI.length + 1) as keyof typeof AI_LIMITS;
+      if (!(kind in AI_LIMITS)) throw new HttpError(404, 'not_found', 'No encontrado');
+      const body = await readJson(req, AI_LIMITS[kind]);
+      try {
+        if (kind === 'parse') return send(res, 200, await options.ai.parse(parse(parseBody, body)));
+        if (kind === 'receipt') {
+          const receipt = parse(receiptBody, body);
+          // Trust the bytes, not the declared type: a real JPEG/PNG/WebP or nothing.
+          if (!matchesImageType(receipt.imageBase64, receipt.mediaType)) throw new HttpError(400, 'invalid_payload', 'La imagen no es JPEG, PNG ni WebP');
+          return send(res, 200, await options.ai.receipt(receipt));
+        }
+        const ask = parse(askBody, body);
+        // The conversation must start with the user.
+        const first = ask.history.findIndex((m) => m.role === 'user');
+        const history = first === -1 ? [] : ask.history.slice(first);
+        return send(res, 200, await options.ai.ask({ ...ask, history }));
+      } catch (error) {
+        if (error instanceof HttpError) throw error;
+        if (error instanceof AiRefusal) throw new HttpError(422, 'refused', error.message);
+        throw new HttpError(502, 'upstream_unavailable', 'La IA no respondió. Intenta de nuevo.');
+      }
+    }
+
+    // --- Market data (read-only; the provider's API keys stay on this server).
+    if (path.startsWith(`${MARKET}/`) && method === 'GET') {
+      if (!options.market) throw new HttpError(503, 'market_unavailable', 'Este servidor no tiene datos de mercado configurados');
+      if (!limiter.allow(`market:${device.id}`, limits.marketPerDeviceMinute, 60_000)) throw new HttpError(429, 'rate_limited', 'Demasiadas consultas de mercado');
+      const q = url.searchParams;
+      try {
+        if (path === `${MARKET}/quotes`) {
+          const symbols = (q.get('symbols') ?? '').toUpperCase();
+          if (!SYMBOLS.test(symbols)) throw new HttpError(400, 'invalid_payload', 'Símbolos inválidos');
+          return send(res, 200, { quotes: await options.market.getQuotes(symbols.split(',')) });
+        }
+        if (path === `${MARKET}/search`) {
+          const text = (q.get('q') ?? '').trim();
+          if (text.length < 1 || text.length > 40) throw new HttpError(400, 'invalid_payload', 'Búsqueda inválida');
+          return send(res, 200, { results: (await options.market.searchSymbol(text)).slice(0, 15) });
+        }
+        if (path === `${MARKET}/fx`) {
+          const base = (q.get('base') ?? '').toUpperCase();
+          const currencies = (q.get('currencies') ?? '').toUpperCase();
+          if (!CURRENCIES.test(base) || !CURRENCIES.test(currencies)) throw new HttpError(400, 'invalid_payload', 'Monedas inválidas');
+          return send(res, 200, { rates: await options.market.getExchangeRates(base, currencies.split(',')) });
+        }
+      } catch (error) {
+        if (error instanceof HttpError) throw error;
+        throw new HttpError(502, 'upstream_unavailable', 'El proveedor de datos no respondió');
+      }
+      throw new HttpError(404, 'not_found', 'No encontrado');
+    }
 
     if (path === `${PREFIX}/devices/push-token` && method === 'PUT') {
-      const { expoPushToken } = parse(pushBody, await readJson(req));
-      store.setPushToken(device.id, expoPushToken);
+      const { expoPushToken, discreet } = parse(pushBody, await readJson(req));
+      store.setPushToken(device.id, expoPushToken, discreet);
       return send(res, 200, { ok: true });
     }
 

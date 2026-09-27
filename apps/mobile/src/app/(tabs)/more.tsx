@@ -6,18 +6,22 @@ import { Card, Divider, ListItem, Screen, Text } from '../../ui/primitives';
 import { usePalette } from '../../ui/theme';
 
 const ITEMS: { label: string; icon: IconName; href?: string; soon?: string }[] = [
+  { label: 'Pregúntale a Siena', icon: 'spark', href: '/assistant' },
+  { label: 'Espacios compartidos', icon: 'users', href: '/spaces' },
+  { label: 'Deudas · Me deben y Debo', icon: 'wallet', href: '/debts' },
+  { label: 'Metas', icon: 'spark', href: '/goals' },
+  { label: 'Calendario', icon: 'list', href: '/calendar' },
   { label: 'Inversiones', icon: 'trend', href: '/investments' },
   { label: 'Estadísticas', icon: 'chart', href: '/stats' },
   { label: 'Cuentas', icon: 'wallet', href: '/accounts' },
   { label: 'Recurrentes y suscripciones', icon: 'repeat', href: '/recurring' },
   { label: 'Categorías', icon: 'grid', href: '/categories' },
+  { label: 'Reglas de categorización', icon: 'spark', href: '/rules' },
   { label: 'Etiquetas', icon: 'tag', href: '/tags' },
+  { label: 'Importar estado de cuenta', icon: 'download', href: '/import-statement' },
   { label: 'Exportar CSV y PDF', icon: 'download', href: '/export' },
   { label: 'Copia de seguridad', icon: 'lock', href: '/backup' },
   { label: 'Configuración', icon: 'gear', href: '/settings' },
-  { label: 'Metas', icon: 'spark', soon: 'Alpha 0.3' },
-  { label: 'Deudas', icon: 'wallet', soon: 'Alpha 0.3' },
-  { label: 'Calendario', icon: 'list', soon: 'Alpha 0.3' },
 ];
 
 export default function More() {
@@ -38,7 +42,7 @@ export default function More() {
           </View>
         ))}
       </Card>
-      <Text variant="caption" tone="faint">Siena Alpha 0.1 · Tus datos viven en este dispositivo.</Text>
+      <Text variant="caption" tone="faint">Siena Alpha 0.4 · Tus datos viven en este dispositivo.</Text>
     </Screen>
   );
 }

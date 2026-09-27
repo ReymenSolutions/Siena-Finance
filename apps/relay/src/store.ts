@@ -12,6 +12,18 @@ CREATE TABLE IF NOT EXISTS devices (
   name TEXT NOT NULL,
   secret_hash TEXT NOT NULL,
   push_token TEXT,
+  -- 1: push notifications without amounts or merchants (they show on the lock screen).
+  push_discreet INTEGER NOT NULL DEFAULT 1,
+  -- Set for devices that joined through an invitation: they only reach that shared space.
+  space_id TEXT,
+  -- 'app' (paired phone, secret in its keychain) or 'web' (browser session, secret in an HttpOnly cookie).
+  kind TEXT NOT NULL DEFAULT 'app' CHECK (kind IN ('app', 'web')),
+  label TEXT,
+  expires_at TEXT,
+  rotated_at TEXT,
+  -- The previous secret stays valid a few seconds after a rotation (requests already in flight).
+  prev_secret_hash TEXT,
+  prev_valid_until TEXT,
   created_at TEXT NOT NULL,
   last_seen_at TEXT,
   revoked_at TEXT
@@ -42,6 +54,39 @@ CREATE TABLE IF NOT EXISTS seen_events (
   seen_at TEXT NOT NULL,
   PRIMARY KEY (integration_id, event_id)
 );
+-- Alpha 0.5: end-to-end encrypted workspace copies (the server cannot read them).
+-- space_id '' is the owner's personal space; others are shared spaces.
+CREATE TABLE IF NOT EXISTS vaults (
+  space_id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  device_id TEXT NOT NULL,
+  device_name TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  envelope TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (space_id, version)
+);
+-- Shared spaces: which devices may read/write each one. Names stay on the phones.
+CREATE TABLE IF NOT EXISTS spaces (
+  id TEXT PRIMARY KEY,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS space_members (
+  space_id TEXT NOT NULL REFERENCES spaces (id),
+  device_id TEXT NOT NULL REFERENCES devices (id),
+  role TEXT NOT NULL DEFAULT 'EDITOR' CHECK (role IN ('EDITOR', 'VIEWER')),
+  joined_at TEXT NOT NULL,
+  PRIMARY KEY (space_id, device_id)
+);
+CREATE TABLE IF NOT EXISTS space_invites (
+  code_hash TEXT PRIMARY KEY,
+  space_id TEXT NOT NULL REFERENCES spaces (id),
+  created_by TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'EDITOR' CHECK (role IN ('EDITOR', 'VIEWER')),
+  expires_at TEXT NOT NULL,
+  used_at TEXT
+);
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   at TEXT NOT NULL,
@@ -56,6 +101,16 @@ export interface DeviceRow {
   name: string;
   secret_hash: string;
   push_token: string | null;
+  push_discreet: number;
+  space_id: string | null;
+  kind: 'app' | 'web';
+  label: string | null;
+  created_at: string;
+  last_seen_at: string | null;
+  expires_at: string | null;
+  rotated_at: string | null;
+  prev_secret_hash: string | null;
+  prev_valid_until: string | null;
   revoked_at: string | null;
 }
 
@@ -78,7 +133,31 @@ export type RelayAuditAction =
   | 'SHORTCUT_TOKEN_REVOKED'
   | 'SHORTCUT_TRANSACTION_RECEIVED'
   | 'SHORTCUT_TRANSACTION_DUPLICATE'
-  | 'SHORTCUT_TRANSACTION_REJECTED';
+  | 'SHORTCUT_TRANSACTION_REJECTED'
+  | 'VAULT_UPLOADED'
+  | 'SPACE_CREATED'
+  | 'SPACE_INVITE_CREATED'
+  | 'SPACE_JOINED'
+  | 'SPACE_MEMBER_REMOVED'
+  | 'SPACE_ROLE_CHANGED'
+  | 'LOGIN_SUCCEEDED'
+  | 'LOGIN_FAILED'
+  | 'LOGIN_LOCKED'
+  | 'LOGOUT'
+  | 'DEVICE_REVOKED'
+  | 'DEVICE_SECRET_ROTATED'
+  | 'VAULT_DELETED'
+  | 'SPACE_DELETED';
+
+export type SpaceRole = 'EDITOR' | 'VIEWER';
+
+export interface VaultRow {
+  version: number;
+  device_name: string;
+  size: number;
+  created_at: string;
+  envelope?: string;
+}
 
 export class RelayStore {
   private readonly db: DatabaseSync;
@@ -86,7 +165,29 @@ export class RelayStore {
   constructor(path = ':memory:') {
     this.db = new DatabaseSync(path);
     this.db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
+    this.migrate();
     this.db.exec(SCHEMA);
+  }
+
+  /** Relay databases created before shared spaces. */
+  private migrate(): void {
+    const columns = (table: string) => (this.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+    if (columns('devices').length > 0 && !columns('devices').includes('space_id')) this.db.exec('ALTER TABLE devices ADD COLUMN space_id TEXT');
+    if (columns('devices').length > 0 && !columns('devices').includes('kind')) {
+      this.db.exec(`ALTER TABLE devices ADD COLUMN kind TEXT NOT NULL DEFAULT 'app' CHECK (kind IN ('app', 'web'));
+        ALTER TABLE devices ADD COLUMN label TEXT; ALTER TABLE devices ADD COLUMN expires_at TEXT; ALTER TABLE devices ADD COLUMN rotated_at TEXT;
+        ALTER TABLE devices ADD COLUMN prev_secret_hash TEXT; ALTER TABLE devices ADD COLUMN prev_valid_until TEXT;`);
+    }
+    if (columns('devices').length > 0 && !columns('devices').includes('push_discreet')) this.db.exec('ALTER TABLE devices ADD COLUMN push_discreet INTEGER NOT NULL DEFAULT 1');
+    if (columns('space_members').length > 0 && !columns('space_members').includes('role')) {
+      this.db.exec("ALTER TABLE space_members ADD COLUMN role TEXT NOT NULL DEFAULT 'EDITOR' CHECK (role IN ('EDITOR', 'VIEWER'))");
+      this.db.exec("ALTER TABLE space_invites ADD COLUMN role TEXT NOT NULL DEFAULT 'EDITOR' CHECK (role IN ('EDITOR', 'VIEWER'))");
+    }
+    if (columns('vault').length > 0) {
+      this.db.exec(SCHEMA);
+      this.db.exec(`INSERT OR IGNORE INTO vaults (space_id, version, device_id, device_name, size, envelope, created_at)
+        SELECT '', version, device_id, device_name, size, envelope, created_at FROM vault; DROP TABLE vault;`);
+    }
   }
 
   close(): void {
@@ -101,20 +202,79 @@ export class RelayStore {
     return this.db.prepare('SELECT action, device_id, integration_id FROM audit ORDER BY id').all() as never;
   }
 
-  insertDevice(d: { id: string; name: string; secretHash: string; at: string }): void {
-    this.db.prepare('INSERT INTO devices (id, name, secret_hash, created_at) VALUES (?, ?, ?, ?)').run(d.id, d.name, d.secretHash, d.at);
+  insertDevice(d: { id: string; name: string; secretHash: string; at: string; spaceId?: string; kind?: 'app' | 'web'; label?: string; expiresAt?: string }): void {
+    this.db
+      .prepare('INSERT INTO devices (id, name, secret_hash, space_id, kind, label, expires_at, rotated_at, last_seen_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(d.id, d.name, d.secretHash, d.spaceId ?? null, d.kind ?? 'app', d.label ?? null, d.expiresAt ?? null, d.at, d.at, d.at);
+  }
+
+  /** New secret; the old one keeps working until `prevValidUntil` (requests already in flight). */
+  rotateDeviceSecret(id: string, newHash: string, prevValidUntil: string, at: string): void {
+    this.db.prepare('UPDATE devices SET prev_secret_hash = secret_hash, prev_valid_until = ?, secret_hash = ?, rotated_at = ? WHERE id = ?').run(prevValidUntil, newHash, at, id);
+  }
+
+  revokeDevice(id: string, at: string): boolean {
+    return Number(this.db.prepare('UPDATE devices SET revoked_at = ?, push_token = NULL WHERE id = ? AND revoked_at IS NULL').run(at, id).changes) > 0;
+  }
+
+  /** The owner's own devices and browser sessions (not guests of shared spaces). */
+  ownerDevices(): DeviceRow[] {
+    return this.db.prepare('SELECT * FROM devices WHERE space_id IS NULL AND revoked_at IS NULL ORDER BY COALESCE(last_seen_at, created_at) DESC').all() as unknown as DeviceRow[];
+  }
+
+  /**
+   * «Delete all my data» for the owner: every encrypted copy, every shared
+   * space the owner created (with its invitations and guest devices), every
+   * Shortcut integration and pending purchase, and every session. The audit
+   * trail stays (it holds no financial data) as a record of the erasure.
+   */
+  eraseOwnerData(at: string): { vaults: number; spaces: number; devices: number } {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const owned = (this.db.prepare(`SELECT s.id FROM spaces s JOIN devices d ON d.id = s.created_by WHERE d.space_id IS NULL`).all() as { id: string }[]).map((r) => r.id);
+      let vaults = Number(this.db.prepare("DELETE FROM vaults WHERE space_id = ''").run().changes);
+      for (const id of owned) {
+        vaults += Number(this.db.prepare('DELETE FROM vaults WHERE space_id = ?').run(id).changes);
+        this.db.prepare('DELETE FROM space_invites WHERE space_id = ?').run(id);
+        this.db.prepare('DELETE FROM space_members WHERE space_id = ?').run(id);
+        this.db.prepare('UPDATE devices SET revoked_at = COALESCE(revoked_at, ?), push_token = NULL WHERE space_id = ?').run(at, id);
+        this.db.prepare('DELETE FROM spaces WHERE id = ?').run(id);
+      }
+      this.db.prepare('DELETE FROM inbox WHERE integration_id IN (SELECT i.id FROM integrations i JOIN devices d ON d.id = i.device_id WHERE d.space_id IS NULL)').run();
+      this.db.prepare('UPDATE integrations SET revoked_at = COALESCE(revoked_at, ?) WHERE device_id IN (SELECT id FROM devices WHERE space_id IS NULL)').run(at);
+      const devices = Number(this.db.prepare('UPDATE devices SET revoked_at = ?, push_token = NULL WHERE space_id IS NULL AND revoked_at IS NULL').run(at).changes);
+      this.db.exec('COMMIT');
+      return { vaults, spaces: owned.length, devices };
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  /** Security-relevant events after `afterId` (no payloads, no secrets). */
+  securityEvents(afterId: number, actions: readonly string[], limit = 50): { id: number; at: string; action: string; device_id: string | null; device_name: string | null; device_label: string | null }[] {
+    return this.db
+      .prepare(
+        `SELECT a.id, a.at, a.action, a.device_id, d.name AS device_name, d.label AS device_label FROM audit a LEFT JOIN devices d ON d.id = a.device_id
+         WHERE a.id > ? AND a.action IN (${actions.map(() => '?').join(', ')}) ORDER BY a.id LIMIT ?`,
+      )
+      .all(afterId, ...actions, limit) as never;
+  }
+
+  lastAuditId(): number {
+    return (this.db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM audit').get() as { id: number }).id;
   }
 
   device(id: string): DeviceRow | undefined {
-    return this.db.prepare('SELECT id, name, secret_hash, push_token, revoked_at FROM devices WHERE id = ?').get(id) as DeviceRow | undefined;
+    return this.db.prepare('SELECT * FROM devices WHERE id = ?').get(id) as DeviceRow | undefined;
   }
 
   touchDevice(id: string, at: string): void {
     this.db.prepare('UPDATE devices SET last_seen_at = ? WHERE id = ?').run(at, id);
   }
 
-  setPushToken(id: string, token: string | null): void {
-    this.db.prepare('UPDATE devices SET push_token = ? WHERE id = ?').run(token, id);
+  setPushToken(id: string, token: string | null, discreet?: boolean): void {
+    this.db.prepare('UPDATE devices SET push_token = ?, push_discreet = COALESCE(?, push_discreet) WHERE id = ?').run(token, discreet === undefined ? null : discreet ? 1 : 0, id);
   }
 
   insertIntegration(i: { id: string; deviceId: string; name: string; tokenHash: string; saveLocation: boolean; notify: boolean; at: string }): void {
@@ -184,9 +344,132 @@ export class RelayStore {
     return removed;
   }
 
+  /** Latest encrypted copy of a space (metadata only unless `withEnvelope`). */
+  vaultLatest(space: string, withEnvelope = false): VaultRow | undefined {
+    return this.db
+      .prepare(`SELECT version, device_name, size, created_at${withEnvelope ? ', envelope' : ''} FROM vaults WHERE space_id = ? ORDER BY version DESC LIMIT 1`)
+      .get(space) as VaultRow | undefined;
+  }
+
+  vaultHistory(space: string, limit = 10): VaultRow[] {
+    return this.db.prepare('SELECT version, device_name, size, created_at FROM vaults WHERE space_id = ? ORDER BY version DESC LIMIT ?').all(space, limit) as unknown as VaultRow[];
+  }
+
+  vaultVersion(space: string, version: number): VaultRow | undefined {
+    return this.db.prepare('SELECT version, device_name, size, created_at, envelope FROM vaults WHERE space_id = ? AND version = ?').get(space, version) as VaultRow | undefined;
+  }
+
+  /**
+   * Stores a new version only if `baseVersion` is still the latest (optimistic
+   * concurrency: two phones never overwrite each other's merge). Keeps `keep`.
+   */
+  vaultPut(
+    space: string,
+    v: { baseVersion: number | null; deviceId: string; deviceName: string; envelope: string; at: string },
+    keep = 10,
+  ): { ok: true; version: number } | { ok: false; latest: number } {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const latest = (this.db.prepare('SELECT MAX(version) AS v FROM vaults WHERE space_id = ?').get(space) as { v: number | null }).v;
+      if ((latest ?? null) !== v.baseVersion) {
+        this.db.exec('ROLLBACK');
+        return { ok: false, latest: latest ?? 0 };
+      }
+      const version = (latest ?? 0) + 1;
+      this.db
+        .prepare('INSERT INTO vaults (space_id, version, device_id, device_name, size, envelope, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(space, version, v.deviceId, v.deviceName, v.envelope.length, v.envelope, v.at);
+      this.db.prepare('DELETE FROM vaults WHERE space_id = ? AND version <= ?').run(space, version - keep);
+      this.db.exec('COMMIT');
+      return { ok: true, version };
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  createSpace(id: string, deviceId: string, at: string): void {
+    this.db.prepare('INSERT INTO spaces (id, created_by, created_at) VALUES (?, ?, ?)').run(id, deviceId, at);
+    this.db.prepare('INSERT INTO space_members (space_id, device_id, joined_at) VALUES (?, ?, ?)').run(id, deviceId, at);
+  }
+
+  space(id: string): { id: string; created_by: string } | undefined {
+    return this.db.prepare('SELECT id, created_by FROM spaces WHERE id = ?').get(id) as { id: string; created_by: string } | undefined;
+  }
+
+  /** The device's role in the space, or null when it is not a member. */
+  memberRole(spaceId: string, deviceId: string): SpaceRole | null {
+    return (this.db.prepare('SELECT role FROM space_members WHERE space_id = ? AND device_id = ?').get(spaceId, deviceId) as { role: SpaceRole } | undefined)?.role ?? null;
+  }
+
+  setMemberRole(spaceId: string, deviceId: string, role: SpaceRole): boolean {
+    return Number(this.db.prepare('UPDATE space_members SET role = ? WHERE space_id = ? AND device_id = ?').run(role, spaceId, deviceId).changes) > 0;
+  }
+
+  members(spaceId: string): { device_id: string; name: string; role: SpaceRole; joined_at: string; creator: number }[] {
+    return this.db
+      .prepare(
+        `SELECT m.device_id, d.name, m.role, m.joined_at, (s.created_by = m.device_id) AS creator FROM space_members m
+         JOIN devices d ON d.id = m.device_id JOIN spaces s ON s.id = m.space_id
+         WHERE m.space_id = ? AND d.revoked_at IS NULL ORDER BY m.joined_at`,
+      )
+      .all(spaceId) as never;
+  }
+
+  addInvite(i: { codeHash: string; spaceId: string; deviceId: string; role: SpaceRole; expiresAt: string }): void {
+    this.db.prepare('INSERT INTO space_invites (code_hash, space_id, created_by, role, expires_at) VALUES (?, ?, ?, ?, ?)').run(i.codeHash, i.spaceId, i.deviceId, i.role, i.expiresAt);
+  }
+
+  /** Consumes a valid invitation (single use, not expired). Returns its space. */
+  useInvite(codeHash: string, at: string): { spaceId: string; role: SpaceRole } | null {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const row = this.db.prepare('SELECT space_id, role, expires_at, used_at FROM space_invites WHERE code_hash = ?').get(codeHash) as
+        | { space_id: string; role: SpaceRole; expires_at: string; used_at: string | null }
+        | undefined;
+      if (!row || row.used_at || row.expires_at < at) {
+        this.db.exec('ROLLBACK');
+        return null;
+      }
+      this.db.prepare('UPDATE space_invites SET used_at = ? WHERE code_hash = ?').run(at, codeHash);
+      this.db.exec('COMMIT');
+      return { spaceId: row.space_id, role: row.role };
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  addMember(spaceId: string, deviceId: string, role: SpaceRole, at: string): void {
+    this.db.prepare('INSERT OR IGNORE INTO space_members (space_id, device_id, role, joined_at) VALUES (?, ?, ?, ?)').run(spaceId, deviceId, role, at);
+  }
+
+  /** Removes a member; a device that only existed for this space is revoked too. */
+  removeMember(spaceId: string, deviceId: string, at: string): boolean {
+    const removed = Number(this.db.prepare('DELETE FROM space_members WHERE space_id = ? AND device_id = ?').run(spaceId, deviceId).changes) > 0;
+    if (removed) this.db.prepare('UPDATE devices SET revoked_at = ? WHERE id = ? AND space_id = ?').run(at, deviceId, spaceId);
+    return removed;
+  }
+
   /** Retention: undelivered events and replay memory live 30 days at most. */
-  purge(before: string): void {
-    this.db.prepare('DELETE FROM inbox WHERE received_at < ?').run(before);
-    this.db.prepare('DELETE FROM seen_events WHERE seen_at < ?').run(before);
+  /**
+   * Retention: undelivered purchases 30 days; replay memory (event ids only)
+   * 400 days, so a captured Shortcut request cannot be replayed later; audit
+   * 1 year; expired sessions and idle devices are revoked.
+   */
+  purge(now: Date, idle: { webMs: number; appMs: number }): void {
+    const ago = (ms: number) => new Date(now.getTime() - ms).toISOString();
+    const at = now.toISOString();
+    this.db.prepare('DELETE FROM inbox WHERE received_at < ?').run(ago(30 * 86_400_000));
+    this.db.prepare('DELETE FROM seen_events WHERE seen_at < ?').run(ago(400 * 86_400_000));
+    this.db.prepare('DELETE FROM audit WHERE at < ?').run(ago(365 * 86_400_000));
+    this.db
+      .prepare(
+        `UPDATE devices SET revoked_at = ?, push_token = NULL WHERE revoked_at IS NULL AND (
+           (expires_at IS NOT NULL AND expires_at < ?)
+           OR (kind = 'web' AND COALESCE(last_seen_at, created_at) < ?)
+           OR (kind = 'app' AND COALESCE(last_seen_at, created_at) < ?))`,
+      )
+      .run(at, at, ago(idle.webMs), ago(idle.appMs));
   }
 }

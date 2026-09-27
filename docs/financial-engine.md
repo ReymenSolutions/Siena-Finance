@@ -67,3 +67,42 @@ Evalúa los periodos que contienen las fechas afectadas; si editas la fecha de u
 - **Una vez por periodo:** cada evento tiene la llave `budget:<id>:<inicio del periodo>:<umbral>`, con índice único por destinatario. Repetirse es imposible a nivel de base de datos. Un periodo nuevo tiene llaves nuevas, así que las alertas vuelven a empezar.
 - **Bajar el gasto no retracta nada:** editar o eliminar a la baja no borra alertas enviadas (quedan en el historial) ni permite que el mismo umbral se repita en el periodo.
 - **Atómico:** el movimiento y su alerta se confirman juntos o no se guarda ninguno.
+
+## Aportaciones y pagos automáticos (`RecurringService.postDue`)
+
+Un recurrente con **Registrar automáticamente** (`autoPost`) es algo que el banco cobra solo: un crédito descontado de la nómina cada quincena, una domiciliación. La app llama a `postDue(ctx, hoy)` al abrir, al volver a primer plano, tras cada cambio y cada 30 minutos:
+
+- Registra cada fecha vencida desde `autoPostSince` hasta hoy (máximo 366 días atrás). Activarlo nunca rellena el pasado: `autoPostSince` es la primera fecha desde hoy (o desde el inicio, si es futuro).
+- Cada movimiento lleva un id determinista (`auto:<regla>:<fecha>`): dos dispositivos sincronizados producen el mismo movimiento, nunca dos.
+- Un movimiento automático que borras no se vuelve a crear.
+- Es una transferencia normal: baja el saldo de la cuenta origen y el de la deuda (o sube la meta). Se avisa con una notificación por pago.
+- Los espacios de solo lectura no registran nada (otro miembro lo hace).
+
+En la app: **Pagos automáticos** en cada deuda y tarjeta, **Aportaciones automáticas** en cada meta.
+
+**Créditos con tasa de interés.** Si el crédito tiene tasa anual (y, opcionalmente, IVA sobre intereses), cada pago automático suma primero los intereses del periodo que cubre —desde la fecha anterior del calendario de pagos (para quincenas: 15 y último día)— con la convención mexicana de año de 360 días: `saldo × tasa / 360 × días × 1.16 (con IVA)`. Luego se aplica el pago, así que la deuda baja solo por la parte de capital. El cargo de intereses también lleva id determinista (`auto-int:<regla>:<fecha>`). Si el pago del banco incluye seguros o comisiones, Siena los cuenta como capital: compara de vez en cuando con la app del banco y ajusta.
+
+## Tarjetas de crédito (`creditCardStatement`)
+
+Con el día de corte (y opcionalmente el de pago) de la tarjeta:
+
+- **Saldo al corte**: lo que se debía al cierre del último corte (los movimientos del mismo día de corte cuentan en ese corte).
+- **Pago para no generar intereses** = saldo al corte − pagos y devoluciones desde el corte. Las compras posteriores al corte van al siguiente.
+- **Fecha límite**: el siguiente día de pago después del corte; sin día de pago se asumen 20 días (mínimo que dan los bancos en México) y se marca como aproximada.
+- Estado: `NONE` (sin saldo al corte), `PAID`, `PENDING`, `DUE_SOON` (≤ 3 días) u `OVERDUE`.
+- Avisos (`ObligationService.remindCards`), una vez por corte: al cortar, 3 días antes del límite y cuando vence sin pagar.
+
+No modela meses sin intereses ni el pago mínimo (dependen del contrato de cada banco).
+
+## Reglas de categorización
+
+«Si el comercio dice X → categoría Y» (`saveMerchantRule`). Coinciden con el nombre completo o con palabras completas dentro de él («oxxo» aplica a «OXXO INSURGENTES 12»); gana la regla exacta y, si no, la más específica. Siempre ganan sobre la memoria de comercios, las marcas conocidas y las palabras clave. Aplican a Apple Pay, estados de cuenta importados y a los formularios de gasto. Al crear una regla se puede recategorizar los gastos anteriores que coinciden.
+
+## Importar estados de cuenta (CSV)
+
+`parseCsv` → `detectMapping` → `readStatement` → `StatementImportService.preview` → `commit`:
+
+- Detecta separador (`,` `;` tab), la fila de encabezados (los bancos ponen datos de la cuenta antes), columnas de fecha, descripción y monto o cargo/abono, orden de la fecha y coma decimal. Todo se puede corregir en pantalla.
+- Cada fila recibe un id determinista (cuenta, fecha, monto, descripción y el número de repetición en el archivo): importar el mismo archivo dos veces lo reconoce como **ya importado**, y un movimiento importado que borraste no regresa.
+- **Posible duplicado**: un movimiento de la misma cuenta con el mismo efecto en el saldo a 3 días o menos (por ejemplo, registrado a mano o con Apple Pay). Se muestra sin marcar.
+- Nada se guarda hasta **Importar**; el texto original del banco queda en la nota.

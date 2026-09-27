@@ -1,5 +1,5 @@
 -- Smoke test for RLS + composite FKs. Run against a scratch database after
--- applying all migrations (0001–0004):  psql -v ON_ERROR_STOP=1 -f verify-isolation.sql
+-- applying all migrations (0001–0005):  psql -v ON_ERROR_STOP=1 -f verify-isolation.sql
 \set ON_ERROR_STOP 1
 BEGIN;
 INSERT INTO users VALUES
@@ -122,6 +122,14 @@ DO $$ BEGIN
   VALUES ('00000000-0000-7000-8000-000000000c14', '00000000-0000-7000-8000-0000000000bb', '00000000-0000-7000-8000-00000000000b', '00000000-0000-7000-8000-000000000b11', '00000000-0000-7000-8000-000000000c98', 'wallet-evt-0002', 'AUTO_CONFIRMED', 'APPLE_PAY', now(), now(), now());
   RAISE EXCEPTION 'an import cannot point at another workspace transaction';
 EXCEPTION WHEN foreign_key_violation THEN NULL;
+END $$;
+
+-- Account purposes (0005): debts and goals are never everyday liquidity.
+DO $$ BEGIN
+  INSERT INTO accounts (id, workspace_id, created_by, name, type, currency, opening_balance_minor, include_in_liquidity, purpose, created_at, updated_at)
+  VALUES ('00000000-0000-7000-8000-000000000a77', '00000000-0000-7000-8000-0000000000aa', '00000000-0000-7000-8000-00000000000a', 'Juan', 'OTHER', 'MXN', 0, true, 'RECEIVABLE', now(), now());
+  RAISE EXCEPTION 'a receivable cannot count as liquidity';
+EXCEPTION WHEN check_violation THEN NULL;
 END $$;
 
 \echo 'isolation checks passed'

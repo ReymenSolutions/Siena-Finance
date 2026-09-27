@@ -118,6 +118,22 @@ export interface CategorySuggestion {
 }
 
 export const DEFAULT_AUTO_CONFIRM_THRESHOLD = 0.85;
+
+/** Whether a rule pattern applies to a merchant key: the same, or contained as whole words ("oxxo" in "oxxo insurgentes 12"). */
+export function ruleMatches(pattern: string, key: string): boolean {
+  return pattern === key || (pattern.length > 0 && ` ${key} `.includes(` ${pattern} `));
+}
+
+/** The person's rule for a merchant key: an exact one first, otherwise the most specific contained one. */
+export function findUserRule(key: string, rules: readonly MerchantRule[]): MerchantRule | null {
+  let best: MerchantRule | null = null;
+  for (const r of rules) {
+    if (r.deletedAt !== null || r.source !== 'USER' || !ruleMatches(r.pattern, key)) continue;
+    if (r.pattern === key) return r;
+    if (!best || r.pattern.length > best.pattern.length) best = r;
+  }
+  return best;
+}
 const rules = new LocalRuleProvider();
 
 /** Deterministic classification with an explicit confidence (no ML). */
@@ -136,7 +152,7 @@ export function classifyMerchant(
     const c = id ? data.categories.find((x) => x.id === id) : undefined;
     return c && c.deletedAt === null && c.kind === 'EXPENSE' ? c.id : null;
   };
-  const rule = data.merchantRules.find((r) => r.deletedAt === null && r.source === 'USER' && r.pattern === merchant.key);
+  const rule = findUserRule(merchant.key, data.merchantRules);
   const fromRule = usable(rule?.categoryId);
   if (fromRule) return { categoryId: fromRule, confidence: 0.99, source: 'USER_RULE' };
   const remembered = usable(rememberedCategory(merchant.name, data.transactions));

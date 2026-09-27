@@ -1,5 +1,6 @@
 import type { AccessContext } from '../access/access-context';
 import type { LedgerServiceDeps } from '../ledger/deps';
+import { loadFx } from '../ledger/deps';
 import type { WorkspaceRepositories } from '../ledger/repositories';
 import type { Notification } from '../notifications/model';
 import { publishNotification } from '../notifications/service';
@@ -81,7 +82,7 @@ export async function evaluateBudgetAlerts(
   if (budgets.length === 0 || dates.length === 0) return [];
   const workspace = await deps.identity.getWorkspace(ctx.workspaceId);
   if (!workspace) throw new DomainError('NOT_FOUND', 'Espacio no encontrado');
-  const [transactions, categories] = await Promise.all([repos.transactions.list(), repos.categories.list()]);
+  const [transactions, categories, fx] = await Promise.all([repos.transactions.list(), repos.categories.list(), loadFx(deps, ctx, repos)]);
 
   const created: Notification[] = [];
   for (const budget of budgets) {
@@ -91,7 +92,7 @@ export async function evaluateBudgetAlerts(
       if (inRange(date, range)) periods.set(range.start, date);
     }
     for (const date of periods.values()) {
-      const usage = calculateBudgetUsage(budget, transactions, categories, date);
+      const usage = calculateBudgetUsage(budget, transactions, categories, date, fx);
       for (const event of reachedBudgetAlerts(budget, usage.range, usage.spentMinor)) {
         const { title, message } = describeBudgetAlert(event, workspace.baseCurrency);
         created.push(

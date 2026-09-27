@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { nameText } from '../shared/schemas';
 import type { AccessContext } from '../access/access-context';
 import { requireScope } from '../access/access-context';
 import { DomainError } from '../shared/errors';
@@ -11,7 +12,7 @@ import type { IdentityRepository, User, Workspace, WorkspaceMembership } from '.
 import type { WorkspaceRole } from './scopes';
 
 const spaceInput = z.object({
-  name: z.string().trim().min(1).max(80),
+  name: nameText(80),
   baseCurrency: z.string().refine(isSupportedCurrency, 'Moneda no soportada'),
 });
 

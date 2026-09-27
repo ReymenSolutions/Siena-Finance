@@ -17,26 +17,39 @@ const [, , script, outDir = 'e2e/screenshots', scheme = 'light'] = process.argv;
 const base = process.env.SIENA_URL ?? 'http://localhost:8088';
 mkdirSync(outDir, { recursive: true });
 const browser = await playwright.chromium.launch();
-// SIENA_HTTP_USER / SIENA_HTTP_PASSWORD: Basic Auth of a deployed instance (deploy/siena).
+// SIENA_HTTP_USER / SIENA_HTTP_PASSWORD: HTTP Basic credentials of a server that still uses them (optional).
 const httpCredentials = process.env.SIENA_HTTP_USER
   ? { username: process.env.SIENA_HTTP_USER, password: process.env.SIENA_HTTP_PASSWORD ?? '' }
   : undefined;
-const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, colorScheme: scheme, ...(httpCredentials ? { httpCredentials } : {}) });
-const page = await context.newPage();
 const errors = [];
-page.on('pageerror', (e) => errors.push(e.message));
-page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-const shot = async (name) => {
-  await page.waitForTimeout(600);
-  await page.screenshot({ path: `${outDir}/${name}.png` });
+// App warnings (errorMessage logs the real cause behind a generic message): shown when a flow fails.
+const warnings = [];
+// Each call is a separate browser profile: a second "device" with its own local data.
+const newDevice = async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, colorScheme: scheme, ...(httpCredentials ? { httpCredentials } : {}) });
+  // SIENA_E2E_HEADERS='{"X-Forwarded-Proto":"https"}': what the VPS proxy would add (docker test stack).
+  if (process.env.SIENA_E2E_HEADERS) await context.setExtraHTTPHeaders(JSON.parse(process.env.SIENA_E2E_HEADERS));
+  const p = await context.newPage();
+  p.on('pageerror', (e) => errors.push(e.message));
+  // 4xx answers the app handles (e.g. a reused invitation) are logged by the browser, not app errors.
+  p.on('console', (m) => m.type() === 'error' && !/status of 4\d\d/.test(m.text()) && errors.push(m.text()));
+  p.on('console', (m) => m.type() === 'warning' && m.text().startsWith('[siena]') && warnings.push(m.text()));
+  if (process.env.E2E_DEBUG) p.on('console', (m) => console.log(`[${m.type()}]`, m.text()));
+  return p;
+};
+const page = await newDevice();
+const shot = async (name, target = page) => {
+  await target.waitForTimeout(600);
+  await target.screenshot({ path: `${outDir}/${name}.png` });
 };
 const { default: run } = await import(pathToFileURL(script).href);
 let failed = false;
 try {
-  await run({ page, shot, base });
+  await run({ page, shot, base, newDevice });
 } catch (e) {
   failed = true;
   console.error('[flow]', e.message);
+  if (warnings.length) console.error(warnings.join('\n'));
   await shot('failure');
 }
 await browser.close();

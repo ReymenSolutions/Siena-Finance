@@ -15,12 +15,13 @@ export interface AccountValuation {
   readonly baseTotalMinor: bigint | null;
 }
 
-export type NetWorthGroup = 'LIQUIDITY' | 'SAVINGS' | 'INVESTMENTS' | 'OTHER' | 'DEBT';
+export type NetWorthGroup = 'LIQUIDITY' | 'SAVINGS' | 'INVESTMENTS' | 'RECEIVABLES' | 'OTHER' | 'DEBT';
 
 export const NET_WORTH_GROUP_LABELS: Readonly<Record<NetWorthGroup, string>> = {
   LIQUIDITY: 'Liquidez',
   SAVINGS: 'Ahorro',
   INVESTMENTS: 'Inversiones',
+  RECEIVABLES: 'Me deben',
   OTHER: 'Otros activos',
   DEBT: 'Deudas',
 };
@@ -50,7 +51,9 @@ export function valueAccount(
 
 export function groupFor(valuation: AccountValuation): NetWorthGroup {
   const { account } = valuation;
-  if (valuation.totalMinor < 0n || account.type === 'CREDIT_CARD') return 'DEBT';
+  if (valuation.totalMinor < 0n || account.type === 'CREDIT_CARD' || account.purpose === 'LOAN') return 'DEBT';
+  if (account.purpose === 'RECEIVABLE') return 'RECEIVABLES';
+  if (account.purpose === 'GOAL') return 'SAVINGS';
   if (account.type === 'BROKERAGE' || account.type === 'INVESTMENT') return 'INVESTMENTS';
   if (account.includeInLiquidity) return 'LIQUIDITY';
   if (account.type === 'SAVINGS') return 'SAVINGS';
@@ -59,7 +62,7 @@ export function groupFor(valuation: AccountValuation): NetWorthGroup {
 
 /** Patrimonio neto = activos − pasivos (spec §9), all in base currency. */
 export function calculateNetWorth(valuations: readonly AccountValuation[], baseCurrency: string): NetWorth {
-  const groups: Record<NetWorthGroup, bigint> = { LIQUIDITY: 0n, SAVINGS: 0n, INVESTMENTS: 0n, OTHER: 0n, DEBT: 0n };
+  const groups: Record<NetWorthGroup, bigint> = { LIQUIDITY: 0n, SAVINGS: 0n, INVESTMENTS: 0n, RECEIVABLES: 0n, OTHER: 0n, DEBT: 0n };
   let assets = 0n;
   let liabilities = 0n;
   const accounts: (AccountValuation & { group: NetWorthGroup })[] = [];

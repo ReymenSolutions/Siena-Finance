@@ -1,12 +1,13 @@
-import type { ParsedEntry } from '@siena/domain';
+import type { ParseResult, ParsedEntry } from '@siena/domain';
 import { LocalRuleProvider, rememberedCategory } from '@siena/domain';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { goBack } from '../features/navigation';
 import { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { errorMessage } from '../data/errors';
 import { formatDay } from '../data/format';
 import { useData, useReady } from '../data/session';
+import { aiParse, useAiAvailable } from '../features/ai';
 import { today } from '../features/lookups';
 import { AccountPicker, CategoryPicker } from '../features/pickers';
 import { hapticSuccess, useToast } from '../ui/feedback';
@@ -30,12 +31,16 @@ export default function QuickEntry() {
   const [accountId, setAccountId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { voice } = useLocalSearchParams<{ voice?: string }>();
+  const aiAvailable = useAiAvailable();
+  const [ai, setAi] = useState<{ text: string; result: ParseResult } | null>(null);
+  const [aiBusy, setAiBusy] = useState(false);
   const { data } = useData(async (s) => {
     const [snapshot, settings] = await Promise.all([s.services.finance.snapshot(s.ctx), s.services.settings.getSettings(s.ctx)]);
     return { snapshot, settings };
   });
 
-  const result = useMemo(() => {
+  const local = useMemo(() => {
     if (!data || !text.trim()) return null;
     return provider.parse(text, {
       today: day,
@@ -45,6 +50,29 @@ export default function QuickEntry() {
       rememberedCategory: (m) => rememberedCategory(m, data.snapshot.transactions),
     });
   }, [text, data, day, session.workspace.baseCurrency]);
+  // The AI reading applies only to the exact text it interpreted.
+  const usingAi = !!ai && ai.text === text;
+  const result = usingAi ? ai.result : local;
+  const interpretWithAi = async () => {
+    if (!data) return;
+    setAiBusy(true);
+    setError(null);
+    try {
+      const r = await aiParse(text, {
+        today: day,
+        baseCurrency: session.workspace.baseCurrency,
+        categories: data.snapshot.categories.map((c) => ({ id: c.id, name: c.name, kind: c.kind })),
+        assets: data.snapshot.assets.map((a) => ({ symbol: a.symbol, name: a.name })),
+      });
+      setOverrides({});
+      setAi({ text, result: r });
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setAiBusy(false);
+    }
+  };
+  const doubtful = !!local && (local.entries.length === 0 || local.unparsed.length > 0 || local.entries.some((e) => e.needsReview));
 
   const defaultAccount = accountId ?? data?.settings.defaultAccountId ?? data?.snapshot.accounts.find((a) => a.includeInLiquidity)?.id ?? null;
   const entries = result?.entries ?? [];
@@ -65,7 +93,7 @@ export default function QuickEntry() {
           categoryId: categoryFor(i, e),
           merchantName: e.merchant,
           occurredOn: e.occurredOn,
-          source: 'QUICK_ENTRY' as const,
+          source: usingAi ? ('AI_TEXT' as const) : ('QUICK_ENTRY' as const),
         };
         const tx = e.type === 'INCOME' ? await session.services.transactions.recordIncome(session.ctx, input) : await session.services.transactions.recordExpense(session.ctx, input);
         ids.push(tx.id);
@@ -92,7 +120,12 @@ export default function QuickEntry() {
       title="Registro por frase"
       footer={flows.length > 0 ? <Button label={flows.length > 1 ? `Registrar ${flows.length} movimientos` : 'Registrar'} busy={busy} disabled={!ready} onPress={saveAll} /> : undefined}
     >
-      <Input value={text} onChangeText={setText} autoFocus placeholder="340 gasolina" accessibilityLabel="Escribe tu movimiento" returnKeyType="done" style={{ fontSize: 20, minHeight: 56 }} />
+      <Input value={text} onChangeText={setText} autoFocus placeholder={voice ? 'Dicta tu movimiento…' : '340 gasolina'} accessibilityLabel="Escribe tu movimiento" returnKeyType="done" multiline style={{ fontSize: 20, minHeight: 56 }} />
+      {voice && !text ? <Banner tone="accent">Toca el micrófono del teclado y di, por ejemplo: «gasté 250 en Uber y 430 cenando».</Banner> : null}
+      {aiAvailable && text.trim() && !usingAi ? (
+        <Button kind={doubtful ? 'primary' : 'secondary'} icon="spark" label="Interpretar con IA" busy={aiBusy} onPress={() => void interpretWithAi()} />
+      ) : null}
+      {usingAi ? <Text variant="caption" tone="accent">✦ Interpretado con IA · revisa antes de registrar</Text> : null}
       {!text ? (
         <View style={{ gap: space.sm }}>
           <Text variant="caption" tone="muted">Ejemplos</Text>
@@ -101,7 +134,11 @@ export default function QuickEntry() {
               <Text tone="accent">{ex}</Text>
             </Pressable>
           ))}
-          <Text variant="caption" tone="faint">El registro rápido funciona sin Internet con reglas locales. La interpretación con IA llegará en Alpha 0.2.</Text>
+          <Text variant="caption" tone="faint">
+            {aiAvailable
+              ? 'Funciona sin Internet con reglas locales. Si no entiende algo, usa «Interpretar con IA».'
+              : 'Funciona sin Internet con reglas locales. Activa «IA en la nube» en Servidor Siena para frases más libres.'}
+          </Text>
         </View>
       ) : null}
       {flows.map(({ e, i }) => (

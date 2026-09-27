@@ -1,3 +1,5 @@
+import type { FxTable } from '../engine/fx';
+import { toBase } from '../engine/fx';
 import type { Category, Transaction } from '../ledger/model';
 import type { DateRange, LocalDate } from '../shared/dates';
 import { addDays, diffDays, endOfWeek, fortnightRange, monthRange, quarterRange, rangeLength, startOfWeek } from '../shared/dates';
@@ -64,6 +66,7 @@ export function calculateBudgetUsage(
   transactions: readonly Transaction[],
   categories: readonly Category[],
   today: LocalDate,
+  fx?: FxTable,
 ): BudgetUsage {
   const range = budgetRange(budget, today);
   const covered = budget.scope === 'GLOBAL' ? null : expandCategories(budget.categoryIds, categories);
@@ -73,11 +76,13 @@ export function calculateBudgetUsage(
     if (tx.deletedAt !== null || (tx.type !== 'EXPENSE' && tx.type !== 'REFUND')) continue;
     if (tx.occurredOn < range.start || tx.occurredOn > range.end) continue;
     if (covered && (tx.categoryId === null || !covered.has(tx.categoryId))) continue;
-    if (tx.baseAmountMinor === null) {
+    // Recorded before a rate existed: convert with the rate of that day, else the latest known.
+    const base = tx.baseAmountMinor ?? (fx ? toBase(fx, tx.amountMinor, tx.currency, tx.occurredOn) ?? toBase(fx, tx.amountMinor, tx.currency) : null);
+    if (base === null) {
       unconvertedCount++;
       continue;
     }
-    spent += tx.type === 'EXPENSE' ? tx.baseAmountMinor : -tx.baseAmountMinor;
+    spent += tx.type === 'EXPENSE' ? base : -base;
   }
   const usedRatio = ratio(spent, budget.amountMinor) ?? 0;
   const reached = [...budget.alertThresholds].sort((a, b) => b - a).find((t) => usedRatio * 100 >= t) ?? null;

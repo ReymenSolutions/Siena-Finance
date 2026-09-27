@@ -11,6 +11,7 @@ import { Button, Text } from '../ui/primitives';
 import { SienaLogo } from '../ui/Logo';
 import { SienaLoader } from '../ui/SienaLoader';
 import { space, usePalette } from '../ui/theme';
+import { webAuthenticate, webLockSupported } from './web-lock';
 
 /** How long the SIENA loader shows after a successful unlock. */
 const ENTER_MS = 900;
@@ -27,7 +28,7 @@ const CODE: LockMethod = { kind: 'code', label: 'código del teléfono', icon: '
 
 /** The strongest way this device can unlock Siena, or `none` (web, or a phone without a passcode). */
 export async function lockMethod(): Promise<LockMethod> {
-  if (Platform.OS === 'web') return NONE;
+  if (Platform.OS === 'web') return (await webLockSupported()) ? { kind: 'face', label: 'Face ID, huella o Windows Hello', icon: 'face' } : NONE;
   try {
     const level = await LocalAuthentication.getEnrolledLevelAsync();
     if (level === LocalAuthentication.SecurityLevel.NONE) return NONE;
@@ -57,6 +58,7 @@ export type AuthResult = { ok: true } | { ok: false; message: string | null };
  * Face ID inside Expo Go) the biometric attempt falls back to the passcode.
  */
 export async function authenticate(mode: 'biometric' | 'device' = 'device'): Promise<AuthResult> {
+  if (Platform.OS === 'web') return webAuthenticate();
   const biometricOnly = mode === 'biometric';
   let result = await LocalAuthentication.authenticateAsync({
     promptMessage: 'Inicia sesión en Siena',
@@ -87,9 +89,11 @@ type LockState = 'locked' | 'entering' | 'open';
  */
 export function LockGate({ children }: { children: ReactNode }) {
   const { prefs, user } = useSession();
-  const enabled = prefs.lockEnabled && Platform.OS !== 'web';
+  const enabled = prefs.lockEnabled;
   const relockAfter = lockTimeoutMs(prefs.lockTimeout);
   const [state, setState] = useState<LockState>(enabled ? 'locked' : 'open');
+  // Nothing financial is rendered (not even under the lock screen) until the first unlock.
+  const [everOpened, setEverOpened] = useState(!enabled);
   const [covered, setCovered] = useState(false);
   const [method, setMethod] = useState<LockMethod>(NONE);
   const [busy, setBusy] = useState(false);
@@ -106,6 +110,7 @@ export function LockGate({ children }: { children: ReactNode }) {
     try {
       const result = await authenticate(mode);
       if (result.ok) {
+        setEverOpened(true);
         setState('entering');
         enterTimer.current = setTimeout(() => setState('open'), ENTER_MS);
       } else {
@@ -160,7 +165,7 @@ export function LockGate({ children }: { children: ReactNode }) {
     <View style={{ flex: 1 }}>
       {/* Hidden from screen readers and touches while something covers it. */}
       <View style={{ flex: 1 }} importantForAccessibility={locked || covered ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={locked || covered} pointerEvents={locked || covered ? 'none' : 'auto'}>
-        {children}
+        {everOpened || !enabled ? children : null}
       </View>
       {locked && state === 'entering' ? (
         <View style={StyleSheet.absoluteFill}>
@@ -219,7 +224,7 @@ function LoginScreen({
           busy={busy}
           onPress={() => void onUnlock(biometric ? 'biometric' : 'device')}
         />
-        {biometric ? <Button kind="secondary" label="Usar código del teléfono" disabled={busy} onPress={() => void onUnlock('device')} /> : null}
+        {biometric && Platform.OS !== 'web' ? <Button kind="secondary" label="Usar código del teléfono" disabled={busy} onPress={() => void onUnlock('device')} /> : null}
       </View>
     </View>
   );

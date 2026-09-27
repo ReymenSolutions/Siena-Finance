@@ -1,13 +1,14 @@
-import { startOfMonth } from '@siena/domain';
+import { startOfMonth, summarizeGoals, summarizeLoans, summarizeReceivables } from '@siena/domain';
 import { useState } from 'react';
 import { router } from 'expo-router';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { formatRelative, greeting } from '../../data/format';
 import type { PrivacyLevel } from '../../data/prefs';
 import { useData, useReady } from '../../data/session';
 import { daysSince } from '../../features/backup';
 import { buildLookups, today } from '../../features/lookups';
 import { BalanceCard, PeriodSelector, SafeToSpendCard } from '../../features/home-summary';
+import { useMarketAutoRefresh } from '../../features/market';
 import { NotificationBell } from '../../features/notifications';
 import { TransactionRow } from '../../features/rows';
 import type { IconName } from '../../ui/Icon';
@@ -46,6 +47,7 @@ export default function Home() {
   const session = useReady();
   const day = today();
   const [month, setMonth] = useState(() => startOfMonth(day));
+  useMarketAutoRefresh();
   const { data, error } = useData(async (s) => {
     const [overview, period, snapshot, pending] = await Promise.all([
       s.services.finance.overview(s.ctx, day),
@@ -53,7 +55,15 @@ export default function Home() {
       s.services.finance.snapshot(s.ctx),
       s.services.imports.pendingReviews(s.ctx),
     ]);
-    return { overview, period, lookups: buildLookups(snapshot), pending };
+    return {
+      overview,
+      period,
+      lookups: buildLookups(snapshot),
+      pending,
+      receivables: summarizeReceivables(snapshot.accounts, snapshot.transactions, snapshot.fx, day).filter((r) => !r.settled),
+      loans: summarizeLoans(snapshot.accounts, snapshot.transactions, snapshot.fx, day).filter((l) => !l.paidOff),
+      goals: summarizeGoals(snapshot.accounts, snapshot.transactions, day).filter((g) => !g.reached),
+    };
   }, [day, month]);
   const base = session.workspace.baseCurrency;
   const privacy = session.prefs.privacy;
@@ -70,6 +80,11 @@ export default function Home() {
           <View style={{ flex: 1 }}>
             <Text variant="caption" tone="muted">{greeting(new Date())}</Text>
             <Text variant="title" numberOfLines={1}>{session.user?.displayName ?? 'Siena'}</Text>
+            {session.workspace.kind === 'SHARED' ? (
+              <Pressable onPress={() => router.push('/spaces')} accessibilityRole="button" accessibilityLabel={`Espacio compartido ${session.workspace.name}. Cambiar de espacio`} hitSlop={8}>
+                <Text variant="caption" tone="accent" numberOfLines={1}>{session.workspace.name} · {session.ctx.role === 'VIEWER' ? 'solo lectura' : 'compartido'} ›</Text>
+              </Pressable>
+            ) : null}
           </View>
         </Row>
         <Row gap={0}>
@@ -169,6 +184,40 @@ export default function Home() {
                 />
               </>
             ) : null}
+            {data.receivables.length > 0 ? (
+              <>
+                <Divider />
+                <ListItem
+                  title="Me deben"
+                  subtitle={`${data.receivables.length} ${data.receivables.length === 1 ? 'persona' : 'personas'}${data.receivables.some((r) => r.overdue) ? ' · con fecha vencida' : ''}`}
+                  onPress={() => router.push('/debts')}
+                  right={<Amount minor={data.receivables.reduce((sum, r) => sum + (r.baseOwedMinor ?? 0n), 0n)} currency={base} variant="label" tone="positive" />}
+                />
+              </>
+            ) : null}
+            {data.loans.length > 0 ? (
+              <>
+                <Divider />
+                <ListItem
+                  title="Debo"
+                  subtitle={data.loans[0]!.nextPaymentOn ? `Próximo pago ${formatRelative(data.loans[0]!.nextPaymentOn, day)}` : `${data.loans.length} ${data.loans.length === 1 ? 'deuda' : 'deudas'}`}
+                  onPress={() => router.push({ pathname: '/debts', params: { tab: 'owe' } } as never)}
+                  right={<Amount minor={data.loans.reduce((sum, l) => sum + (l.baseOwedMinor ?? 0n), 0n)} currency={base} variant="label" />}
+                />
+              </>
+            ) : null}
+            {data.goals.length > 0 ? (
+              <>
+                <Divider />
+                <ListItem
+                  title="Metas"
+                  subtitle={`${data.goals.length} en curso · ${data.goals[0]!.account.name}${data.goals[0]!.progress !== null ? ` ${Math.round(data.goals[0]!.progress * 100)}%` : ''}`}
+                  onPress={() => router.push('/goals')}
+                />
+              </>
+            ) : null}
+            <Divider />
+            <ListItem title="Calendario" subtitle="Pagos, cortes y fechas del mes" onPress={() => router.push('/calendar')} />
             <Divider />
             <ListItem title="Estadísticas y gráficas" subtitle="Balance futuro, tendencia, ingresos vs gastos" onPress={() => router.push('/stats')} />
           </Card>

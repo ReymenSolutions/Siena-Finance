@@ -1,10 +1,12 @@
 import type { AccessContext, SienaServices, User, UserId, Workspace, WorkspaceId } from '@siena/domain';
-import { authorize, createServices, systemClock, uuidv7Generator } from '@siena/domain';
+import { authorize, createServices, PURE_SERVICE_METHODS, serializeCalls, systemClock, uuidv7Generator } from '@siena/domain';
 import type { ReactNode } from 'react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import Storage from 'expo-sqlite/kv-store';
 import { openStore } from './db';
 import type { DevicePrefs } from './prefs';
 import { DEFAULT_PREFS, readPrefs, writePref } from './prefs';
+import { readOnlySpaces } from './space-roles';
 
 type Status = 'loading' | 'onboarding' | 'ready' | 'error';
 
@@ -13,6 +15,8 @@ export interface Session {
   readonly error: string | null;
   readonly services: SienaServices;
   readonly ctx: AccessContext | null;
+  /** Full access to the open workspace, only for applying synced data (a read-only member still receives updates). */
+  readonly syncCtx: AccessContext | null;
   readonly workspace: Workspace | null;
   readonly user: User | null;
   /** Bumped after every write so screens re-read derived data. */
@@ -22,6 +26,19 @@ export interface Session {
   setPref<K extends keyof DevicePrefs>(key: K, value: DevicePrefs[K]): void;
   /** Creates the local owner + personal workspace, runs `setup` with its access context, then enters. */
   onboard(input: { displayName: string; baseCurrency: string }, setup: (ctx: AccessContext) => Promise<void>): Promise<void>;
+  /** Spaces this user can open on this device: Personal first, then shared ones. */
+  listWorkspaces(): Promise<Workspace[]>;
+  /** Creates a shared space on this device, runs `setup` in it (it is not opened). */
+  createSharedWorkspace(input: { name: string; baseCurrency: string }, setup: (ctx: AccessContext) => Promise<void>): Promise<Workspace>;
+  switchWorkspace(id: string): Promise<void>;
+  /** Hides a shared space you left (its local copy is no longer shown). */
+  leaveWorkspace(id: string): Promise<void>;
+  /** Re-reads access for the open workspace (after its role on this device changed). */
+  reenter(): Promise<void>;
+  /** Deletes every local row and preference, and goes back to onboarding. */
+  eraseDevice(): Promise<void>;
+  /** Display name of whoever created a row (shared spaces). */
+  authorName(userId: string): Promise<string | null>;
 }
 
 const SessionContext = createContext<Session | null>(null);
@@ -33,6 +50,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status>('loading');
   const [error, setError] = useState<string | null>(null);
   const [ctx, setCtx] = useState<AccessContext | null>(null);
+  const [syncCtx, setSyncCtx] = useState<AccessContext | null>(null);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [version, setVersion] = useState(0);
@@ -40,9 +58,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const enter = useCallback(
     async (userId: string, workspaceId: string) => {
       const store = storeRef.current!;
-      const access = await authorize(store, { kind: 'local-device', userId: userId as UserId }, workspaceId as WorkspaceId);
+      const principal = { kind: 'local-device', userId: userId as UserId } as const;
+      const full = await authorize(store, principal, workspaceId as WorkspaceId);
+      const access = readOnlySpaces().includes(workspaceId) ? await authorize(store, principal, workspaceId as WorkspaceId, { maxRole: 'VIEWER' }) : full;
       setUser(await store.getUser(userId as UserId));
       setWorkspace(await store.getWorkspace(workspaceId as WorkspaceId));
+      setSyncCtx(full);
       setCtx(access);
       setStatus('ready');
     },
@@ -53,7 +74,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     (async () => {
       const store = await openStore();
       storeRef.current = store;
-      setServices(createServices({ store, identity: store, ids: uuidv7Generator, clock: systemClock }));
+      // One operation at a time: a background sync can never interleave with a save (docs/security.md §34).
+      setServices(serializeCalls(createServices({ store, identity: store, ids: uuidv7Generator, clock: systemClock }), PURE_SERVICE_METHODS));
       const loaded = readPrefs();
       setPrefs(loaded);
       if (!loaded.userId || !loaded.workspaceId) {
@@ -85,12 +107,71 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [enter, services, setPref],
   );
 
+  const listWorkspaces = useCallback(async () => {
+    const store = storeRef.current;
+    if (!store || !user) return [];
+    const memberships = (await store.listMembershipsForUser(user.id)).filter((m) => m.status === 'ACTIVE');
+    const spaces = (await Promise.all(memberships.map((m) => store.getWorkspace(m.workspaceId)))).filter((w): w is Workspace => !!w && w.deletedAt === null);
+    return spaces.sort((a, b) => Number(a.kind === 'SHARED') - Number(b.kind === 'SHARED') || a.createdAt.localeCompare(b.createdAt));
+  }, [user]);
+
+  const createSharedWorkspace = useCallback(
+    async (input: { name: string; baseCurrency: string }, setup: (ctx: AccessContext) => Promise<void>) => {
+      const store = storeRef.current!;
+      const w = await services!.workspaces.createSharedWorkspace(user!.id, input);
+      await setup(await authorize(store, { kind: 'local-device', userId: user!.id }, w.id));
+      return w;
+    },
+    [services, user],
+  );
+
+  const switchWorkspace = useCallback(
+    async (id: string) => {
+      setPref('workspaceId', id);
+      await enter(user!.id, id);
+      setVersion((v) => v + 1);
+    },
+    [enter, setPref, user],
+  );
+
+  const leaveWorkspace = useCallback(
+    async (id: string) => {
+      const store = storeRef.current!;
+      const membership = await store.getMembership(id as WorkspaceId, user!.id);
+      if (membership) await store.saveMembership({ ...membership, status: 'REVOKED', updatedAt: new Date().toISOString(), version: membership.version + 1 });
+      if (ctx?.workspaceId === id) {
+        const personal = (await listWorkspaces()).find((w) => w.kind === 'PERSONAL');
+        if (personal) await switchWorkspace(personal.id);
+      }
+    },
+    [ctx, listWorkspaces, switchWorkspace, user],
+  );
+
+  const reenter = useCallback(async () => {
+    if (user && ctx) await enter(user.id, ctx.workspaceId);
+    setVersion((v) => v + 1);
+  }, [enter, user, ctx]);
+
+  const eraseDevice = useCallback(async () => {
+    storeRef.current?.eraseAllData();
+    await Storage.clearAsync().catch(() => undefined);
+    setPrefs(DEFAULT_PREFS);
+    setCtx(null);
+    setSyncCtx(null);
+    setUser(null);
+    setWorkspace(null);
+    setStatus('onboarding');
+  }, []);
+
+  const authorName = useCallback(async (userId: string) => (await storeRef.current?.getUser(userId as UserId))?.displayName ?? null, []);
+
   const value = useMemo<Session>(
     () => ({
       status: services ? status : status === 'error' ? 'error' : 'loading',
       error,
       services: services as SienaServices,
       ctx,
+      syncCtx,
       workspace,
       user,
       version,
@@ -98,8 +179,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       refresh: () => setVersion((v) => v + 1),
       setPref,
       onboard,
+      listWorkspaces,
+      createSharedWorkspace,
+      switchWorkspace,
+      leaveWorkspace,
+      authorName,
+      reenter,
+      eraseDevice,
     }),
-    [status, error, services, ctx, workspace, user, version, prefs, setPref, onboard],
+    [status, error, services, ctx, syncCtx, workspace, user, version, prefs, setPref, onboard, listWorkspaces, createSharedWorkspace, switchWorkspace, leaveWorkspace, authorName, reenter, eraseDevice],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

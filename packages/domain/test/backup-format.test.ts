@@ -35,3 +35,21 @@ describe('backup file format', () => {
     expect(code(() => parseBackup(badBig))).toMatch(/no es un backup/);
   });
 });
+
+describe('authors in shared spaces', () => {
+  it('keeps who created each row when adopting authors', async () => {
+    const ana = await createTestEnv();
+    await ana.services.accounts.createAccount(ana.ctx, { name: 'Casa', type: 'CASH', currency: 'MXN', openingBalance: '100' });
+    const backup = parseBackup(serializeBackup(await ana.services.backup.createBackup(ana.ctx)));
+    expect(backup.authors).toEqual([{ id: ana.user.id, displayName: 'Reynol' }]);
+
+    const me = await createTestEnv();
+    await me.services.backup.restoreBackup(me.ctx, backup);
+    expect((await me.services.accounts.listAccounts(me.ctx))[0]!.createdBy).toBe(me.user.id); // plain restore: mine
+
+    const partner = await createTestEnv();
+    await partner.services.backup.restoreBackup(partner.ctx, backup, { adoptAuthors: true });
+    expect((await partner.services.accounts.listAccounts(partner.ctx))[0]!.createdBy).toBe(ana.user.id);
+    expect((await partner.identity.getUser(ana.user.id))?.displayName).toBe('Reynol');
+  });
+});

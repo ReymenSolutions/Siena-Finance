@@ -18,18 +18,20 @@ export const ADD_ACTIONS: readonly AddAction[] = [
   { id: 'expense', label: 'Gasto', glyph: '−', href: '/expense/new' },
   { id: 'income', label: 'Ingreso', glyph: '+', href: '/income/new' },
   { id: 'transfer', label: 'Transferencia', glyph: '⇄', href: '/transfer/new' },
+  { id: 'lend', label: 'Me deben', glyph: '↩', href: '/debts/new?kind=RECEIVABLE' },
   { id: 'buy', label: 'Compra de acción', glyph: '▲', href: '/investment/buy' },
   { id: 'sell', label: 'Venta de acción', glyph: '↗', href: '/investment/sell' },
   { id: 'quickExpense', label: 'Gasto rápido', glyph: 'bolt', href: '/gasto-rapido' },
   { id: 'quick', label: 'Registro por frase', glyph: '✎', href: '/quick' },
   { id: 'frequent', label: 'Frecuente', glyph: '★', href: '/frequent' },
   { id: 'dividend', label: 'Dividendo', glyph: '✦', href: '/investment/dividend' },
-  { id: 'voice', label: 'Hablar con Siena', glyph: '🎙', soon: 'Alpha 0.2' },
-  { id: 'receipt', label: 'Escanear recibo', glyph: '⌗', soon: 'Alpha 0.2' },
+  { id: 'voice', label: 'Dictar a Siena', glyph: '🎙', href: '/quick?voice=1' },
+  { id: 'receipt', label: 'Escanear recibo', glyph: '⌗', href: '/receipt' },
+  { id: 'assistant', label: 'Pregúntale a Siena', glyph: '✦', href: '/assistant' },
 ];
 
 /** Default layout (spec §7). Dividendo is available but not shown by default. */
-export const DEFAULT_ADD_MENU = ['quickExpense', 'expense', 'income', 'transfer', 'buy', 'sell', 'quick', 'frequent', 'voice', 'receipt'];
+export const DEFAULT_ADD_MENU = ['quickExpense', 'expense', 'income', 'transfer', 'lend', 'buy', 'sell', 'quick', 'frequent', 'voice', 'receipt'];
 
 /** Visible actions in the user's order (spec §7: "permitir personalizar estas acciones"). */
 export function useAddMenuActions(): AddAction[] {

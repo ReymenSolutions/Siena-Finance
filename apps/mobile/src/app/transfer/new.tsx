@@ -18,7 +18,7 @@ import { Banner, Button, Field, Input, Loading, Screen, Text } from '../../ui/pr
 export default function NewTransfer() {
   const session = useReady();
   const toast = useToast();
-  const params = useLocalSearchParams<{ to?: string; from?: string }>();
+  const params = useLocalSearchParams<{ to?: string; from?: string; amount?: string }>();
   const day = today();
   const { data: snap } = useData(async (s) => {
     const snapshot = await s.services.finance.snapshot(s.ctx);
@@ -29,7 +29,7 @@ export default function NewTransfer() {
   const data = snap?.accounts;
   const [pickedFrom, setFrom] = useState<string | null>(params.from ?? null);
   const [to, setTo] = useState<string | null>(params.to ?? null);
-  const [amount, setAmount] = useState('');
+  const [amount, setAmount] = useState(params.amount ?? '');
   // null = follow the exchange-rate suggestion; a string = typed by the user.
   const [received, setReceived] = useState<string | null>(null);
   const [date, setDate] = useState(day);
@@ -86,11 +86,11 @@ export default function NewTransfer() {
     <Screen back title="Transferencia" footer={<Button label="Guardar" busy={busy} disabled={!amount || !from || !to || missingReceived} onPress={save} />}>
       <MoneyInput value={amount} onChange={setAmount} autoFocus currency={source?.currency} />
       <Field label="Desde">
-        <AccountPicker accounts={data} value={from} onChange={setFrom} />
+        <AccountPicker accounts={data} value={from} onChange={setFrom} withPurpose />
       </Field>
       {source ? <Available account={source} balance={snap!.balances.get(source.id) ?? 0n} amountMinor={amountMinor} /> : null}
       <Field label="Hacia" hint={dest?.type === 'CREDIT_CARD' ? 'Pago de tarjeta: no se cuenta como gasto otra vez.' : undefined}>
-        <AccountPicker accounts={data} value={to} onChange={setTo} filter={(a) => a.id !== from} />
+        <AccountPicker accounts={data} value={to} onChange={setTo} filter={(a) => a.id !== from} withPurpose />
       </Field>
       {crossCurrency ? (
         <Field
