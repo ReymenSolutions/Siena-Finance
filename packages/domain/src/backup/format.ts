@@ -101,6 +101,7 @@ const accountSchema = z.object({
   // Loan interest; absent in older backups.
   interestRateBps: z.number().int().min(0).max(20000).nullable().default(null),
   interestVat: z.boolean().default(false),
+  interestVatBps: z.number().int().min(0).max(1600).nullable().default(null),
 });
 const categorySchema = z.object({
   ...owned,

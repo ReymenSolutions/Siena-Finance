@@ -108,7 +108,7 @@ export default function DebtDetail() {
           ) : null}
           {l.nextPaymentOn ? <Text variant="caption" tone="muted">Próximo pago: {formatDay(l.nextPaymentOn, day)} ({formatLongDate(l.nextPaymentOn)})</Text> : null}
           {l.endsOn ? <Text variant="caption" tone="muted">Termina: {formatLongDate(l.endsOn)}</Text> : null}
-          {account.interestRateBps ? <Text variant="caption" tone="muted">Tasa: {rateText(account.interestRateBps)}% anual{account.interestVat ? ' + IVA' : ''} · los pagos automáticos suman primero los intereses</Text> : null}
+          {account.interestRateBps ? <Text variant="caption" tone="muted">Tasa: {rateText(account.interestRateBps)}% anual{account.interestVat ? ` + IVA${account.interestVatBps !== null ? ` (${rateText(account.interestVatBps)}% del interés)` : ''}` : ''} · los pagos automáticos suman primero los intereses</Text> : null}
           {account.institution ? <Text variant="caption" tone="muted">Con: {account.institution}</Text> : null}
         </Card>
       ) : null}
@@ -253,6 +253,7 @@ function EditDebtSheet({ account, visible, onClose, onSaved }: { account: Accoun
   const [notes, setNotes] = useState(account.notes ?? '');
   const [rate, setRate] = useState(rateText(account.interestRateBps));
   const [vat, setVat] = useState(account.interestRateBps ? account.interestVat : true);
+  const [vatRate, setVatRate] = useState(rateText(account.interestVatBps));
   const [error, setError] = useState<string | null>(null);
   const save = async () => {
     try {
@@ -260,7 +261,7 @@ function EditDebtSheet({ account, visible, onClose, onSaved }: { account: Accoun
         name,
         dueOn,
         notes: notes.trim() || null,
-        ...(loan ? { institution: institution.trim() || null, installment: installment || null, paymentDueDay: payDay ? Math.min(31, Math.max(1, Number(payDay))) : null, interestRate: rate || null, interestVat: vat } : {}),
+        ...(loan ? { institution: institution.trim() || null, installment: installment || null, paymentDueDay: payDay ? Math.min(31, Math.max(1, Number(payDay))) : null, interestRate: rate || null, interestVat: vat, interestVatRate: vat ? vatRate || null : null } : {}),
       });
       onSaved();
       onClose();
@@ -281,7 +282,7 @@ function EditDebtSheet({ account, visible, onClose, onSaved }: { account: Accoun
           <Field label="Pago (mensual o quincenal)">
             <MoneyInput value={installment} onChange={setInstallment} currency={account.currency} accessibilityLabel="Pago mensual" />
           </Field>
-          <LoanRateFields rate={rate} onRate={setRate} vat={vat} onVat={setVat} />
+          <LoanRateFields rate={rate} onRate={setRate} vat={vat} onVat={setVat} vatRate={vatRate} onVatRate={setVatRate} />
           <Field label="Día de pago">
             <Input value={payDay} onChangeText={(t) => setPayDay(t.replace(/\D/g, '').slice(0, 2))} keyboardType="number-pad" accessibilityLabel="Día de pago" />
           </Field>

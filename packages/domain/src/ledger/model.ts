@@ -77,6 +77,12 @@ export interface Account extends SyncMetadata, WorkspaceOwned {
   readonly interestRateBps: number | null;
   /** LOAN: IVA (16%) is charged on the interest, as in Mexican car and personal loans. */
   readonly interestVat: boolean;
+  /**
+   * LOAN: IVA actually charged, as a share of the interest, in basis points.
+   * Banks charge 16% on the *real* interest (interest minus inflation), so it
+   * is often less: IVA $116.47 on interest $1,116 → 1044 (10.44%). Null: 16%.
+   */
+  readonly interestVatBps: number | null;
 }
 
 export interface Category extends SyncMetadata, WorkspaceOwned {

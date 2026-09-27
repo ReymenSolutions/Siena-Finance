@@ -80,7 +80,7 @@ Un recurrente con **Registrar automáticamente** (`autoPost`) es algo que el ban
 
 En la app: **Pagos automáticos** en cada deuda y tarjeta, **Aportaciones automáticas** en cada meta.
 
-**Créditos con tasa de interés.** Si el crédito tiene tasa anual (y, opcionalmente, IVA sobre intereses), cada pago automático suma primero los intereses del periodo que cubre —desde la fecha anterior del calendario de pagos (para quincenas: 15 y último día)— con la convención mexicana de año de 360 días: `saldo × tasa / 360 × días × 1.16 (con IVA)`. Luego se aplica el pago, así que la deuda baja solo por la parte de capital. El cargo de intereses también lleva id determinista (`auto-int:<regla>:<fecha>`). Si el pago del banco incluye seguros o comisiones, Siena los cuenta como capital: compara de vez en cuando con la app del banco y ajusta.
+**Créditos con tasa de interés.** Si el crédito tiene tasa anual (y, opcionalmente, IVA sobre intereses), cada pago automático suma primero los intereses del periodo que cubre —desde la fecha anterior del calendario de pagos (para quincenas: 15 y último día)— con la convención mexicana de año de 360 días: `saldo × tasa / 360 × días × 1.16 (con IVA)`. Luego se aplica el pago, así que la deuda baja solo por la parte de capital. El cargo de intereses también lleva id determinista (`auto-int:<regla>:<fecha>`). El IVA se cobra sobre los *intereses reales* (interés menos inflación), así que el IVA efectivo suele ser menor a 16%: se captura como porcentaje del interés (p. ej. IVA $116.47 sobre interés $1,116 = 10.44%). Si el pago del banco incluye seguros o comisiones, Siena los cuenta como capital: compara de vez en cuando con la app del banco y ajusta.
 
 ## Tarjetas de crédito (`creditCardStatement`)
 

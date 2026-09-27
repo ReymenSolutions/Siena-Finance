@@ -201,9 +201,10 @@ export function summarizeGoals(accounts: readonly Account[], transactions: reado
  * of an annual rate over a 360-day year, plus IVA (16%) on the interest when
  * the loan charges it. Rounded half up to the currency's minor unit.
  */
-export function loanInterestMinor(owedMinor: bigint, account: Pick<Account, 'interestRateBps' | 'interestVat'>, days: number): bigint {
+export function loanInterestMinor(owedMinor: bigint, account: Pick<Account, 'interestRateBps' | 'interestVat'> & { readonly interestVatBps?: number | null }, days: number): bigint {
   if (!account.interestRateBps || owedMinor <= 0n || days <= 0) return 0n;
-  const num = owedMinor * BigInt(account.interestRateBps) * BigInt(days) * (account.interestVat ? 116n : 100n);
-  const den = 10_000n * 360n * 100n;
+  const vat = account.interestVat ? BigInt(account.interestVatBps ?? 1600) : 0n;
+  const num = owedMinor * BigInt(account.interestRateBps) * BigInt(days) * (10_000n + vat);
+  const den = 10_000n * 360n * 10_000n;
   return (num + den / 2n) / den;
 }

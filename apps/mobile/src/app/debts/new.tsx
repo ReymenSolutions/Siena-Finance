@@ -37,6 +37,7 @@ export default function NewDebt() {
   const [payDay, setPayDay] = useState('');
   const [rate, setRate] = useState('');
   const [vat, setVat] = useState(true);
+  const [vatRate, setVatRate] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -76,6 +77,7 @@ export default function NewDebt() {
                 paymentDueDay: payDay ? Math.min(31, Math.max(1, Number(payDay))) : null,
                 interestRate: rate || null,
                 interestVat: vat,
+                interestVatRate: vatRate || null,
               }
             : {}),
         });
@@ -157,7 +159,7 @@ export default function NewDebt() {
           <Field label="Día de pago" hint="Opcional, 1 a 31. Aparece en el Calendario.">
             <Input value={payDay} onChangeText={(t) => setPayDay(t.replace(/\D/g, '').slice(0, 2))} keyboardType="number-pad" placeholder="Ej. 5" accessibilityLabel="Día de pago" />
           </Field>
-          <LoanRateFields rate={rate} onRate={setRate} vat={vat} onVat={setVat} />
+          <LoanRateFields rate={rate} onRate={setRate} vat={vat} onVat={setVat} vatRate={vatRate} onVatRate={setVatRate} />
           <Field label="Monto original" hint="Opcional: lo que te prestaron al inicio, para ver tu avance.">
             <MoneyInput value={original} onChange={setOriginal} currency={currency} accessibilityLabel="Monto original" />
           </Field>

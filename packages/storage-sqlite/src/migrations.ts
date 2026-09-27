@@ -458,6 +458,14 @@ ALTER TABLE accounts ADD COLUMN interest_rate_bps INTEGER CHECK (interest_rate_b
 ALTER TABLE accounts ADD COLUMN interest_vat INTEGER NOT NULL DEFAULT 0 CHECK (interest_vat IN (0, 1));
 `,
   },
+  {
+    version: 8,
+    name: 'loan_interest_vat_rate',
+    sql: `
+-- IVA charged on the real interest only: an effective share (1044 = 10.44%). NULL: 16%.
+ALTER TABLE accounts ADD COLUMN interest_vat_bps INTEGER CHECK (interest_vat_bps IS NULL OR interest_vat_bps BETWEEN 0 AND 1600);
+`,
+  },
 ];
 
 export function migrate(db: SqlDriver, migrations: readonly Migration[] = MIGRATIONS): number[] {

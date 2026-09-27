@@ -9,6 +9,9 @@ describe('créditos con tasa de interés', () => {
     expect(loanInterestMinor(8_002_068n, loan, 15)).toBe(59_910n);
     expect(loanInterestMinor(8_002_068n, { ...loan, interestVat: false }, 15)).toBe(51_647n);
     expect(loanInterestMinor(8_002_068n, { interestRateBps: null, interestVat: false }, 15)).toBe(0n);
+    // IVA on the real interest only: a bank breakdown «Interés 1,116 · IVA 116.47» is 10.44% of the interest.
+    expect(loanInterestMinor(17_291_156n, { interestRateBps: 1549, interestVat: false }, 15)).toBe(111_600n);
+    expect(loanInterestMinor(17_291_156n, { interestRateBps: 1549, interestVat: true, interestVatBps: 1044 }, 15)).toBe(123_251n);
     expect(previousScheduledDate({ frequency: 'SEMI_MONTHLY', interval: 1 }, '2026-05-15')).toBe('2026-04-30');
     expect(previousScheduledDate({ frequency: 'SEMI_MONTHLY', interval: 1 }, '2026-05-31')).toBe('2026-05-15');
     expect(previousScheduledDate({ frequency: 'SEMI_MONTHLY', interval: 1 }, '2026-03-15')).toBe('2026-02-28');

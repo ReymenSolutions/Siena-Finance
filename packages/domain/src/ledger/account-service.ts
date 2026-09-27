@@ -42,6 +42,14 @@ const accountFields = {
     .optional()
     .nullable(),
   interestVat: z.boolean().optional(),
+  /** Effective IVA over the interest in percent («16», or «10.44» when charged on real interest). */
+  interestVatRate: z
+    .string()
+    .trim()
+    .regex(/^\d{1,2}(\.\d{1,2})?$/, 'IVA inválido: escribe algo como 16 o 10.44')
+    .refine((v) => Number(v) <= 16, 'El IVA no puede pasar de 16%')
+    .optional()
+    .nullable(),
 };
 
 /** "15.49" → 1549. */
@@ -107,6 +115,7 @@ export class AccountService {
       installmentMinor: positiveOrNull(data.installment, data.currency),
       interestRateBps: purpose === 'LOAN' ? rateBps(data.interestRate) : null,
       interestVat: purpose === 'LOAN' ? data.interestVat ?? false : false,
+      interestVatBps: purpose === 'LOAN' && data.interestVat ? rateBps(data.interestVatRate) : null,
       ...newSyncMetadata(this.deps.clock),
     };
     const repos = this.deps.store.forWorkspace(ctx);
@@ -136,6 +145,7 @@ export class AccountService {
     if (data.installment !== undefined) patch.installmentMinor = positiveOrNull(data.installment, account.currency);
     if (data.interestRate !== undefined && account.purpose === 'LOAN') patch.interestRateBps = rateBps(data.interestRate);
     if (data.interestVat !== undefined && account.purpose === 'LOAN') patch.interestVat = data.interestVat;
+    if (data.interestVatRate !== undefined && account.purpose === 'LOAN') patch.interestVatBps = rateBps(data.interestVatRate);
     if (account.purpose && patch.includeInLiquidity) throw new DomainError('VALIDATION_FAILED', 'Una deuda o meta no cuenta como dinero disponible');
     const updated = touch(account, this.deps.clock, patch);
     await repos.accounts.save(updated);

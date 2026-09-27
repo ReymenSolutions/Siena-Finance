@@ -108,6 +108,7 @@ const ACCOUNTS = spec<Account>('accounts', [
   ['installmentMinor', 'installment_minor', 'money'],
   ['interestRateBps', 'interest_rate_bps', 'int'],
   ['interestVat', 'interest_vat', 'bool'],
+  ['interestVatBps', 'interest_vat_bps', 'int'],
 ]);
 const CATEGORIES = spec<Category>('categories', [
   ...OWNED,
