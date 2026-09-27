@@ -2,6 +2,7 @@ import { xchacha20poly1305 } from '@noble/ciphers/chacha.js';
 import { bytesToUtf8, randomBytes, utf8ToBytes } from '@noble/ciphers/utils.js';
 import { pbkdf2Async } from '@noble/hashes/pbkdf2.js';
 import { sha256 } from '@noble/hashes/sha2.js';
+import { deflateSync, inflateSync } from 'fflate';
 import { z } from 'zod';
 import { DomainError } from '../shared/errors';
 
@@ -24,6 +25,8 @@ export const vaultEnvelopeSchema = z.object({
   cipher: z.literal('xchacha20poly1305'),
   nonce: b64.min(30).max(40),
   data: b64.min(20),
+  /** Compressed before encrypting (a workspace's JSON shrinks ~10×). Absent in older envelopes. */
+  z: z.literal('deflate').optional(),
 });
 export type VaultEnvelope = z.infer<typeof vaultEnvelopeSchema>;
 
@@ -71,15 +74,18 @@ export async function deriveVaultKey(passphrase: string, salt?: string, iteratio
 
 export function sealVault(k: VaultKey, plaintext: string): VaultEnvelope {
   const nonce = randomBytes(24);
-  const data = xchacha20poly1305(k.key, nonce, utf8ToBytes(VAULT_AAD)).encrypt(utf8ToBytes(plaintext));
-  return { v: 1, kdf: { alg: 'pbkdf2-sha256', iterations: k.iterations, salt: k.salt }, cipher: 'xchacha20poly1305', nonce: bytesToBase64(nonce), data: bytesToBase64(data) };
+  // The compression flag is bound into the associated data, so it cannot be flipped.
+  const data = xchacha20poly1305(k.key, nonce, utf8ToBytes(`${VAULT_AAD}+deflate`)).encrypt(deflateSync(utf8ToBytes(plaintext), { level: 6 }));
+  return { v: 1, kdf: { alg: 'pbkdf2-sha256', iterations: k.iterations, salt: k.salt }, cipher: 'xchacha20poly1305', nonce: bytesToBase64(nonce), data: bytesToBase64(data), z: 'deflate' };
 }
 
 export function openVault(k: VaultKey, envelope: VaultEnvelope): string {
   const env = vaultEnvelopeSchema.parse(envelope);
   if (env.kdf.salt !== k.salt || env.kdf.iterations !== k.iterations) throw new DomainError('VALIDATION_FAILED', 'La llave no corresponde a este respaldo');
   try {
-    return bytesToUtf8(xchacha20poly1305(k.key, base64ToBytes(env.nonce), utf8ToBytes(VAULT_AAD)).decrypt(base64ToBytes(env.data)));
+    const aad = utf8ToBytes(env.z ? `${VAULT_AAD}+${env.z}` : VAULT_AAD);
+    const plain = xchacha20poly1305(k.key, base64ToBytes(env.nonce), aad).decrypt(base64ToBytes(env.data));
+    return bytesToUtf8(env.z ? inflateSync(plain) : plain);
   } catch {
     throw new DomainError('VALIDATION_FAILED', 'Frase secreta incorrecta o respaldo dañado');
   }

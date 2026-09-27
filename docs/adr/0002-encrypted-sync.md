@@ -57,3 +57,9 @@ Un espacio compartido (p. ej. «Casa» con tu pareja) es un workspace `SHARED` (
 - **Autoría:** el respaldo incluye `authors` (id y nombre de quien creó cada fila). Al sincronizar un espacio compartido se registran localmente, así que cada movimiento muestra «Registrado por …».
 
 Límite conocido: todos los miembros pueden editar todo (no hay roles de solo lectura todavía), y lo que un miembro ya descargó sigue en su teléfono aunque se le quite del espacio.
+
+## Adenda — Permisos, compresión y QR (2026-09-27)
+
+- **Permisos por persona** en espacios compartidos: «puede editar» o «solo ver». El **servidor** rechaza con 403 la subida de un miembro de solo lectura (y que invite o cambie permisos); la app, además, abre ese espacio con un contexto de solo lectura (`authorize(..., { maxRole: 'VIEWER' })`) para avisar en vez de fallar al sincronizar. Solo quien creó el espacio invita y cambia permisos.
+- **Compresión:** el contenido se comprime con DEFLATE (`fflate`) antes de cifrar; el sobre lleva `z: "deflate"` y ese indicador forma parte de los datos asociados del cifrado, así que no se puede quitar ni cambiar sin que falle la autenticación. Los sobres anteriores (sin `z`) se siguen abriendo. **El servidor y la app deben actualizarse juntos**: un servidor anterior descarta el campo `z` y los sobres nuevos no se podrían abrir.
+- **Invitación por QR:** el mismo texto de invitación se muestra como código QR para escanearlo en persona desde «Unirme con una invitación» (cámara, solo mientras esa pantalla está abierta).

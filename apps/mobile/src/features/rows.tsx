@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { formatDay, formatPercent, formatPrice, formatQuantity, formatShortDate } from '../data/format';
+import { useAuthorName } from './authors';
 import { useSession } from '../data/session';
 import type { Session } from '../data/session';
 import { Sheet, useToast } from '../ui/feedback';
@@ -38,6 +39,7 @@ export function TransactionRow({ tx, lookups, today }: { tx: Transaction; lookup
   const account = lookups.accounts.get(tx.accountId);
   const dest = tx.destinationAccountId ? lookups.accounts.get(tx.destinationAccountId) : undefined;
   const hideNames = prefs.privacy === 'full';
+  const author = useAuthorName(tx.createdBy);
   let title: string;
   let subtitle: string;
   let glyph = category?.icon ?? '•';
@@ -66,6 +68,8 @@ export function TransactionRow({ tx, lookups, today }: { tx: Transaction; lookup
         .join(' · ');
       sign = tx.type === 'EXPENSE' ? -1 : 1;
   }
+  // Shared spaces: say who registered it when it was someone else.
+  if (author && !hideNames) subtitle = `${subtitle} · ${author}`;
   const actions = [
     ...(canEdit(tx) ? [{ name: 'edit', label: 'Editar' }] : []),
     ...(canDuplicate(tx) ? [{ name: 'duplicate', label: 'Duplicar' }] : []),

@@ -65,6 +65,7 @@ export default async function ({ page, shot, base, newDevice }) {
   await b.click('Guardar', { exact: true, wait: 1000 });
   await a.go('/movements');
   await a.waitText('Oxxo', 60_000);
+  if (!/Oxxo[\s\S]{0,120}Ana/.test(await a.body())) throw new Error('la lista no dice quién registró el movimiento');
   await page.getByText('Oxxo').first().click();
   await page.waitForTimeout(1200);
   if (!(await a.body()).includes('Ana')) throw new Error('el movimiento no dice quién lo registró');

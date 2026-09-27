@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { errorMessage } from '../../data/errors';
 import { useReady } from '../../data/session';
+import { QrScanner } from '../../features/QrScanner';
 import { joinSharedSpace, parseInvite } from '../../features/spaces';
 import { hapticSuccess, useToast } from '../../ui/feedback';
 import { Banner, Button, Card, Field, Input, Screen, Text } from '../../ui/primitives';
@@ -12,6 +13,7 @@ export default function JoinSpace() {
   const [text, setText] = useState('');
   const [name, setName] = useState(session.user?.displayName ?? '');
   const [busy, setBusy] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   let preview: string | null = null;
   try {
@@ -37,7 +39,19 @@ export default function JoinSpace() {
 
   return (
     <Screen back title="Unirme a un espacio" footer={<Button label="Unirme" busy={busy} disabled={!text.trim() || !name.trim()} onPress={() => void join()} />}>
-      <Field label="Invitación" hint="Pega el mensaje completo que te enviaron.">
+      {scanning ? (
+        <QrScanner
+          accept={(data) => data.includes('siena-inv:')}
+          onScan={(data) => {
+            setText(data);
+            setScanning(false);
+          }}
+          onCancel={() => setScanning(false)}
+        />
+      ) : (
+        <Button kind="secondary" label="Escanear código QR" onPress={() => setScanning(true)} />
+      )}
+      <Field label="Invitación" hint="O pega el mensaje completo que te enviaron.">
         <Input value={text} onChangeText={setText} multiline autoCapitalize="none" autoCorrect={false} placeholder="Te invito a «Casa» en Siena…" accessibilityLabel="Invitación" style={{ minHeight: 110 }} />
       </Field>
       {preview !== null ? (

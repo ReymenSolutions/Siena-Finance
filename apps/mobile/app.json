@@ -50,6 +50,14 @@
           "photosPermission": "Siena usa tus fotos solo para leer recibos que tú eliges.",
           "cameraPermission": "Siena usa la cámara para leer tus recibos."
         }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Siena usa la cámara para leer el código QR de una invitación a un espacio compartido.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
       ]
     ],
     "experiments": {

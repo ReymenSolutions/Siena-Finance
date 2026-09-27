@@ -9,6 +9,7 @@ import type { SpaceMember, SpaceRole } from '../../features/spaces';
 import { createInvite, leaveSharedSpace, removeMember, setMemberRole, spaceMembers } from '../../features/spaces';
 import { syncState } from '../../features/sync';
 import { ConfirmSheet, hapticSuccess, useToast } from '../../ui/feedback';
+import { QrCode } from '../../ui/QrCode';
 import { Banner, Button, Card, Divider, ListItem, Loading, Row, Screen, SectionTitle, Segmented, Text } from '../../ui/primitives';
 
 export default function SpaceDetail() {
@@ -21,7 +22,7 @@ export default function SpaceDetail() {
     const members = workspace ? await spaceMembers(id).catch(() => null) : null;
     return { workspace, members };
   }, [id, version]);
-  const [invite, setInvite] = useState<string | null>(null);
+  const [invite, setInvite] = useState<{ message: string; code: string } | null>(null);
   const [inviteRole, setInviteRole] = useState<SpaceRole>('EDITOR');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,8 +39,8 @@ export default function SpaceDetail() {
     setBusy(true);
     setError(null);
     try {
-      const { message } = await createInvite(w, inviteRole);
-      setInvite(message);
+      const { message, invite: code } = await createInvite(w, inviteRole);
+      setInvite({ message, code });
       if (Platform.OS === 'web') {
         // The browser may refuse clipboard access; the text stays visible below.
         if (await Clipboard.setStringAsync(message).catch(() => false)) toast({ message: 'Invitación copiada' });
@@ -95,8 +96,10 @@ export default function SpaceDetail() {
           <Button icon="plus" label="Crear invitación" busy={busy} onPress={() => void makeInvite()} />
           {invite ? (
             <>
-              <Text variant="caption">{invite}</Text>
-              <Button kind="secondary" label="Copiar invitación" onPress={() => void Clipboard.setStringAsync(invite).then(() => toast({ message: 'Invitación copiada' }))} />
+              <Text variant="caption" tone="muted">Si están juntos, que escanee este código desde Unirme con una invitación:</Text>
+              <QrCode value={invite.code} label="Código QR de la invitación" />
+              <Text variant="caption">{invite.message}</Text>
+              <Button kind="secondary" label="Copiar invitación" onPress={() => void Clipboard.setStringAsync(invite.message).then(() => toast({ message: 'Invitación copiada' }))} />
             </>
           ) : null}
         </Card>
