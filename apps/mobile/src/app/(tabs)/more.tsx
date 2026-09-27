@@ -6,12 +6,12 @@ import { Card, Divider, ListItem, Screen, Text } from '../../ui/primitives';
 import { usePalette } from '../../ui/theme';
 
 const ITEMS: { label: string; icon: IconName; href?: string; soon?: string }[] = [
+  { label: 'Inversiones', icon: 'trend', href: '/investments' },
   { label: 'Pregúntale a Siena', icon: 'spark', href: '/assistant' },
   { label: 'Espacios compartidos', icon: 'users', href: '/spaces' },
   { label: 'Deudas · Me deben y Debo', icon: 'wallet', href: '/debts' },
   { label: 'Metas', icon: 'spark', href: '/goals' },
   { label: 'Calendario', icon: 'list', href: '/calendar' },
-  { label: 'Inversiones', icon: 'trend', href: '/investments' },
   { label: 'Estadísticas', icon: 'chart', href: '/stats' },
   { label: 'Cuentas', icon: 'wallet', href: '/accounts' },
   { label: 'Recurrentes y suscripciones', icon: 'repeat', href: '/recurring' },

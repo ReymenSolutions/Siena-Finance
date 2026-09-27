@@ -134,5 +134,17 @@ export default async function ({ page, shot, base }) {
   const proj = await page.locator('body').innerText();
   if (!proj.includes('Estimación') || !proj.includes('Balance estimado al cierre')) throw new Error('proyección sin aviso de estimación');
   await shot('a8-projection');
+  // Marking all as read empties the bell panel; they stay in the history.
+  await go('/');
+  await page.getByRole('button', { name: /^Notificaciones/ }).first().click();
+  await page.waitForTimeout(600);
+  await click('Marcar todas como leídas', { wait: 900 });
+  await page.keyboard.press('Escape').catch(() => undefined);
+  await go('/');
+  await page.getByRole('button', { name: /^Notificaciones/ }).first().click();
+  await page.waitForTimeout(600);
+  const after = await page.locator('body').innerText();
+  if (after.includes('Presupuesto de General') || !after.includes('Estás al día')) throw new Error(`las leídas siguen en la campana: ${after.slice(0, 400)}`);
+  await shot('a9-bell-read');
   console.log('alerts ok');
 }

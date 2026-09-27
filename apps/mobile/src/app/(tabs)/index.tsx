@@ -112,6 +112,7 @@ export default function Home() {
           <PeriodSelector month={month} onChange={setMonth} earliest={data.period.earliestMonth} latest={data.period.latestMonth} />
           <BalanceCard o={data.period} />
           <SafeToSpendCard o={data.period} />
+          {data.overview.investments.portfolios.length > 0 ? <InvestmentsCard inv={data.overview.investments} total={data.overview.netWorth.groups.INVESTMENTS} base={base} /> : null}
 
           <Attention
             items={[
@@ -224,5 +225,26 @@ export default function Home() {
         </>
       )}
     </Screen>
+  );
+}
+
+/** Portfolio at a glance, right under the day-to-day figures: value and gain, one tap to the detail. */
+function InvestmentsCard({ inv, total, base }: { inv: { unrealizedBaseMinor: bigint | null; costBasisBaseMinor: bigint | null }; total: bigint; base: string }) {
+  const gain = inv.unrealizedBaseMinor;
+  const pct = gain !== null && inv.costBasisBaseMinor && inv.costBasisBaseMinor > 0n ? (Number(gain) / Number(inv.costBasisBaseMinor)) * 100 : null;
+  return (
+    <Card>
+      <ListItem
+        title="Inversiones"
+        subtitle={gain === null ? 'Portafolio y efectivo en broker' : `${gain >= 0n ? 'Ganancia' : 'Pérdida'} sin realizar${pct !== null ? ` · ${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%` : ''}`}
+        onPress={() => router.push('/investments')}
+        right={
+          <View style={{ alignItems: 'flex-end' }}>
+            <Amount minor={total} currency={base} variant="label" />
+            {gain !== null ? <Amount minor={gain} currency={base} variant="caption" tone={gain >= 0n ? 'positive' : 'negative'} signed /> : null}
+          </View>
+        }
+      />
+    </Card>
   );
 }

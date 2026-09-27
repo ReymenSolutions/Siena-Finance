@@ -119,7 +119,8 @@ function Badge({ count }: { count: number }) {
 
 /**
  * Bell with the unread count (derived from the stored notifications, so it
- * survives restarts and never drifts) and a panel with the latest ones.
+ * survives restarts and never drifts) and a panel with the unread ones: once
+ * read they leave the panel and stay in «Ver todas las notificaciones».
  */
 export function NotificationBell() {
   const session = useReady();
@@ -128,7 +129,7 @@ export function NotificationBell() {
   const { width } = useWindowDimensions();
   const [open, setOpen] = useState(false);
   const { data } = useData(async (s) => {
-    const [latest, unread] = await Promise.all([s.services.notifications.list(s.ctx, { limit: 5 }), s.services.notifications.unreadCount(s.ctx)]);
+    const [latest, unread] = await Promise.all([s.services.notifications.list(s.ctx, { limit: 6, unreadOnly: true }), s.services.notifications.unreadCount(s.ctx)]);
     return { latest, unread };
   });
   const unread = data?.unread ?? 0;
@@ -181,8 +182,8 @@ export function NotificationBell() {
           {!data || data.latest.length === 0 ? (
             <View style={{ paddingVertical: space.xl, alignItems: 'center', gap: space.sm }}>
               <Icon name="bell" size={28} color={p.textFaint} />
-              <Text tone="muted" style={{ textAlign: 'center' }}>Sin notificaciones por ahora.</Text>
-              <Text variant="caption" tone="faint" style={{ textAlign: 'center' }}>Aquí verás las alertas de tus presupuestos.</Text>
+              <Text tone="muted" style={{ textAlign: 'center' }}>Estás al día.</Text>
+              <Text variant="caption" tone="faint" style={{ textAlign: 'center' }}>Las notificaciones leídas siguen en «Ver todas».</Text>
             </View>
           ) : (
             data.latest.map((n, i) => (

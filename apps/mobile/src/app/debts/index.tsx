@@ -7,18 +7,19 @@ import { formatDay } from '../../data/format';
 import { useData, useReady } from '../../data/session';
 import { today } from '../../features/lookups';
 import { initials } from '../../features/obligations';
+import { BarList, categoricalColors, DonutChart } from '../../ui/charts';
 import { Amount } from '../../ui/money';
 import { Button, Card, Divider, EmptyState, ListItem, Loading, ProgressBar, Screen, Segmented, SectionTitle, Text } from '../../ui/primitives';
 import { space, usePalette } from '../../ui/theme';
 
-type Tab = 'owed' | 'owe';
+type Tab = 'owed' | 'owe' | 'summary';
 
-/** «Deudas» with two tabs: «Me deben» (people who owe you) and «Debo» (what you owe). */
+/** «Deudas»: «Me deben» (people who owe you), «Debo» (what you owe) and «Resumen» (totals and charts). */
 export default function Debts() {
   const session = useReady();
   const day = today();
   const params = useLocalSearchParams<{ tab?: string }>();
-  const [tab, setTab] = useState<Tab>(params.tab === 'owe' ? 'owe' : 'owed');
+  const [tab, setTab] = useState<Tab>(params.tab === 'owe' ? 'owe' : params.tab === 'summary' ? 'summary' : 'owed');
   const { data } = useData(async (s) => {
     const snap = await s.services.finance.snapshot(s.ctx);
     return {
@@ -34,11 +35,20 @@ export default function Debts() {
         options={[
           { value: 'owed', label: 'Me deben' },
           { value: 'owe', label: 'Debo' },
+          { value: 'summary', label: 'Resumen' },
         ]}
         value={tab}
         onChange={setTab}
       />
-      {!data ? <Loading /> : tab === 'owed' ? <Owed items={data.receivables} base={base} day={day} /> : <Owe items={data.loans} base={base} day={day} />}
+      {!data ? (
+        <Loading />
+      ) : tab === 'owed' ? (
+        <Owed items={data.receivables} base={base} day={day} />
+      ) : tab === 'owe' ? (
+        <Owe items={data.loans} base={base} day={day} />
+      ) : (
+        <Summary receivables={data.receivables} loans={data.loans} base={base} onTab={setTab} />
+      )}
     </Screen>
   );
 }
@@ -151,6 +161,118 @@ function Owe({ items, base, day }: { items: readonly LoanSummary[]; base: string
             ))}
           </Card>
         </>
+      ) : null}
+    </>
+  );
+}
+
+const share = (part: bigint, total: bigint) => (total > 0n ? `${Math.round(Number((part * 1000n) / total) / 10)}%` : '0%');
+
+/**
+ * Everything at a glance: what they owe you, what you owe and the difference,
+ * who owes you the most (donut), your debts side by side (bars) and how much
+ * has been paid back. All in the base currency, already added up.
+ */
+function Summary({
+  receivables,
+  loans,
+  base,
+  onTab,
+}: {
+  receivables: readonly ReceivableSummary[];
+  loans: readonly LoanSummary[];
+  base: string;
+  onTab: (t: Tab) => void;
+}) {
+  const p = usePalette();
+  const colors = categoricalColors(p);
+  const owedToMe = receivables.filter((r) => !r.settled && (r.baseOwedMinor ?? 0n) > 0n);
+  const iOwe = loans.filter((l) => !l.paidOff && (l.baseOwedMinor ?? 0n) > 0n);
+  const totalIn = owedToMe.reduce((s, r) => s + r.baseOwedMinor!, 0n);
+  const totalOut = iOwe.reduce((s, l) => s + l.baseOwedMinor!, 0n);
+  const net = totalIn - totalOut;
+  const lent = receivables.reduce((s, r) => s + r.lentMinor, 0n);
+  const repaid = receivables.reduce((s, r) => s + r.repaidMinor, 0n);
+  const forgiven = receivables.reduce((s, r) => s + r.forgivenMinor, 0n);
+  const sameCurrency = receivables.every((r) => r.account.currency === base);
+  // Top 7 people and «Otros», so the donut stays readable.
+  const people = [...owedToMe].sort((a, b) => Number(b.baseOwedMinor! - a.baseOwedMinor!));
+  const top = people.slice(0, 7);
+  const rest = people.slice(7).reduce((s, r) => s + r.baseOwedMinor!, 0n);
+  const segments = [
+    ...top.map((r, i) => ({ key: r.account.id, label: r.account.name, valueMinor: r.baseOwedMinor!, color: colors[i % colors.length]! })),
+    ...(rest > 0n ? [{ key: 'rest', label: `Otros (${people.length - 7})`, valueMinor: rest, color: p.textFaint }] : []),
+  ];
+  const debts = [...iOwe].sort((a, b) => Number(b.baseOwedMinor! - a.baseOwedMinor!));
+
+  if (receivables.length === 0 && loans.length === 0) {
+    return <EmptyState title="Nada que resumir" message="Registra a alguien que te debe o una deuda tuya y aquí verás los totales y las gráficas." />;
+  }
+  return (
+    <>
+      <Card>
+        <Text variant="label" tone="muted">Balance de deudas</Text>
+        <Amount minor={net} currency={base} variant="title" tone={net > 0n ? 'positive' : net < 0n ? 'negative' : 'default'} signed />
+        <Text variant="caption" tone="muted">{net > 0n ? 'Te deben más de lo que debes.' : net < 0n ? 'Debes más de lo que te deben.' : 'Lo que te deben y lo que debes está parejo.'}</Text>
+        <View style={{ flexDirection: 'row', height: 12, borderRadius: 6, overflow: 'hidden', backgroundColor: p.surface2, marginTop: space.sm }}>
+          {totalIn > 0n ? <View style={{ flex: Number(totalIn), backgroundColor: p.positive }} /> : null}
+          {totalOut > 0n ? <View style={{ flex: Number(totalOut), backgroundColor: p.negative }} /> : null}
+        </View>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: space.xs }}>
+          <Text variant="caption" tone="muted">Te deben <Amount minor={totalIn} currency={base} variant="caption" tone="positive" /></Text>
+          <Text variant="caption" tone="muted">Debes <Amount minor={totalOut} currency={base} variant="caption" tone="negative" /></Text>
+        </View>
+      </Card>
+
+      {segments.length > 0 ? (
+        <>
+          <SectionTitle title="Quién te debe" action={{ label: 'Ver lista', onPress: () => onTab('owed') }} />
+          <Card>
+            <DonutChart segments={segments} currency={base} totalLabel="Te deben" />
+          </Card>
+        </>
+      ) : null}
+
+      {lent > 0n && sameCurrency ? (
+        <>
+          <SectionTitle title="Lo que has prestado" />
+          <Card>
+            <BarList
+              color={p.accent}
+              currency={base}
+              items={[
+                { key: 'lent', label: 'Prestado en total', amountMinor: lent, share: '100%' },
+                { key: 'repaid', label: 'Ya te pagaron', amountMinor: repaid, share: share(repaid, lent) },
+                ...(forgiven > 0n ? [{ key: 'forgiven', label: 'Condonado', amountMinor: forgiven, share: share(forgiven, lent) }] : []),
+                { key: 'pending', label: 'Falta que te paguen', amountMinor: totalIn, share: share(totalIn, lent) },
+              ]}
+            />
+          </Card>
+        </>
+      ) : null}
+
+      {debts.length > 0 ? (
+        <>
+          <SectionTitle title="Lo que debes" action={{ label: 'Ver lista', onPress: () => onTab('owe') }} />
+          <Card>
+            <BarList color={p.negative} currency={base} items={debts.map((l) => ({ key: l.account.id, label: l.account.name, amountMinor: l.baseOwedMinor!, share: share(l.baseOwedMinor!, totalOut) }))} />
+          </Card>
+          <Card>
+            {debts.map((l, i) => (
+              <View key={l.account.id} style={{ gap: 4 }}>
+                {i > 0 ? <Divider /> : null}
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                  <Text>{l.account.name}</Text>
+                  <Text variant="caption" tone="muted">{l.progress !== null ? `${Math.round(l.progress * 100)}% pagado` : ''}{l.paymentsLeft !== null ? ` · ${l.paymentsLeft} ${l.paymentsLeft === 1 ? 'pago' : 'pagos'}` : ''}</Text>
+                </View>
+                {l.progress !== null ? <ProgressBar value={l.progress} /> : null}
+              </View>
+            ))}
+          </Card>
+        </>
+      ) : null}
+      {!sameCurrency || [...receivables, ...loans].some((x) => x.baseOwedMinor === null) ? (
+        <Text variant="caption" tone="faint">Las cantidades en otras monedas se convierten a {base} con el tipo de cambio guardado.</Text>
       ) : null}
     </>
   );
