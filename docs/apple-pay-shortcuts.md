@@ -81,7 +81,7 @@ Se modifican:
 - `ledger/repositories.ts`, `in-memory-store.ts` y `sqlite-store.ts`: repositorios nuevos.
 - `backup`: reglas de comercio e importaciones, ambas opcionales.
 - App: Configuración (entrada «Integraciones»), tarjeta «Por revisar» en inicio y la etiqueta en la fila del movimiento.
-- `deploy/siena`: servicio `relay` en docker-compose y `/api/shortcuts/` en nginx, sin Basic Auth porque usa su propio token.
+- `deploy/siena`: servicio `relay` en docker-compose y `/api/shortcuts/` en nginx; no pasa por el inicio de sesión web porque usa su propio token.
 
 ## 5. Migraciones
 

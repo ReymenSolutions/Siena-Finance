@@ -58,3 +58,11 @@ export function createServices(deps: LedgerServiceDeps): SienaServices {
     market: new MarketService(deps),
   };
 }
+
+/**
+ * Methods that compute over data already loaded (no database access) and return
+ * plain values synchronously. `serializeCalls` lets them through untouched.
+ */
+export const PURE_SERVICE_METHODS: Readonly<Record<string, readonly string[]>> = {
+  finance: ['valuations', 'investments', 'budgetUsages', 'valuationsAsOf', 'subscriptions'],
+};

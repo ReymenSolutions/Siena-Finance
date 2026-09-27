@@ -79,6 +79,11 @@ describe('relay AI endpoints', () => {
     expect((await call('/api/ai/v1/parse', parseBody, device)).body).toEqual({ entries: [], unparsed: ['café 45'] });
     expect((await call('/api/ai/v1/parse', { ...parseBody, text: 'x'.repeat(1001) }, device)).status).toBe(400);
     expect((await call('/api/ai/v1/receipt', { imageBase64: 'not base64!!', mediaType: 'image/gif', today: '2026-09-15', baseCurrency: 'MXN', categories }, device)).status).toBe(400);
+    // The declared type must match the real bytes (an HTML/script file renamed as JPEG is refused).
+    const fakeJpeg = Buffer.from('<html><script>alert(1)</script>' + 'x'.repeat(200)).toString('base64');
+    expect((await call('/api/ai/v1/receipt', { imageBase64: fakeJpeg, mediaType: 'image/jpeg', today: '2026-09-15', baseCurrency: 'MXN', categories }, device)).status).toBe(400);
+    const realJpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 1)]).toString('base64');
+    expect((await call('/api/ai/v1/receipt', { imageBase64: realJpeg, mediaType: 'image/jpeg', today: '2026-09-15', baseCurrency: 'MXN', categories }, device)).status).toBe(200);
     const ask = await call('/api/ai/v1/ask', { question: '¿Cuánto gasté?', context: { mes: 'sep' }, history: [{ role: 'assistant', content: 'Hola' }, { role: 'user', content: 'hola' }, { role: 'assistant', content: 'dime' }] }, device);
     expect(ask.body).toEqual({ answer: 'Recibí 2 mensajes previos' });
     expect((await call('/api/ai/v1/nope', {}, device)).status).toBe(404);

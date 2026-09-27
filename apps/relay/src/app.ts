@@ -104,6 +104,14 @@ const askBody = z.object({
 const SYMBOLS = /^[A-Z0-9.\-^=]{1,15}(,[A-Z0-9.\-^=]{1,15}){0,49}$/;
 const CURRENCIES = /^[A-Z]{3}(,[A-Z]{3}){0,9}$/;
 
+/** Magic bytes of the image formats the AI accepts (the image is never stored). */
+function matchesImageType(base64: string, mediaType: 'image/jpeg' | 'image/png' | 'image/webp'): boolean {
+  const head = Buffer.from(base64.slice(0, 24), 'base64');
+  if (mediaType === 'image/jpeg') return head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
+  if (mediaType === 'image/png') return head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  return head.subarray(0, 4).toString('latin1') === 'RIFF' && head.subarray(8, 12).toString('latin1') === 'WEBP';
+}
+
 class HttpError extends Error {
   constructor(
     readonly status: number,
@@ -594,7 +602,12 @@ export function createRelay(options: RelayOptions) {
       const body = await readJson(req, AI_LIMITS[kind]);
       try {
         if (kind === 'parse') return send(res, 200, await options.ai.parse(parse(parseBody, body)));
-        if (kind === 'receipt') return send(res, 200, await options.ai.receipt(parse(receiptBody, body)));
+        if (kind === 'receipt') {
+          const receipt = parse(receiptBody, body);
+          // Trust the bytes, not the declared type: a real JPEG/PNG/WebP or nothing.
+          if (!matchesImageType(receipt.imageBase64, receipt.mediaType)) throw new HttpError(400, 'invalid_payload', 'La imagen no es JPEG, PNG ni WebP');
+          return send(res, 200, await options.ai.receipt(receipt));
+        }
         const ask = parse(askBody, body);
         // The conversation must start with the user.
         const first = ask.history.findIndex((m) => m.role === 'user');

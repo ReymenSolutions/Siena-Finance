@@ -51,6 +51,137 @@ Siena es **local-first**: el libro contable completo vive en el dispositivo (SQL
 3. **Alto:** sin Content-Security-Policy ni HSTS; credenciales de dispositivo sin expiración; notificaciones con montos; replay de Atajos después de 30 días.
 4. **Medio:** alertas de seguridad, lista de sesiones activas, borrado completo de datos, respaldos verificados.
 
+## 2. Autenticación
+
+| Quién | Credencial | Dónde vive | Caducidad |
+| --- | --- | --- | --- |
+| Navegador (PWA) | Sesión `__Host-siena_session` (256 bits, prefijo `sws_`) | Cookie `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`; en el servidor solo su hash SHA-256 | 7 días sin uso, 30 días como máximo; token nuevo cada 24 h (el anterior vale 60 s más) |
+| Teléfono emparejado | Secreto de dispositivo (`sdk_`, 256 bits) | Llavero de iOS (`WHEN_UNLOCKED_THIS_DEVICE_ONLY`); hash en el servidor | 180 días sin uso; se puede renovar o cerrar |
+| Invitado a un espacio | Secreto de dispositivo limitado a ese espacio | Llavero / navegador; hash en el servidor | Hasta que lo quiten o salga |
+| Atajo de iOS | Token `sst_` (256 bits) | Dentro del Atajo; hash en el servidor | Hasta revocarlo o regenerarlo |
+
+- **Contraseña web:** una sola (no hay usuarios que enumerar). En `.env` solo vive su hash **scrypt** (N=2¹⁷, r=8, p=1, sal aleatoria de 16 bytes); se genera con `node relay.mjs hash-password`, leyendo la contraseña por la entrada estándar. Sin hash configurado el inicio de sesión queda desactivado (falla cerrado) y se hace el mismo trabajo para no revelar nada por tiempo.
+- **Sin fijación de sesión:** cada inicio de sesión crea un token nuevo; se ignora cualquier cookie previa.
+- **Fuerza bruta:** mensaje único «Credenciales incorrectas»; 5 fallos por IP → bloqueo de 15 min; 30 fallos globales por hora → como máximo un intento cada 5 s para todos (frena ataques distribuidos sin dejar fuera al dueño); nginx además limita `/api/auth/v1/login` a 10 por minuto por IP. Todo queda auditado y genera alertas.
+- **Cierre de sesión** invalida en el servidor y borra la cookie. **Sesiones activas** (Configuración) lista teléfonos y navegadores y permite cerrar cualquiera al instante.
+- **En el dispositivo:** bloqueo con Face ID / huella y modo privacidad (sin cambios).
+
+## 3. Autorización (sin IDOR)
+
+- Cada ruta del relay autentica y luego filtra **por propietario en la propia consulta**: integraciones por `device_id`, buzón por dispositivo dueño, bóvedas por espacio del que el dispositivo es miembro. Un id ajeno responde 404 (no se distingue de uno inexistente).
+- Los invitados a un espacio compartido solo alcanzan `/api/sync/v1/spaces/<su-espacio>/…`; todo lo demás responde 403.
+- Los permisos por persona de un espacio (puede editar / solo ver) los aplica el servidor: una subida de un miembro de solo lectura recibe 403.
+- El token de un Atajo solo sirve para `POST /api/shortcuts/v1/transactions` de su integración (privilegio mínimo): no lee cuentas, historial ni configuración.
+- En el dispositivo, `authorize()` es el único camino a un `AccessContext` y los repositorios están ligados a un espacio (ADR 0001). La app **no confía** en ids del cliente: el servidor nunca recibe `userId` ni `workspaceId` del cuerpo.
+
+## 4. Validación de entradas y errores
+
+- Cada cuerpo se valida con **Zod** (tipos, longitudes, enums, UUID, fechas, monedas) antes de usarse, con límites de tamaño por ruta (nginx y relay).
+- Montos: solo dígitos y punto, sin negativos, sin `NaN`/`Infinity`, como máximo 15 dígitos enteros (nunca desborda el entero de 64 bits de SQLite).
+- Nombres y notas rechazan **números de tarjeta completos** (Luhn). Siena no pide ni guarda número completo, CVV, NIP ni credenciales bancarias; las cuentas nuevas ya no piden los últimos 4 dígitos.
+- **Archivos:** hoy el único archivo que sube el cliente es la foto de un recibo para la IA: tipo declarado limitado a JPEG/PNG/WebP, **firma real de los bytes verificada**, máximo 4 MB, y nunca se escribe en disco (va a Anthropic y se descarta). Los respaldos JSON se leen en el propio dispositivo y se validan con Zod antes de tocar la base. Si algún día se guardan archivos en el servidor: nombre interno aleatorio (nunca el original), carpeta fuera de la raíz web, sin ejecución, tamaño y MIME real validados.
+- Errores: el cliente recibe mensajes útiles y genéricos («Error interno», «Datos inválidos»); nunca stack traces, SQL ni rutas. El log del relay registra solo método, ruta sin query, estado y duración.
+
+## 5. Protección del navegador
+
+- **XSS:** React/React Native escapan todo texto; no hay `innerHTML` ni `dangerouslySetInnerHTML`; el PDF escapa cada valor del usuario.
+- **CSP** estricta: `default-src 'self'`, `script-src 'self' 'wasm-unsafe-eval'` (solo para compilar el WebAssembly de SQLite; nada de `eval` de JavaScript: Zod corre en modo *jitless*), `connect-src 'self'`, `object-src 'none'`, `base-uri 'none'`, `form-action 'self'`, `frame-ancestors 'none'` (clickjacking), `upgrade-insecure-requests`. Los e2e corren con esta misma CSP.
+- **CSRF:** las llamadas con cookie exigen la cabecera `X-Siena-Request: 1` (un sitio ajeno no puede enviarla sin CORS, y no hay CORS), `Sec-Fetch-Site: same-origin` y `Origin` igual a `SIENA_PUBLIC_ORIGIN`; además `SameSite=Strict`. El login también (evita *login CSRF*).
+- **CORS:** deshabilitado (mismo origen). Ninguna ruta devuelve `Access-Control-Allow-Origin`.
+- **HSTS** de un año, `Referrer-Policy: no-referrer`, `nosniff`, `Permissions-Policy` mínima (cámara solo para el propio sitio, para leer QR).
+- El service worker guarda solo el código de la app, nunca respuestas de `/api/` ni la página de login.
+
+## 6. Atajos de iOS (Gasto rápido y Apple Pay)
+
+- Token aleatorio de 256 bits con prefijo reconocible (`sst_`), almacenado solo como hash, mostrado una vez; **revocar** y **regenerar** invalidan el anterior al instante.
+- Límites: 30 compras por minuto y 500 por día por token; nginx 20 solicitudes/s por IP.
+- **Idempotencia y replay:** cada compra lleva un `eventId`; el servidor recuerda los ya vistos **400 días**, así que una solicitud capturada no crea un segundo gasto aunque se reenvíe meses después. Las fechas futuras o de más de 7 días se ignoran (se usa la de recepción).
+- Auditoría sin montos, comercios ni tokens.
+
+## 7. Secretos
+
+| Secreto | Dónde | Nunca en |
+| --- | --- | --- |
+| `SIENA_WEB_PASSWORD_HASH`, `SIENA_RELAY_PAIRING_CODE`, `ANTHROPIC_API_KEY`, `SIENA_MARKET_FINNHUB_KEY` | `deploy/siena/.env` del VPS (`chmod 600`), solo en el contenedor relay | Git (`.gitignore`), imágenes (`.dockerignore`), contenedor web, frontend, logs, respuestas |
+| Llaves de sincronización / secretos de espacios | Llavero del dispositivo | Servidor, logs |
+| Llave privada de respaldos (`age`) | Tu computadora + copia offline | VPS |
+
+**Revisión del historial de git (2026-09-27):** no se encontró ningún secreto real. Solo existen valores de prueba (`codigo-de-prueba-e2e`, cadenas `sk-ant-secret` en pruebas) y el único `.env` versionado es `.env.example`, vacío. **No hace falta rotar nada.**
+
+## 8. Base de datos
+
+- **Ledger:** SQLite en cada dispositivo. Cada operación de la app corre en una transacción y **una a la vez** (`serializeCalls`): antes, una sincronización en segundo plano que fallaba podía deshacer en silencio un gasto recién guardado (corregido y cubierto por una prueba).
+- **Relay:** SQLite en el volumen `siena-relay-data`, sin puertos (ni siquiera el contenedor publica uno). Consultas siempre parametrizadas; los nombres de columna dinámicos vienen de listas fijas.
+- **PostgreSQL** (`infra/postgres`) no se despliega hoy. Cuando se use: solo en la red de Docker o `127.0.0.1`, nunca el 5432 público; rol `siena_app` sin privilegios de administrador; RLS en todas las tablas (ya en las migraciones) y contraseñas fuertes.
+
+## 9. Respaldos
+
+`deploy/siena/backup.sh` (diario por cron): instantánea consistente con `VACUUM INTO`, verificación `integrity_check`, cifrado **age** a una llave pública (la privada nunca está en el VPS), retención de 30 días y copia externa opcional. `restore-check.sh` prueba mensualmente que el último respaldo se puede restaurar. Los datos financieros se respaldan además en cada dispositivo (JSON exportable y sincronización cifrada con historial de 10 versiones).
+
+## 10. Despliegue seguro
+
+- Solo 80/443 públicos y SSH con llave; `siena-web` publica únicamente `127.0.0.1:8090` y el relay nada.
+- nginx sin root (`nginx-unprivileged`), relay como usuario `node`; ambos con `read_only`, `cap_drop: ALL`, `no-new-privileges`, límites de memoria y procesos.
+- Límites de tamaño, tiempo (cabeceras 10 s, cuerpo 15 s, lecturas del relay 15–120 s) y tasa; solo `GET/HEAD` en estáticos; `server_tokens off`; redirecciones relativas.
+- El relay se niega a arrancar en producción con HTTP permitido, con un hash de contraseña mal formado o con un código de emparejamiento corto (<20).
+- Todas las solicitudes salientes y del cliente tienen *timeout* (5 s push, 30 s por defecto, 90 s sync, 150 s IA).
+
+## 11. Privacidad y minimización
+
+- Notificaciones push **discretas por defecto** («Tienes un gasto nuevo para revisar»), sin montos ni comercios; se pueden desactivar en Ajustes.
+- La IA recibe solo lo necesario (texto escrito, foto del recibo o un resumen) y nada se guarda.
+- **Eliminar mis datos** (Configuración): en el dispositivo borra todas las filas y hace `VACUUM`, más llaves y preferencias; con «También el servidor» borra copias cifradas, espacios creados, integraciones, buzón y todas las sesiones. La auditoría del servidor se conserva 1 año y no contiene datos financieros.
+- Retención del relay: compras pendientes 30 días, ids de eventos 400 días, auditoría 1 año.
+
+## 12. Auditoría y alertas
+
+El relay registra (sin secretos ni montos): inicios y cierres de sesión, intentos fallidos y bloqueos, emparejamientos, dispositivos cerrados y credenciales renovadas, tokens de Atajos creados/revocados, compras recibidas/duplicadas/rechazadas, cambios en espacios, subidas de sincronización y borrados. No hay ninguna ruta para modificarlo. La app convierte en **alertas** del centro de notificaciones: nuevo dispositivo, nuevo inicio de sesión web, bloqueo por intentos fallidos y nuevo token de Atajos (nunca los eventos propios).
+
+## 13. Respuesta ante incidentes
+
+| Sospecha | Qué hacer |
+| --- | --- |
+| Alguien entró a la web | Configuración → Sesiones activas → cierra todo lo que no reconozcas; cambia la contraseña (README, «Cambiar la contraseña»). |
+| Perdiste un teléfono | Desde otro dispositivo, Sesiones activas → cierra ese teléfono. Sus datos locales siguen protegidos por el bloqueo del teléfono y de Siena. |
+| Token de Atajo filtrado | Integraciones → Regenerar token (o Desconectar). |
+| `.env` o el VPS comprometidos | Rota todo: nueva contraseña (hash), código de emparejamiento, claves de Anthropic/Finnhub; cierra todas las sesiones; revisa `docker logs siena-relay` y la auditoría; restaura desde un respaldo verificado si hace falta. Las copias de sincronización siguen cifradas (el servidor no tiene las llaves). |
+| Invitación reenviada a otra persona | Quita a ese miembro en el espacio (su acceso se revoca al instante). |
+
+## 14. Riesgos residuales
+
+- **Web en dispositivo compartido:** los datos viven en el almacenamiento del navegador; quien use tu cuenta del sistema operativo con el navegador abierto puede verlos. La web no tiene bloqueo biométrico propio.
+- **Secretos de espacios compartidos en la web:** para descifrar, la llave de sincronización y la credencial de cada espacio viven en el almacenamiento del navegador (la CSP reduce el riesgo de XSS, pero no lo elimina).
+- **Un miembro quitado de un espacio** conserva lo que ya descargó.
+- **Dependencias:** `pnpm audit` reporta 4 moderadas sin impacto en producción: `vitest`/`@vitest/mocker` (solo pruebas; requiere pasar a vitest 4), `uuid` dentro de `xcode` (herramienta de compilación de Expo) y `decode-uri-component` 0.2 en `expo-router` (bloqueo del navegador con un enlace manipulado; la versión corregida es solo ESM y rompería `query-string`; se resolverá al actualizar Expo).
+- **IP del cliente:** los límites por IP dependen de que el proxy del VPS sobrescriba `X-Real-IP`.
+
+## 15. Checklist de despliegue seguro
+
+- [ ] DNS apunta al VPS y el proxy redirige HTTP → HTTPS con certificado válido.
+- [ ] El proxy sobrescribe `X-Forwarded-Proto: https` y `X-Real-IP`, acepta 30 MB y 130 s.
+- [ ] `.env` con `chmod 600`: `SIENA_PUBLIC_ORIGIN`, `SIENA_WEB_PASSWORD_HASH` (entre comillas simples), `SIENA_RELAY_PAIRING_CODE` de 24+ bytes aleatorios.
+- [ ] `docker compose ps`: ambos contenedores *healthy*; `ss -tlnp` sin puertos en `0.0.0.0` salvo 22/80/443.
+- [ ] `ufw status`: solo OpenSSH, 80 y 443. SSH sin contraseña ni root.
+- [ ] `curl -I https://siena.reymen.mx/` → 302 a `/login/`; la página de login trae `Content-Security-Policy` y `Strict-Transport-Security`.
+- [ ] Inicio de sesión funciona; contraseña incorrecta 5 veces → bloqueo temporal.
+- [ ] Cron de `backup.sh` activo y un `restore-check.sh` exitoso desde tu computadora.
+- [ ] `unattended-upgrades` activo; actualizar Siena con `git pull` + `up -d --build` (web y relay juntos).
+
+## 16. Pruebas de seguridad automatizadas
+
+| Qué | Dónde |
+| --- | --- |
+| Sesiones: cookie segura, sin fijación, expiración, rotación, cierre, bloqueo por fuerza bruta, login desactivado sin hash | `apps/relay/test/security.test.ts` |
+| CSRF (cabecera, Sec-Fetch-Site, Origin, login CSRF) | ídem |
+| IDOR: un teléfono no ve ni cambia integraciones/buzón de otro; todas las rutas privadas → 401 sin credenciales; token de Atajo con privilegio mínimo; teléfono revocado o inactivo → 401 | ídem |
+| Borrado de datos en el servidor | ídem |
+| Espacios: invitación de un solo uso, credencial limitada, permisos de solo lectura, quitar miembro | `apps/relay/test/sync.test.ts` |
+| Token de Atajo inválido/revocado no crea gastos; `eventId` duplicado no crea dos | `apps/relay/test/relay.test.ts` |
+| Usuario A no abre el espacio de B; contexto de solo lectura | `packages/domain/test/access.test.ts`, contrato de aislamiento |
+| Montos inválidos, números de tarjeta | `packages/domain/test/input-safety.test.ts` |
+| Concurrencia (pérdida de escritura) y borrado local | `packages/storage-sqlite/test/concurrency.test.ts` |
+| Login web real (nginx + relay), CSP en todos los flujos, borrado local | `apps/mobile/e2e/login.mjs`, `e2e-stack` con la CSP de producción, `e2e/erase.mjs` |
+
 ## Referencia previa
 
 ## En el dispositivo (Alpha 0.1)

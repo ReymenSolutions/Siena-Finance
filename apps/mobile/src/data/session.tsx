@@ -1,5 +1,5 @@
 import type { AccessContext, SienaServices, User, UserId, Workspace, WorkspaceId } from '@siena/domain';
-import { authorize, createServices, serializeCalls, systemClock, uuidv7Generator } from '@siena/domain';
+import { authorize, createServices, PURE_SERVICE_METHODS, serializeCalls, systemClock, uuidv7Generator } from '@siena/domain';
 import type { ReactNode } from 'react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import Storage from 'expo-sqlite/kv-store';
@@ -75,7 +75,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const store = await openStore();
       storeRef.current = store;
       // One operation at a time: a background sync can never interleave with a save (docs/security.md §34).
-      setServices(serializeCalls(createServices({ store, identity: store, ids: uuidv7Generator, clock: systemClock })));
+      setServices(serializeCalls(createServices({ store, identity: store, ids: uuidv7Generator, clock: systemClock }), PURE_SERVICE_METHODS));
       const loaded = readPrefs();
       setPrefs(loaded);
       if (!loaded.userId || !loaded.workspaceId) {

@@ -9,7 +9,7 @@
  * the previous one; calls between services inside the domain use their own
  * instances, so they never wait on themselves.
  */
-export function serializeCalls<T extends object>(services: T): T {
+export function serializeCalls<T extends object>(services: T, pure: Readonly<Record<string, readonly string[]>> = {}): T {
   let tail: Promise<unknown> = Promise.resolve();
   const run = <R>(fn: () => Promise<R> | R): Promise<R> => {
     const result = tail.then(fn, fn);
@@ -18,10 +18,12 @@ export function serializeCalls<T extends object>(services: T): T {
   };
   const wrapped: Record<string, unknown> = {};
   for (const [name, service] of Object.entries(services)) {
+    const direct = new Set(pure[name] ?? []);
     wrapped[name] = new Proxy(service as object, {
       get(target, prop, receiver) {
         const value: unknown = Reflect.get(target, prop, receiver);
-        if (typeof value !== 'function') return value;
+        // Synchronous, pure computations (no database access) keep returning plain values.
+        if (typeof value !== 'function' || (typeof prop === 'string' && direct.has(prop))) return typeof value === 'function' ? value.bind(target) : value;
         return (...args: unknown[]) => run(() => (value as (...a: unknown[]) => unknown).apply(target, args));
       },
     });

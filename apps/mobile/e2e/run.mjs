@@ -17,7 +17,7 @@ const [, , script, outDir = 'e2e/screenshots', scheme = 'light'] = process.argv;
 const base = process.env.SIENA_URL ?? 'http://localhost:8088';
 mkdirSync(outDir, { recursive: true });
 const browser = await playwright.chromium.launch();
-// SIENA_HTTP_USER / SIENA_HTTP_PASSWORD: Basic Auth of a deployed instance (deploy/siena).
+// SIENA_HTTP_USER / SIENA_HTTP_PASSWORD: HTTP Basic credentials of a server that still uses them (optional).
 const httpCredentials = process.env.SIENA_HTTP_USER
   ? { username: process.env.SIENA_HTTP_USER, password: process.env.SIENA_HTTP_PASSWORD ?? '' }
   : undefined;
