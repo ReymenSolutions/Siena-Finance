@@ -205,6 +205,42 @@ export class TransactionService {
     return this.insert(ctx, repos, tx);
   }
 
+  /**
+   * Interest charged by a loan (it now owes more). Deterministic `id` so two
+   * synced devices charging the same period record the same movement.
+   */
+  async recordLoanInterest(ctx: AccessContext, accountId: string, amountMinor: bigint, on: LocalDate, id: TransactionId, note: string): Promise<Transaction> {
+    requireScope(ctx, 'transactions:write');
+    const repos = this.deps.store.forWorkspace(ctx);
+    const account = await requireAccount(repos, accountId);
+    if (account.purpose !== 'LOAN') throw new DomainError('VALIDATION_FAILED', 'Solo aplica a créditos');
+    const when = resolveWhen(this.deps.clock, on);
+    const fx = await loadFx(this.deps, ctx, repos);
+    const tx: Transaction = {
+      id,
+      workspaceId: ctx.workspaceId,
+      createdBy: ctx.userId,
+      type: 'ADJUSTMENT',
+      amountMinor,
+      currency: account.currency,
+      accountId: account.id,
+      destinationAccountId: null,
+      destinationAmountMinor: null,
+      categoryId: null,
+      tagIds: [],
+      adjustmentDirection: 'DECREASE',
+      merchantName: null,
+      note,
+      ...when,
+      source: 'RECURRING',
+      ...freezeBaseAmount(fx, amountMinor, account.currency, when.occurredOn),
+      recurringRuleId: null,
+      recurrenceOn: null,
+      ...newSyncMetadata(this.deps.clock),
+    };
+    return this.insert(ctx, repos, tx);
+  }
+
   /** Registers one scheduled occurrence of a recurring rule (spec §35). */
   async recordOccurrence(
     ctx: AccessContext,

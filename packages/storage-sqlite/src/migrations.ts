@@ -449,6 +449,15 @@ ALTER TABLE recurring_rules ADD COLUMN auto_post INTEGER NOT NULL DEFAULT 0 CHEC
 ALTER TABLE recurring_rules ADD COLUMN auto_post_since TEXT;
 `,
   },
+  {
+    version: 7,
+    name: 'loan_interest',
+    sql: `
+-- Loans with an interest rate: each payment first adds the interest accrued since the last movement.
+ALTER TABLE accounts ADD COLUMN interest_rate_bps INTEGER CHECK (interest_rate_bps IS NULL OR interest_rate_bps BETWEEN 0 AND 20000);
+ALTER TABLE accounts ADD COLUMN interest_vat INTEGER NOT NULL DEFAULT 0 CHECK (interest_vat IN (0, 1));
+`,
+  },
 ];
 
 export function migrate(db: SqlDriver, migrations: readonly Migration[] = MIGRATIONS): number[] {

@@ -73,6 +73,10 @@ export interface Account extends SyncMetadata, WorkspaceOwned {
   readonly dueOn: LocalDate | null;
   /** LOAN: regular payment amount (monthly), positive. */
   readonly installmentMinor: bigint | null;
+  /** LOAN: annual interest rate in basis points (15.49% → 1549). Null: interest not tracked. */
+  readonly interestRateBps: number | null;
+  /** LOAN: IVA (16%) is charged on the interest, as in Mexican car and personal loans. */
+  readonly interestVat: boolean;
 }
 
 export interface Category extends SyncMetadata, WorkspaceOwned {

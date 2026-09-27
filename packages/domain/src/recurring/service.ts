@@ -11,7 +11,9 @@ import { TransactionService } from '../ledger/transaction-service';
 import type { Transaction } from '../ledger/model';
 import { publishNotification } from '../notifications/service';
 import type { LocalDate } from '../shared/dates';
-import { addDays, dayLabel, toLocalDate } from '../shared/dates';
+import { addDays, addMonths, dayLabel, diffDays, endOfMonth, makeLocalDate, parts, toLocalDate } from '../shared/dates';
+import { calculateAccountBalance } from '../engine/balances';
+import { loanInterestMinor } from '../engine/obligations';
 import { isDomainError } from '../shared/errors';
 import { deterministicUuid } from '../shared/ids';
 import { formatMoneyLabel } from '../shared/money';
@@ -186,7 +188,10 @@ export class RecurringService {
       for (const date of occurrencesBetween(rule, from, today)) {
         if (done.has(date)) continue; // recorded (or deleted on purpose): never again
         try {
-          const tx = await transactions.recordOccurrence(ctx, rule, date, { id: deterministicUuid(`auto:${rule.id}:${date}`) as TransactionId, note: 'Registrado automáticamente' });
+          const tx = await this.deps.store.atomically(async () => {
+            await this.chargeLoanInterest(ctx, rule, date);
+            return transactions.recordOccurrence(ctx, rule, date, { id: deterministicUuid(`auto:${rule.id}:${date}`) as TransactionId, note: 'Registrado automáticamente' });
+          });
           posted.push(tx);
           await publishNotification(this.deps, ctx, repos, {
             type: 'RECURRING_DUE',
@@ -203,5 +208,45 @@ export class RecurringService {
       }
     }
     return { posted, failed };
+  }
+
+  /**
+   * A payment into a loan with an interest rate first adds the interest of the
+   * period it covers (since the previous payment date on the schedule), so the
+   * payment lowers the debt only by its principal part, as at the bank.
+   */
+  private async chargeLoanInterest(ctx: AccessContext, rule: RecurringRule, date: LocalDate): Promise<void> {
+    if (rule.type !== 'TRANSFER' || !rule.destinationAccountId) return;
+    const repos = this.deps.store.forWorkspace(ctx);
+    const loan = await repos.accounts.get(rule.destinationAccountId);
+    if (!loan || loan.deletedAt !== null || loan.purpose !== 'LOAN' || !loan.interestRateBps) return;
+    const id = deterministicUuid(`auto-int:${rule.id}:${date}`) as TransactionId;
+    if (await repos.transactions.get(id)) return;
+    const txs = (await repos.transactions.query({ accountId: loan.id })).filter((t) => t.occurredOn <= date);
+    const balance = calculateAccountBalance(loan, txs);
+    const days = diffDays(previousScheduledDate(rule, date), date);
+    const interest = loanInterestMinor(balance < 0n ? -balance : 0n, loan, days);
+    if (interest <= 0n) return;
+    const rate = (loan.interestRateBps / 100).toFixed(2).replace(/\.?0+$/, '');
+    await new TransactionService(this.deps).recordLoanInterest(ctx, loan.id, interest, date, id, `Intereses ${rate}%${loan.interestVat ? ' + IVA' : ''} · ${days} días`);
+  }
+}
+
+/** The schedule date before `date` (the start of the period a payment covers), by frequency. */
+export function previousScheduledDate(rule: Pick<RecurringRule, 'frequency' | 'interval'>, date: LocalDate): LocalDate {
+  const n = Math.max(1, rule.interval);
+  switch (rule.frequency) {
+    case 'SEMI_MONTHLY': {
+      const { year, month, day } = parts(date);
+      return day <= 15 ? endOfMonth(addMonths(makeLocalDate(year, month, 1), -1)) : makeLocalDate(year, month, 15);
+    }
+    case 'DAILY':
+      return addDays(date, -n);
+    case 'WEEKLY':
+      return addDays(date, -7 * n);
+    case 'MONTHLY':
+      return addMonths(date, -n);
+    case 'YEARLY':
+      return addMonths(date, -12 * n);
   }
 }

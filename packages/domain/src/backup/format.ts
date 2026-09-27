@@ -98,6 +98,9 @@ const accountSchema = z.object({
   targetMinor: big.nullable().default(null),
   dueOn: localDate.nullable().default(null),
   installmentMinor: big.nullable().default(null),
+  // Loan interest; absent in older backups.
+  interestRateBps: z.number().int().min(0).max(20000).nullable().default(null),
+  interestVat: z.boolean().default(false),
 });
 const categorySchema = z.object({
   ...owned,

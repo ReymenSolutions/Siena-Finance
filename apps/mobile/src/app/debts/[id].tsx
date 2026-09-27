@@ -7,6 +7,7 @@ import { errorMessage } from '../../data/errors';
 import { formatDay, formatLongDate } from '../../data/format';
 import { useData, useReady } from '../../data/session';
 import { AutoContributions } from '../../features/auto-contributions';
+import { LoanRateFields, rateText } from '../../features/loan-rate';
 import { buildLookups, today } from '../../features/lookups';
 import type { MoveMoneyValues } from '../../features/move-money';
 import { MoveMoneySheet } from '../../features/move-money';
@@ -101,12 +102,13 @@ export default function DebtDetail() {
           {l.chargesMinor > 0n ? <Text variant="caption" tone="muted">Intereses y cargos: <Amount minor={l.chargesMinor} currency={c} variant="caption" tone="muted" /></Text> : null}
           {l.installmentMinor ? (
             <Text variant="caption" tone="muted">
-              Pago mensual <Amount minor={l.installmentMinor} currency={c} variant="caption" tone="muted" />
+              Pago <Amount minor={l.installmentMinor} currency={c} variant="caption" tone="muted" />
               {l.paymentsLeft !== null ? ` · ${l.paymentsLeft} ${l.paymentsLeft === 1 ? 'pago restante' : 'pagos restantes'}` : ''}
             </Text>
           ) : null}
           {l.nextPaymentOn ? <Text variant="caption" tone="muted">Próximo pago: {formatDay(l.nextPaymentOn, day)} ({formatLongDate(l.nextPaymentOn)})</Text> : null}
           {l.endsOn ? <Text variant="caption" tone="muted">Termina: {formatLongDate(l.endsOn)}</Text> : null}
+          {account.interestRateBps ? <Text variant="caption" tone="muted">Tasa: {rateText(account.interestRateBps)}% anual{account.interestVat ? ' + IVA' : ''} · los pagos automáticos suman primero los intereses</Text> : null}
           {account.institution ? <Text variant="caption" tone="muted">Con: {account.institution}</Text> : null}
         </Card>
       ) : null}
@@ -235,6 +237,8 @@ function EditDebtSheet({ account, visible, onClose, onSaved }: { account: Accoun
   const [installment, setInstallment] = useState(account.installmentMinor ? formatMinor(account.installmentMinor, account.currency) : '');
   const [payDay, setPayDay] = useState(account.paymentDueDay ? String(account.paymentDueDay) : '');
   const [notes, setNotes] = useState(account.notes ?? '');
+  const [rate, setRate] = useState(rateText(account.interestRateBps));
+  const [vat, setVat] = useState(account.interestRateBps ? account.interestVat : true);
   const [error, setError] = useState<string | null>(null);
   const save = async () => {
     try {
@@ -242,7 +246,7 @@ function EditDebtSheet({ account, visible, onClose, onSaved }: { account: Accoun
         name,
         dueOn,
         notes: notes.trim() || null,
-        ...(loan ? { institution: institution.trim() || null, installment: installment || null, paymentDueDay: payDay ? Math.min(31, Math.max(1, Number(payDay))) : null } : {}),
+        ...(loan ? { institution: institution.trim() || null, installment: installment || null, paymentDueDay: payDay ? Math.min(31, Math.max(1, Number(payDay))) : null, interestRate: rate || null, interestVat: vat } : {}),
       });
       onSaved();
       onClose();
@@ -260,9 +264,10 @@ function EditDebtSheet({ account, visible, onClose, onSaved }: { account: Accoun
           <Field label="¿Con quién?">
             <Input value={institution} onChangeText={setInstitution} accessibilityLabel="Acreedor" />
           </Field>
-          <Field label="Pago mensual">
+          <Field label="Pago (mensual o quincenal)">
             <MoneyInput value={installment} onChange={setInstallment} currency={account.currency} accessibilityLabel="Pago mensual" />
           </Field>
+          <LoanRateFields rate={rate} onRate={setRate} vat={vat} onVat={setVat} />
           <Field label="Día de pago">
             <Input value={payDay} onChangeText={(t) => setPayDay(t.replace(/\D/g, '').slice(0, 2))} keyboardType="number-pad" accessibilityLabel="Día de pago" />
           </Field>

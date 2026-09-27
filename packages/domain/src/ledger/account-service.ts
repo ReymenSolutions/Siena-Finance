@@ -33,7 +33,19 @@ const accountFields = {
   target: amountField.optional().nullable(),
   dueOn: localDateField.optional().nullable(),
   installment: amountField.optional().nullable(),
+  /** Annual rate in percent, e.g. "15.49". */
+  interestRate: z
+    .string()
+    .trim()
+    .regex(/^\d{1,3}(\.\d{1,2})?$/, 'Tasa inválida: escribe algo como 15.49')
+    .refine((v) => Number(v) <= 200, 'La tasa parece demasiado alta')
+    .optional()
+    .nullable(),
+  interestVat: z.boolean().optional(),
 };
+
+/** "15.49" → 1549. */
+const rateBps = (v: string | null | undefined): number | null => (v ? Math.round(Number(v) * 100) : null);
 
 const createAccountInput = z.object({
   ...accountFields,
@@ -93,6 +105,8 @@ export class AccountService {
       targetMinor: positiveOrNull(data.target, data.currency),
       dueOn: data.dueOn ?? null,
       installmentMinor: positiveOrNull(data.installment, data.currency),
+      interestRateBps: purpose === 'LOAN' ? rateBps(data.interestRate) : null,
+      interestVat: purpose === 'LOAN' ? data.interestVat ?? false : false,
       ...newSyncMetadata(this.deps.clock),
     };
     const repos = this.deps.store.forWorkspace(ctx);
@@ -120,6 +134,8 @@ export class AccountService {
     if (data.target !== undefined) patch.targetMinor = positiveOrNull(data.target, account.currency);
     if (data.dueOn !== undefined) patch.dueOn = data.dueOn;
     if (data.installment !== undefined) patch.installmentMinor = positiveOrNull(data.installment, account.currency);
+    if (data.interestRate !== undefined && account.purpose === 'LOAN') patch.interestRateBps = rateBps(data.interestRate);
+    if (data.interestVat !== undefined && account.purpose === 'LOAN') patch.interestVat = data.interestVat;
     if (account.purpose && patch.includeInLiquidity) throw new DomainError('VALIDATION_FAILED', 'Una deuda o meta no cuenta como dinero disponible');
     const updated = touch(account, this.deps.clock, patch);
     await repos.accounts.save(updated);

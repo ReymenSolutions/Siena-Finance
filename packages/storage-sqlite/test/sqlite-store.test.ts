@@ -13,7 +13,7 @@ runLedgerStoreContract('SqliteStore', async () => {
 describe('SQLite schema', () => {
   it('applies migrations once', () => {
     const db = openNodeSqlite();
-    expect(migrate(db)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(migrate(db)).toEqual([1, 2, 3, 4, 5, 6, 7]);
     expect(migrate(db)).toEqual([]);
   });
 
@@ -52,7 +52,7 @@ describe('SQLite schema', () => {
     }
     db.run(`INSERT INTO transactions (id, workspace_id, created_by, type, amount_minor, currency, account_id, destination_account_id, occurred_at, source, created_at, updated_at)
             VALUES ('t1', 'w', 'u', 'TRANSFER', 250, 'MXN', 'a1', 'a2', ?, 'MANUAL', ?, ?)`, [now, now, now]);
-    expect(migrate(db)).toEqual([2, 3, 4, 5, 6]);
+    expect(migrate(db)).toEqual([2, 3, 4, 5, 6, 7]);
     const tx = db.get('SELECT occurred_on, destination_amount_minor FROM transactions WHERE id = ?', ['t1'])!;
     expect(tx.occurred_on).toBe('2026-09-15');
     expect(Number(tx.destination_amount_minor)).toBe(250);
@@ -68,7 +68,7 @@ describe('SQLite schema', () => {
       all: async (sql: string) => db.all(sql),
       run: async (sql: string, params: readonly (string | number)[]) => void db.run(sql, params),
     };
-    expect(await migrateAsync(asyncDb)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(await migrateAsync(asyncDb)).toEqual([1, 2, 3, 4, 5, 6, 7]);
     expect(await migrateAsync(asyncDb)).toEqual([]);
     expect(migrate(db)).toEqual([]);
   });

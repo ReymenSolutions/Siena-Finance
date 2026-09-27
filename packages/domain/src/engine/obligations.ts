@@ -195,3 +195,15 @@ export function summarizeGoals(accounts: readonly Account[], transactions: reado
     })
     .sort((a, b) => Number(a.reached) - Number(b.reached) || (a.dueOn ?? '9999').localeCompare(b.dueOn ?? '9999'));
 }
+
+/**
+ * Interest a loan accrues over `days` on what is owed: the Mexican convention
+ * of an annual rate over a 360-day year, plus IVA (16%) on the interest when
+ * the loan charges it. Rounded half up to the currency's minor unit.
+ */
+export function loanInterestMinor(owedMinor: bigint, account: Pick<Account, 'interestRateBps' | 'interestVat'>, days: number): bigint {
+  if (!account.interestRateBps || owedMinor <= 0n || days <= 0) return 0n;
+  const num = owedMinor * BigInt(account.interestRateBps) * BigInt(days) * (account.interestVat ? 116n : 100n);
+  const den = 10_000n * 360n * 100n;
+  return (num + den / 2n) / den;
+}

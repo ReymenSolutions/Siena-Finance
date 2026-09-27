@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { errorMessage } from '../../data/errors';
 import { useData, useReady } from '../../data/session';
 import { today } from '../../features/lookups';
+import { LoanRateFields } from '../../features/loan-rate';
 import { AccountPicker, DatePicker, OptionalDatePicker } from '../../features/pickers';
 import { hapticSuccess, useToast } from '../../ui/feedback';
 import { MoneyInput } from '../../ui/money';
@@ -34,6 +35,8 @@ export default function NewDebt() {
   const [original, setOriginal] = useState('');
   const [installment, setInstallment] = useState('');
   const [payDay, setPayDay] = useState('');
+  const [rate, setRate] = useState('');
+  const [vat, setVat] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -71,6 +74,8 @@ export default function NewDebt() {
                 target: original || (moved === 'no' ? amount : null) || amount,
                 installment: installment || null,
                 paymentDueDay: payDay ? Math.min(31, Math.max(1, Number(payDay))) : null,
+                interestRate: rate || null,
+                interestVat: vat,
               }
             : {}),
         });
@@ -146,12 +151,13 @@ export default function NewDebt() {
       </Field>
       {kind === 'LOAN' ? (
         <>
-          <Field label="Pago mensual" hint="Opcional. Con él Siena calcula cuántos pagos te faltan.">
+          <Field label="Pago (mensual o quincenal)" hint="Opcional. Con él Siena calcula cuántos pagos te faltan.">
             <MoneyInput value={installment} onChange={setInstallment} currency={currency} accessibilityLabel="Pago mensual" />
           </Field>
           <Field label="Día de pago" hint="Opcional, 1 a 31. Aparece en el Calendario.">
             <Input value={payDay} onChangeText={(t) => setPayDay(t.replace(/\D/g, '').slice(0, 2))} keyboardType="number-pad" placeholder="Ej. 5" accessibilityLabel="Día de pago" />
           </Field>
+          <LoanRateFields rate={rate} onRate={setRate} vat={vat} onVat={setVat} />
           <Field label="Monto original" hint="Opcional: lo que te prestaron al inicio, para ver tu avance.">
             <MoneyInput value={original} onChange={setOriginal} currency={currency} accessibilityLabel="Monto original" />
           </Field>
