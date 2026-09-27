@@ -158,6 +158,8 @@ const ruleSchema = z.object({
   dayOfMonth: z.union([z.number().int().min(1).max(31), z.literal('LAST')]).nullable(),
   isSubscription: z.boolean(),
   isActive: z.boolean(),
+  autoPost: z.boolean().default(false),
+  autoPostSince: localDate.nullable().default(null),
 });
 const rateSchema = z.object({
   ...owned,

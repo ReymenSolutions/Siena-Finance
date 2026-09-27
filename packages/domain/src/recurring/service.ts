@@ -7,6 +7,16 @@ import { requireAccount, requireCategory } from '../ledger/transaction-service';
 import { DomainError } from '../shared/errors';
 import type { RecurringRuleId, TransactionId } from '../shared/ids';
 import { occurrencesBetween } from './engine';
+import { TransactionService } from '../ledger/transaction-service';
+import type { Transaction } from '../ledger/model';
+import { publishNotification } from '../notifications/service';
+import type { LocalDate } from '../shared/dates';
+import { addDays, dayLabel, toLocalDate } from '../shared/dates';
+import { isDomainError } from '../shared/errors';
+import { deterministicUuid } from '../shared/ids';
+import { formatMoneyLabel } from '../shared/money';
+
+const maxDate = (a: LocalDate, b: LocalDate): LocalDate => (a > b ? a : b);
 import { parseMoney } from '../shared/money';
 import { amountField, localDateField, optionalText, nameText } from '../shared/schemas';
 import { newSyncMetadata } from '../shared/sync';
@@ -29,6 +39,10 @@ const ruleInput = z
     dayOfMonth: z.union([z.number().int().min(1).max(31), z.literal('LAST')]).optional().nullable(),
     isSubscription: z.boolean().default(false),
     isActive: z.boolean().default(true),
+    /** Charged by the bank by itself (payroll deduction, direct debit). */
+    autoPost: z.boolean().default(false),
+    /** First date recorded automatically (default: the first occurrence from today). */
+    autoPostSince: localDateField.optional().nullable(),
   })
   .refine((r) => r.type !== 'TRANSFER' || !!r.destinationAccountId, { message: 'Elige la cuenta destino', path: ['destinationAccountId'] })
   .refine((r) => !r.endOn || r.endOn >= r.startOn, { message: 'La fecha final debe ser posterior al inicio', path: ['endOn'] });
@@ -67,7 +81,7 @@ export class RecurringService {
       id: this.deps.ids.next() as RecurringRuleId,
       workspaceId: ctx.workspaceId,
       createdBy: ctx.userId,
-      ...(await this.validate(ctx, input)),
+      ...(await this.validate(ctx, input, null)),
       ...newSyncMetadata(this.deps.clock),
     };
     await repos.recurringRules.save(rule);
@@ -102,7 +116,7 @@ export class RecurringService {
     requireScope(ctx, 'transactions:write');
     const repos = this.deps.store.forWorkspace(ctx);
     const rule = await this.getRule(ctx, id);
-    const updated = touch(rule, this.deps.clock, await this.validate(ctx, input));
+    const updated = touch(rule, this.deps.clock, await this.validate(ctx, input, rule));
     await repos.recurringRules.save(updated);
     await recordAudit(this.deps, ctx, repos, 'UPDATE', 'recurring_rule', id);
     return updated;
@@ -116,7 +130,7 @@ export class RecurringService {
     await recordAudit(this.deps, ctx, repos, 'DELETE', 'recurring_rule', id);
   }
 
-  private async validate(ctx: AccessContext, input: z.input<typeof ruleInput>) {
+  private async validate(ctx: AccessContext, input: z.input<typeof ruleInput>, existing: RecurringRule | null) {
     const data = parseInput(ruleInput, input);
     const repos = this.deps.store.forWorkspace(ctx);
     const account = await requireAccount(repos, data.accountId);
@@ -141,6 +155,53 @@ export class RecurringService {
       dayOfMonth: data.frequency === 'MONTHLY' ? data.dayOfMonth ?? null : null,
       isSubscription: data.isSubscription,
       isActive: data.isActive,
+      autoPost: data.autoPost,
+      // Turning it on never back-fills the past (those may already be recorded by hand).
+      autoPostSince: data.autoPost
+        ? (data.autoPostSince ?? (existing?.autoPost ? existing.autoPostSince : null) ?? maxDate(data.startOn, toLocalDate(this.deps.clock.now())))
+        : null,
     };
+  }
+
+  /**
+   * Records every automatic occurrence that is already due (payroll deductions,
+   * direct debits): from `autoPostSince` to `today`, skipping any already
+   * recorded. Each gets a deterministic id, so two synced devices doing this
+   * create the same movement. Returns what was recorded and what could not be
+   * (e.g. a transfer between currencies without an exchange rate).
+   */
+  async postDue(ctx: AccessContext, today: LocalDate): Promise<{ posted: Transaction[]; failed: { rule: RecurringRule; date: LocalDate; message: string }[] }> {
+    requireScope(ctx, 'transactions:write');
+    const repos = this.deps.store.forWorkspace(ctx);
+    const rules = (await repos.recurringRules.list()).filter((r) => r.deletedAt === null && r.isActive && r.autoPost && r.autoPostSince && r.autoPostSince <= today);
+    if (rules.length === 0) return { posted: [], failed: [] };
+    const transactions = new TransactionService(this.deps);
+    const posted: Transaction[] = [];
+    const failed: { rule: RecurringRule; date: LocalDate; message: string }[] = [];
+    for (const rule of rules) {
+      // At most a year back, so a long-forgotten rule never floods the ledger.
+      const from = maxDate(rule.autoPostSince!, addDays(today, -366));
+      const existing = await repos.transactions.query({ from, to: today, includeDeleted: true });
+      const done = new Set(existing.filter((t) => t.recurringRuleId === rule.id && t.recurrenceOn).map((t) => t.recurrenceOn));
+      for (const date of occurrencesBetween(rule, from, today)) {
+        if (done.has(date)) continue; // recorded (or deleted on purpose): never again
+        try {
+          const tx = await transactions.recordOccurrence(ctx, rule, date, { id: deterministicUuid(`auto:${rule.id}:${date}`) as TransactionId, note: 'Registrado automáticamente' });
+          posted.push(tx);
+          await publishNotification(this.deps, ctx, repos, {
+            type: 'RECURRING_DUE',
+            title: `${rule.name}: registrado automáticamente`,
+            message: `Se registró ${formatMoneyLabel(rule.amountMinor, rule.currency)} del ${dayLabel(date)}.`,
+            relatedEntityType: 'transaction',
+            relatedEntityId: tx.id,
+            dedupeKey: `auto:${rule.id}:${date}`,
+          });
+        } catch (e) {
+          if (isDomainError(e) && e.code === 'CONFLICT') continue;
+          failed.push({ rule, date, message: isDomainError(e) ? e.message : 'No se pudo registrar' });
+        }
+      }
+    }
+    return { posted, failed };
   }
 }

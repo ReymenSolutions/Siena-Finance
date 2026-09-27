@@ -166,6 +166,8 @@ const RULES = spec<RecurringRule>('recurring_rules', [
   ['dayOfMonth', 'day_of_month', 'day'],
   ['isSubscription', 'is_subscription', 'bool'],
   ['isActive', 'is_active', 'bool'],
+  ['autoPost', 'auto_post', 'bool'],
+  ['autoPostSince', 'auto_post_since', 'text'],
 ]);
 const RATES = spec<ExchangeRate>('exchange_rates', [
   ...(OWNED as unknown as readonly Field<ExchangeRate>[]),

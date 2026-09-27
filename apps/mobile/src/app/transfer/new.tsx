@@ -18,7 +18,7 @@ import { Banner, Button, Field, Input, Loading, Screen, Text } from '../../ui/pr
 export default function NewTransfer() {
   const session = useReady();
   const toast = useToast();
-  const params = useLocalSearchParams<{ to?: string; from?: string }>();
+  const params = useLocalSearchParams<{ to?: string; from?: string; amount?: string }>();
   const day = today();
   const { data: snap } = useData(async (s) => {
     const snapshot = await s.services.finance.snapshot(s.ctx);
@@ -29,7 +29,7 @@ export default function NewTransfer() {
   const data = snap?.accounts;
   const [pickedFrom, setFrom] = useState<string | null>(params.from ?? null);
   const [to, setTo] = useState<string | null>(params.to ?? null);
-  const [amount, setAmount] = useState('');
+  const [amount, setAmount] = useState(params.amount ?? '');
   // null = follow the exchange-rate suggestion; a string = typed by the user.
   const [received, setReceived] = useState<string | null>(null);
   const [date, setDate] = useState(day);

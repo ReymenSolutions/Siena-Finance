@@ -1,11 +1,12 @@
 import type { Account, LocalDate } from '@siena/domain';
 import { filterTransactions, formatMinor, summarizeLoans, summarizeReceivables } from '@siena/domain';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { errorMessage } from '../../data/errors';
 import { formatDay, formatLongDate } from '../../data/format';
 import { useData, useReady } from '../../data/session';
+import { AutoContributions } from '../../features/auto-contributions';
 import { buildLookups, today } from '../../features/lookups';
 import type { MoveMoneyValues } from '../../features/move-money';
 import { MoveMoneySheet } from '../../features/move-money';
@@ -35,6 +36,7 @@ export default function DebtDetail() {
     return {
       account,
       accounts: snap.accounts,
+      rules: snap.rules,
       receivable: summarizeReceivables(snap.accounts, snap.transactions, snap.fx, day).find((r) => r.account.id === id) ?? null,
       loan: summarizeLoans(snap.accounts, snap.transactions, snap.fx, day).find((l) => l.account.id === id) ?? null,
       txs: account ? filterTransactions(snap.transactions, { accountIds: [account.id] }, snap) : [],
@@ -127,12 +129,8 @@ export default function DebtDetail() {
           <Button kind="secondary" label="Interés o cargo" onPress={() => setAction('charge')} style={{ flex: 1 }} />
         </Row>
       ) : null}
-      {l && l.installmentMinor && !l.paidOff ? (
-        <Button
-          kind="ghost"
-          label="Programar pago mensual"
-          onPress={() => router.push({ pathname: '/recurring/new', params: { type: 'TRANSFER', name: `Pago ${account.name}`, amount: formatMinor(l.installmentMinor!, c), destinationId: account.id, ...(l.nextPaymentOn ? { startOn: l.nextPaymentOn } : {}) } } as never)}
-        />
+      {l && !l.paidOff ? (
+        <AutoContributions account={account} rules={data.rules} accounts={data.accounts} suggestedAmountMinor={l.installmentMinor} startOn={l.nextPaymentOn} kind="loan" />
       ) : null}
       {error ? <Banner tone="negative">{error}</Banner> : null}
 

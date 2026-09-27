@@ -134,3 +134,11 @@ export function previousRange(range: DateRange): DateRange {
   const length = rangeLength(range);
   return { start: addDays(range.start, -length), end: addDays(range.start, -1) };
 }
+
+const MONTH_NAMES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+/** "25 de septiembre", for messages written by the domain (notifications). */
+export function dayLabel(date: LocalDate): string {
+  const { day, month } = parts(date);
+  return `${day} de ${MONTH_NAMES[month - 1]}`;
+}

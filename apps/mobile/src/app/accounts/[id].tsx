@@ -1,10 +1,12 @@
-import { ACCOUNT_TYPE_LABELS, calculateAccountBalance, filterTransactions, formatMinor } from '@siena/domain';
+import { ACCOUNT_TYPE_LABELS, calculateAccountBalance, creditCardStatement, filterTransactions, formatMinor } from '@siena/domain';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { goBack } from '../../features/navigation';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { errorMessage } from '../../data/errors';
 import { useData, useReady } from '../../data/session';
+import { AutoContributions } from '../../features/auto-contributions';
+import { CardStatementCard } from '../../features/card-statement';
 import { AccountForm } from '../../features/account-form';
 import { buildLookups, today } from '../../features/lookups';
 import { routeForAccount } from '../../features/obligations';
@@ -30,7 +32,8 @@ export default function AccountDetail() {
     const balance = account ? calculateAccountBalance(account, snapshot.transactions, snapshot.investmentTransactions) : 0n;
     const lookups = buildLookups(snapshot);
     const txs = account ? filterTransactions(snapshot.transactions, { accountIds: [account.id] }, snapshot) : [];
-    return { account, balance, lookups, txs };
+    const statement = account ? creditCardStatement(account, snapshot.transactions, today()) : null;
+    return { account, balance, lookups, txs, rules: snapshot.rules, accounts: snapshot.accounts, statement };
   }, [id]);
 
   if (!data) return <Screen back title="Cuenta"><Loading /></Screen>;
@@ -91,12 +94,27 @@ export default function AccountDetail() {
         ) : null}
         {!account.includeInLiquidity && !isCard ? <Text variant="caption" tone="faint">No cuenta para Seguro para gastar.</Text> : null}
       </Card>
+      {data.statement ? <CardStatementCard statement={data.statement} /> : null}
+      {isCard && !account.statementDay ? <Banner>Agrega tu día de corte y de pago (Editar) para ver cuánto pagar para no generar intereses y recibir avisos.</Banner> : null}
       <Row gap={space.sm}>
-        {isCard ? <Button label="Pagar tarjeta" onPress={() => router.push({ pathname: '/transfer/new', params: { to: account.id } } as never)} style={{ flex: 1 }} /> : null}
+        {isCard ? (
+          <Button
+            label="Pagar tarjeta"
+            onPress={() => {
+              const due = data.statement?.payToAvoidInterestMinor;
+              router.push({ pathname: '/transfer/new', params: { to: account.id, ...(due ? { amount: formatMinor(due, account.currency) } : {}) } } as never);
+            }}
+            style={{ flex: 1 }}
+          />
+        ) : null}
         {account.type === 'BROKERAGE' ? <Button label="Depositar" onPress={() => router.push({ pathname: '/transfer/new', params: { to: account.id } } as never)} style={{ flex: 1 }} /> : null}
         <Button kind="secondary" label="Ajustar saldo" onPress={() => (setNewBalance(formatMinor(isCard ? used : data.balance, account.currency)), setAdjusting(true))} style={{ flex: 1 }} />
       </Row>
       {error ? <Banner tone="negative">{error}</Banner> : null}
+      {account.type !== 'BROKERAGE' && account.type !== 'INVESTMENT' ? (
+        <Button kind="ghost" icon="download" label="Importar estado de cuenta (CSV)" onPress={() => router.push({ pathname: '/import-statement', params: { account: account.id } } as never)} />
+      ) : null}
+      {isCard ? <AutoContributions account={account} rules={data.rules} accounts={data.accounts} suggestedAmountMinor={null} kind="card" /> : null}
 
       <SectionTitle title="Movimientos" />
       {data.txs.length === 0 ? (

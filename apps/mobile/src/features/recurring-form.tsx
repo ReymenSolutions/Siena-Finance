@@ -20,6 +20,8 @@ export interface RecurringPreset {
   readonly amount?: string;
   readonly destinationId?: string;
   readonly startOn?: string;
+  readonly frequency?: RecurrenceFrequency;
+  readonly autoPost?: boolean;
 }
 
 export function RecurringForm({ existing, fromTransaction, preset }: { existing?: RecurringRule; fromTransaction?: Transaction; preset?: RecurringPreset }) {
@@ -34,7 +36,8 @@ export function RecurringForm({ existing, fromTransaction, preset }: { existing?
   const [pickedAccountId, setAccountId] = useState<string | null>(existing?.accountId ?? src?.accountId ?? null);
   const [destinationId, setDestinationId] = useState<string | null>(existing?.destinationAccountId ?? src?.destinationAccountId ?? preset?.destinationId ?? null);
   const [categoryId, setCategoryId] = useState<string | null>(existing?.categoryId ?? src?.categoryId ?? null);
-  const [frequency, setFrequency] = useState<RecurrenceFrequency>(existing?.frequency ?? 'MONTHLY');
+  const [frequency, setFrequency] = useState<RecurrenceFrequency>(existing?.frequency ?? preset?.frequency ?? 'MONTHLY');
+  const [autoPost, setAutoPost] = useState(existing?.autoPost ?? preset?.autoPost ?? false);
   const [interval, setIntervalValue] = useState(String(existing?.interval ?? 1));
   const [lastDay, setLastDay] = useState(existing?.dayOfMonth === 'LAST');
   const [startOn, setStartOn] = useState(existing?.startOn ?? src?.occurredOn ?? (preset?.startOn as typeof day | undefined) ?? day);
@@ -69,6 +72,7 @@ export function RecurringForm({ existing, fromTransaction, preset }: { existing?
       dayOfMonth: frequency === 'MONTHLY' && lastDay ? ('LAST' as const) : null,
       isSubscription: type === 'EXPENSE' && subscription,
       isActive: active,
+      autoPost,
     };
     try {
       if (existing) await session.services.recurring.updateRule(session.ctx, existing.id, input);
@@ -139,6 +143,17 @@ export function RecurringForm({ existing, fromTransaction, preset }: { existing?
           <Toggle value={subscription} onValueChange={setSubscription} accessibilityLabel="Es una suscripción" />
         </Row>
       ) : null}
+      <Row style={{ justifyContent: 'space-between' }}>
+        <View style={{ flex: 1 }}>
+          <Text>Registrar automáticamente</Text>
+          <Text variant="caption" tone="muted">
+            {autoPost
+              ? 'Tu banco lo cobra o deposita solo (descuento por nómina, domiciliación): Siena lo registra en cada fecha y actualiza los saldos. Te avisamos con una notificación.'
+              : 'Siena te recuerda cada fecha y tú lo confirmas.'}
+          </Text>
+        </View>
+        <Toggle value={autoPost} onValueChange={setAutoPost} accessibilityLabel="Registrar automáticamente" />
+      </Row>
       {existing ? (
         <Row style={{ justifyContent: 'space-between' }}>
           <Text>Activo</Text>

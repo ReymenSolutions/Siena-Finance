@@ -55,7 +55,7 @@ export default function Recurring() {
                 {i > 0 ? <Divider /> : null}
                 <ListItem
                   title={o.rule.name}
-                  subtitle={o.overdue ? `Pendiente desde ${formatDay(o.date, day)}` : `${formatDay(o.date, day)} · ${formatRelative(o.date, day)}`}
+                  subtitle={o.overdue ? `Pendiente desde ${formatDay(o.date, day)}` : `${formatDay(o.date, day)} · ${formatRelative(o.date, day)}${o.rule.autoPost ? ' · se registra solo' : ''}`}
                   right={
                     <View style={{ alignItems: 'flex-end', gap: 4 }}>
                       <Amount minor={o.rule.type === 'INCOME' ? o.rule.amountMinor : -o.rule.amountMinor} currency={o.rule.currency} signed={o.rule.type !== 'TRANSFER'} />
@@ -106,7 +106,7 @@ export default function Recurring() {
                 {i > 0 ? <Divider /> : null}
                 <ListItem
                   title={r.name}
-                  subtitle={`${FREQUENCY_LABELS[r.frequency]}${r.interval > 1 ? ` · cada ${r.interval}` : ''}${r.isActive ? '' : ' · pausado'}`}
+                  subtitle={`${FREQUENCY_LABELS[r.frequency]}${r.interval > 1 ? ` · cada ${r.interval}` : ''}${r.isActive ? (r.autoPost ? ' · automático' : '') : ' · pausado'}`}
                   onPress={() => router.push(`/recurring/${r.id}`)}
                   right={<Amount minor={r.type === 'INCOME' ? r.amountMinor : -r.amountMinor} currency={r.currency} signed={r.type !== 'TRANSFER'} />}
                 />

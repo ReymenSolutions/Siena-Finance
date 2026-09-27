@@ -1,5 +1,5 @@
 diff --git a/web/WorkerChannel.ts b/web/WorkerChannel.ts
-index 7fba380845e3338b7d8d253013fbf73896070cde..532470a211fab738041b3c57273c6f4412afee84 100644
+index 7fba380845e3338b7d8d253013fbf73896070cde..bd71518c53bdee10591d785f2e4fcdaadc7078dc 100644
 --- a/web/WorkerChannel.ts
 +++ b/web/WorkerChannel.ts
 @@ -40,7 +40,8 @@ export function sendWorkerResult({
@@ -12,3 +12,35 @@ index 7fba380845e3338b7d8d253013fbf73896070cde..532470a211fab738041b3c57273c6f44
      resultArray.set(resultBytes, 4);
      Atomics.store(lock, 0, RESOLVED);
    } else {
+@@ -116,24 +117,20 @@ export function invokeWorkerSync<T extends SQLiteWorkerMessageType & keyof Resul
+     resultBuffer,
+   });
+ 
++  // Siena patch: a time limit instead of counting spins. With Atomics.pause a
++  // million spins last only milliseconds, so any query slower than that (a big
++  // transaction, a busy CPU) failed with «Sync operation timeout».
++  const deadline = Date.now() + 30_000;
+   let i = 0;
+   // @ts-expect-error: Remove this when TypeScript supports Atomics.pause
+   const useAtomicsPause = typeof Atomics.pause === 'function';
+   while (Atomics.load(lock, 0) === PENDING) {
+-    ++i;
+-
++    if ((++i & 0x3ff) === 0 && Date.now() > deadline) {
++      throw new Error('Sync operation timeout');
++    }
+     if (useAtomicsPause) {
+-      if (i > 1_000_000) {
+-        throw new Error('Sync operation timeout');
+-      }
+       // @ts-expect-error: Remove this when TypeScript supports Atomics.pause
+       Atomics.pause();
+-    } else {
+-      // NOTE(kudo): Unfortunate for the busy loop,
+-      // because we don't have a way for main thread to yield its execution to other callbacks.
+-      if (i > 1000_000_000) {
+-        throw new Error('Sync operation timeout');
+-      }
+     }
+   }
+ 

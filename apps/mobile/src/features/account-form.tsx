@@ -112,10 +112,10 @@ export function AccountForm({ existing, initialType }: { existing?: Account; ini
           </Field>
           <Row gap={space.md}>
             <View style={{ flex: 1 }}>
-              <Field label="Día de corte"><Input value={statementDay} onChangeText={(t) => setStatementDay(t.replace(/\D/g, '').slice(0, 2))} keyboardType="number-pad" placeholder="18" /></Field>
+              <Field label="Día de corte"><Input accessibilityLabel="Día de corte" value={statementDay} onChangeText={(t) => setStatementDay(t.replace(/\D/g, '').slice(0, 2))} keyboardType="number-pad" placeholder="18" /></Field>
             </View>
             <View style={{ flex: 1 }}>
-              <Field label="Día límite de pago"><Input value={dueDay} onChangeText={(t) => setDueDay(t.replace(/\D/g, '').slice(0, 2))} keyboardType="number-pad" placeholder="5" /></Field>
+              <Field label="Día límite de pago"><Input accessibilityLabel="Día límite de pago" value={dueDay} onChangeText={(t) => setDueDay(t.replace(/\D/g, '').slice(0, 2))} keyboardType="number-pad" placeholder="5" /></Field>
             </View>
           </Row>
         </>

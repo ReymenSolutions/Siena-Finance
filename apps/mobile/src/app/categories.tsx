@@ -1,4 +1,5 @@
 import type { Category } from '@siena/domain';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { errorMessage } from '../data/errors';
@@ -105,6 +106,7 @@ export default function Categories() {
         }}
       />
       <Text variant="caption" tone="faint">Toca una categoría para editar su nombre, icono, color o nivel.</Text>
+      <Button kind="ghost" label="Reglas de categorización" onPress={() => router.push('/rules')} />
     </Screen>
   );
 }

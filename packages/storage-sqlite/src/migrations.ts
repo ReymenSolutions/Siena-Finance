@@ -440,6 +440,15 @@ ALTER TABLE accounts ADD COLUMN due_on TEXT;
 ALTER TABLE accounts ADD COLUMN installment_minor INTEGER CHECK (installment_minor IS NULL OR installment_minor > 0);
 `,
   },
+  {
+    version: 6,
+    name: 'recurring_auto_post',
+    sql: `
+-- Payroll deductions and direct debits: occurrences recorded by themselves when due.
+ALTER TABLE recurring_rules ADD COLUMN auto_post INTEGER NOT NULL DEFAULT 0 CHECK (auto_post IN (0, 1));
+ALTER TABLE recurring_rules ADD COLUMN auto_post_since TEXT;
+`,
+  },
 ];
 
 export function migrate(db: SqlDriver, migrations: readonly Migration[] = MIGRATIONS): number[] {

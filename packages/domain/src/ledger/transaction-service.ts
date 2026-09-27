@@ -206,7 +206,12 @@ export class TransactionService {
   }
 
   /** Registers one scheduled occurrence of a recurring rule (spec §35). */
-  async recordOccurrence(ctx: AccessContext, rule: RecurringRule, on: LocalDate, overrides: { amount?: string; destinationAmount?: string } = {}): Promise<Transaction> {
+  async recordOccurrence(
+    ctx: AccessContext,
+    rule: RecurringRule,
+    on: LocalDate,
+    overrides: { amount?: string; destinationAmount?: string; id?: TransactionId; note?: string } = {},
+  ): Promise<Transaction> {
     requireScope(ctx, 'transactions:write');
     const repos = this.deps.store.forWorkspace(ctx);
     const existing = (await repos.transactions.query({ from: on, to: on })).find(
@@ -237,7 +242,7 @@ export class TransactionService {
       amount: overrides.amount ?? '0',
       amountMinorOverride: overrides.amount === undefined ? rule.amountMinor : undefined,
       currency: rule.currency,
-      note: null,
+      note: overrides.note ?? null,
       occurredOn: on,
       occurredAt: undefined,
       source: 'RECURRING',
@@ -245,6 +250,7 @@ export class TransactionService {
       exchangeRate: undefined,
       recurringRuleId: rule.id,
       recurrenceOn: on,
+      ...(overrides.id ? { id: overrides.id } : {}),
     });
     return this.insert(ctx, repos, tx);
   }
@@ -357,7 +363,15 @@ export class TransactionService {
     return this.recordFlow(ctx, 'EXPENSE', { ...input, source: 'SHORTCUT' }, true);
   }
 
-  private async recordFlow(ctx: AccessContext, type: 'EXPENSE' | 'INCOME' | 'REFUND', input: FlowInput, scopeChecked = false): Promise<Transaction> {
+  /**
+   * A row of an imported bank statement, with a deterministic id so importing
+   * the same file twice finds it instead of duplicating it.
+   */
+  importStatementRow(ctx: AccessContext, type: 'EXPENSE' | 'INCOME' | 'REFUND', input: FlowInput, id: TransactionId): Promise<Transaction> {
+    return this.recordFlow(ctx, type, { ...input, source: 'IMPORT' }, false, id);
+  }
+
+  private async recordFlow(ctx: AccessContext, type: 'EXPENSE' | 'INCOME' | 'REFUND', input: FlowInput, scopeChecked = false, id?: TransactionId): Promise<Transaction> {
     if (!scopeChecked) requireScope(ctx, 'transactions:write');
     const data = parseInput(flowInput, input);
     const repos = this.deps.store.forWorkspace(ctx);
@@ -381,6 +395,7 @@ export class TransactionService {
       source: data.source,
       tags: data.tags,
       exchangeRate: data.exchangeRate,
+      ...(id ? { id } : {}),
     });
     return this.insert(ctx, repos, tx);
   }
@@ -425,6 +440,8 @@ export class TransactionService {
       exchangeRate: string | null | undefined;
       recurringRuleId?: RecurringRuleId | null;
       recurrenceOn?: LocalDate | null;
+      /** Deterministic id (automatic occurrences), so two devices create the same row. */
+      id?: TransactionId;
     },
   ): Promise<Transaction> {
     const currency = data.currency ?? data.account.currency;
@@ -456,7 +473,7 @@ export class TransactionService {
     const tagIds: TagId[] = data.tags?.length ? (await this.tags.ensureTags(ctx, data.tags)).map((t) => t.id) : [];
 
     return {
-      id: this.deps.ids.next() as TransactionId,
+      id: data.id ?? (this.deps.ids.next() as TransactionId),
       workspaceId: ctx.workspaceId,
       createdBy: ctx.userId,
       type: data.type,

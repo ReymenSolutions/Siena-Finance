@@ -1,3 +1,5 @@
+import { sha256 } from '@noble/hashes/sha2.js';
+import { utf8ToBytes } from '@noble/hashes/utils.js';
 /**
  * Globally stable identifiers (UUIDv7).
  *
@@ -105,3 +107,16 @@ export function createMonotonicUuidv7(clock: () => number = Date.now, randomByte
 }
 
 export const uuidv7Generator: IdGenerator = createMonotonicUuidv7();
+
+/**
+ * The same UUID-shaped id for the same seed on every device (e.g. an automatic
+ * recurring payment for a given date), so synced copies merge instead of
+ * duplicating. Version nibble 8 (RFC 9562 custom), variant 10.
+ */
+export function deterministicUuid(seed: string): string {
+  const h = sha256(utf8ToBytes(`siena:${seed}`));
+  h[6] = (h[6]! & 0x0f) | 0x80;
+  h[8] = (h[8]! & 0x3f) | 0x80;
+  const hex = Array.from(h.subarray(0, 16), (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}

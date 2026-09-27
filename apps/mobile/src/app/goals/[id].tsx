@@ -6,6 +6,7 @@ import { View } from 'react-native';
 import { errorMessage } from '../../data/errors';
 import { formatDay, formatLongDate } from '../../data/format';
 import { useData, useReady } from '../../data/session';
+import { AutoContributions } from '../../features/auto-contributions';
 import { buildLookups, today } from '../../features/lookups';
 import { MoveMoneySheet } from '../../features/move-money';
 import { goBack } from '../../features/navigation';
@@ -29,7 +30,7 @@ export default function GoalDetail() {
   const { data } = useData(async (s) => {
     const snap = await s.services.finance.snapshot(s.ctx);
     const goal = summarizeGoals(snap.accounts, snap.transactions, day).find((g) => g.account.id === id) ?? null;
-    return { goal, accounts: snap.accounts, txs: goal ? filterTransactions(snap.transactions, { accountIds: [goal.account.id] }, snap) : [], lookups: buildLookups(snap) };
+    return { goal, accounts: snap.accounts, rules: snap.rules, txs: goal ? filterTransactions(snap.transactions, { accountIds: [goal.account.id] }, snap) : [], lookups: buildLookups(snap) };
   }, [id, day]);
   if (!data) return <Screen back title="Meta"><Loading /></Screen>;
   const g = data.goal;
@@ -82,6 +83,9 @@ export default function GoalDetail() {
         <Button kind="secondary" label="Retirar" disabled={g.savedMinor <= 0n} onPress={() => setAction('take')} style={{ flex: 1 }} />
       </Row>
       {error ? <Banner tone="negative">{error}</Banner> : null}
+      {!g.reached ? (
+        <AutoContributions account={a} rules={data.rules} accounts={data.accounts} suggestedAmountMinor={g.monthlyNeededMinor !== null && !g.late ? g.monthlyNeededMinor / 2n : null} kind="goal" />
+      ) : null}
       <SectionTitle title="Aportaciones y retiros" />
       {data.txs.length === 0 ? (
         <Text tone="muted">Todavía no hay movimientos.</Text>

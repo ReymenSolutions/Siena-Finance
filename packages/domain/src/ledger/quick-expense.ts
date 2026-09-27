@@ -2,6 +2,8 @@ import { z } from 'zod';
 import type { AccessContext } from '../access/access-context';
 import { requireScope } from '../access/access-context';
 import { rememberedCategory } from '../engine/search';
+import { findUserRule, merchantKey } from '../imports/merchant';
+import type { MerchantRule } from '../imports/model';
 import { LocalRuleProvider } from '../quick-entry/local-parser';
 import type { LocalDate } from '../shared/dates';
 import { toLocalDate } from '../shared/dates';
@@ -55,7 +57,7 @@ export interface QuickExpenseResult {
  */
 export function suggestExpenseCategory(
   concept: string,
-  data: { readonly transactions: readonly Transaction[]; readonly categories: readonly Category[] },
+  data: { readonly transactions: readonly Transaction[]; readonly categories: readonly Category[]; readonly merchantRules?: readonly MerchantRule[] },
   context: { readonly today: LocalDate; readonly baseCurrency: string },
 ): CategoryId | null {
   if (concept.trim().length < 2) return null;
@@ -63,6 +65,9 @@ export function suggestExpenseCategory(
     const c = id ? data.categories.find((x) => x.id === id) : undefined;
     return c && c.deletedAt === null && c.kind === 'EXPENSE' ? c.id : null;
   };
+  // The person's own rules always win.
+  const ruled = usable(findUserRule(merchantKey(concept), data.merchantRules ?? [])?.categoryId ?? null);
+  if (ruled) return ruled;
   const remembered = usable(rememberedCategory(concept, data.transactions));
   if (remembered) return remembered;
   const [entry] = rules.parse(`1 ${concept}`, {
@@ -123,8 +128,8 @@ export class QuickExpenseService {
       if (!found) throw new DomainError('NOT_FOUND', `No encontramos la categoría de gasto «${data.category}»`);
       categoryId = found.id;
     } else {
-      const transactions = await repos.transactions.query({});
-      categoryId = suggestExpenseCategory(data.concept, { transactions, categories }, { today: data.date ?? toLocalDate(this.deps.clock.now()), baseCurrency: fx.baseCurrency });
+      const [transactions, merchantRules] = await Promise.all([repos.transactions.query({}), repos.merchantRules.list()]);
+      categoryId = suggestExpenseCategory(data.concept, { transactions, categories, merchantRules }, { today: data.date ?? toLocalDate(this.deps.clock.now()), baseCurrency: fx.baseCurrency });
     }
 
     const transaction = await this.transactions.recordExpense(ctx, {

@@ -40,4 +40,4 @@ Una llamada futura desde la API o un Shortcut hará lo mismo: autenticar → `au
 
 - [ADR 0001 — Preparación multiusuario](adr/0001-multi-user-readiness.md)
 - [Plan de Alpha 0.1](alpha-0.1-plan.md): stack, contradicciones resueltas y fases.
-- En web, expo-sqlite corre en un worker con WebAssembly y requiere aislamiento de origen cruzado. Siena hace un «warm-up» asíncrono antes de usar la API síncrona e incluye un parche a expo-sqlite 57.0.3 (`patches/`) que corrige resultados síncronos truncados a más de 255 bytes.
+- En web, expo-sqlite corre en un worker con WebAssembly y requiere aislamiento de origen cruzado. Siena hace un «warm-up» asíncrono antes de usar la API síncrona e incluye un parche a expo-sqlite 57.0.3 (`patches/`) que corrige resultados síncronos truncados a más de 255 bytes y cambia el límite de espera de las operaciones síncronas por 30 segundos reales (el original contaba iteraciones de `Atomics.pause`, que en Chromium se agotaban en milisegundos bajo carga: «Sync operation timeout»).

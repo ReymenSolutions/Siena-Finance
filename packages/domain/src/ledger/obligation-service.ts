@@ -2,8 +2,12 @@ import { z } from 'zod';
 import type { AccessContext } from '../access/access-context';
 import { requireScope } from '../access/access-context';
 import { calculateAccountBalance } from '../engine/balances';
+import { creditCardStatements } from '../engine/credit-cards';
+import { publishNotification } from '../notifications/service';
+import type { LocalDate } from '../shared/dates';
+import { dayLabel, diffDays } from '../shared/dates';
 import { DomainError } from '../shared/errors';
-import { formatMinor, parseMoney } from '../shared/money';
+import { formatMinor, formatMoneyLabel, parseMoney } from '../shared/money';
 import { amountField, localDateField, optionalText } from '../shared/schemas';
 import { parseInput } from '../shared/validation';
 import type { LedgerServiceDeps } from './deps';
@@ -28,6 +32,35 @@ export class ObligationService {
 
   constructor(private readonly deps: LedgerServiceDeps) {
     this.transactions = new TransactionService(deps);
+  }
+
+  /**
+   * Credit card reminders: when a card cuts (what to pay and until when), a
+   * few days before the payment deadline and once it passes unpaid. Each is
+   * sent once per statement (dedupe key), however often this runs.
+   */
+  async remindCards(ctx: AccessContext, today: LocalDate): Promise<number> {
+    requireScope(ctx, 'transactions:write');
+    const repos = this.deps.store.forWorkspace(ctx);
+    const accounts = (await repos.accounts.list()).filter((a) => a.type === 'CREDIT_CARD' && a.statementDay);
+    if (accounts.length === 0) return 0;
+    const statements = creditCardStatements(accounts, await repos.transactions.query({}), today);
+    let sent = 0;
+    for (const s of statements) {
+      const pay = formatMoneyLabel(s.payToAvoidInterestMinor, s.account.currency);
+      const base = { relatedEntityType: 'account', relatedEntityId: s.account.id } as const;
+      let notice: { type: 'RECURRING_DUE' | 'PAYMENT_OVERDUE'; title: string; message: string; dedupeKey: string } | null = null;
+      if (s.status === 'OVERDUE' && s.daysLeft >= -30) {
+        notice = { type: 'PAYMENT_OVERDUE', title: `${s.account.name}: pago vencido`, message: `Venció el ${dayLabel(s.dueOn)}. Faltan ${pay} para cubrir tu corte; paga lo antes posible para limitar los intereses.`, dedupeKey: `card:${s.account.id}:${s.dueOn}:overdue` };
+      } else if (s.status === 'DUE_SOON') {
+        notice = { type: 'RECURRING_DUE', title: `${s.account.name}: paga ${s.daysLeft === 0 ? 'hoy' : s.daysLeft === 1 ? 'mañana' : `en ${s.daysLeft} días`}`, message: `Para no generar intereses paga ${pay} a más tardar el ${dayLabel(s.dueOn)}.`, dedupeKey: `card:${s.account.id}:${s.dueOn}:soon` };
+      } else if (s.status === 'PENDING' && diffDays(s.statementOn, today) <= 3) {
+        notice = { type: 'RECURRING_DUE', title: `${s.account.name}: nuevo corte`, message: `Tu pago para no generar intereses es de ${pay}, a más tardar el ${dayLabel(s.dueOn)}.`, dedupeKey: `card:${s.account.id}:${s.statementOn}:statement` };
+      }
+      if (!notice) continue;
+      sent += (await publishNotification(this.deps, ctx, repos, { ...base, ...notice })).length;
+    }
+    return sent;
   }
 
   /** RECEIVABLE: they owe you more. LOAN: you owe more (interest, charges). */

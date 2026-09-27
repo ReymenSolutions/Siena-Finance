@@ -1,3 +1,4 @@
+import type { MerchantRule } from '../imports/model';
 import type { AccessContext } from '../access/access-context';
 import { requireScope } from '../access/access-context';
 import type { BudgetUsage } from '../budgets/engine';
@@ -39,6 +40,8 @@ export interface WorkspaceSnapshot {
   readonly assets: readonly Asset[];
   readonly snapshots: readonly PriceSnapshot[];
   readonly rules: readonly RecurringRule[];
+  /** Categorization rules («OXXO → Supermercado»). */
+  readonly merchantRules: readonly MerchantRule[];
   readonly budgets: readonly Budget[];
   readonly settings: WorkspaceSettings | null;
   readonly positions: ReadonlyMap<string, PositionState>;
@@ -79,7 +82,7 @@ export class FinanceService {
   async snapshot(ctx: AccessContext): Promise<WorkspaceSnapshot> {
     requireScope(ctx, 'accounts:read');
     const repos = this.deps.store.forWorkspace(ctx);
-    const [fx, accounts, categories, tags, transactions, investmentTransactions, assets, snapshots, rules, budgets, settings] =
+    const [fx, accounts, categories, tags, transactions, investmentTransactions, assets, snapshots, rules, budgets, settings, merchantRules] =
       await Promise.all([
         loadFx(this.deps, ctx, repos),
         repos.accounts.list(),
@@ -92,6 +95,7 @@ export class FinanceService {
         repos.recurringRules.list(),
         repos.budgets.list(),
         repos.settings.get(),
+        repos.merchantRules.list(),
       ]);
     return {
       fx,
@@ -103,6 +107,7 @@ export class FinanceService {
       assets: assets.filter((a) => a.deletedAt === null),
       snapshots: snapshots.filter((s) => s.deletedAt === null),
       rules: rules.filter((r) => r.deletedAt === null),
+      merchantRules: merchantRules.filter((r) => r.deletedAt === null),
       budgets: budgets.filter((b) => b.deletedAt === null),
       settings,
       positions: replayPositions(investmentTransactions),
