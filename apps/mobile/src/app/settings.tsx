@@ -72,7 +72,13 @@ export default function Settings() {
           <View style={{ flex: 1 }}>
             <Text>Iniciar sesión con Face ID / huella</Text>
             <Text variant="caption" tone="muted">
-              {Platform.OS === 'web' ? 'Disponible en la app para iPhone y Android.' : bio === false ? 'Configura un código, Face ID o huella en tu teléfono.' : 'Se pide al abrir Siena. También puedes usar el código del teléfono.'}
+              {Platform.OS === 'web'
+                ? bio === false
+                  ? 'Este navegador o equipo no tiene Face ID, huella ni Windows Hello.'
+                  : 'Se pide al abrir Siena en este navegador (Face ID, huella o Windows Hello).'
+                : bio === false
+                  ? 'Configura un código, Face ID o huella en tu teléfono.'
+                  : 'Se pide al abrir Siena. También puedes usar el código del teléfono.'}
             </Text>
           </View>
           <Toggle

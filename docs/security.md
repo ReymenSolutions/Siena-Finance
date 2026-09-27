@@ -64,7 +64,7 @@ Siena es **local-first**: el libro contable completo vive en el dispositivo (SQL
 - **Sin fijación de sesión:** cada inicio de sesión crea un token nuevo; se ignora cualquier cookie previa.
 - **Fuerza bruta:** mensaje único «Credenciales incorrectas»; 5 fallos por IP → bloqueo de 15 min; 30 fallos globales por hora → como máximo un intento cada 5 s para todos (frena ataques distribuidos sin dejar fuera al dueño); nginx además limita `/api/auth/v1/login` a 10 por minuto por IP. Todo queda auditado y genera alertas.
 - **Cierre de sesión** invalida en el servidor y borra la cookie. **Sesiones activas** (Configuración) lista teléfonos y navegadores y permite cerrar cualquiera al instante.
-- **En el dispositivo:** bloqueo con Face ID / huella y modo privacidad (sin cambios).
+- **En el dispositivo:** bloqueo con Face ID / huella en iPhone y Android, y en la web con **WebAuthn** (Face ID, Touch ID, huella o Windows Hello del propio equipo, con verificación de usuario obligatoria). Hasta el primer desbloqueo la app no se monta: los saldos no existen en la página, ni siquiera debajo de la pantalla de bloqueo. Modo privacidad sin cambios.
 
 ## 3. Autorización (sin IDOR)
 
@@ -149,10 +149,10 @@ El relay registra (sin secretos ni montos): inicios y cierres de sesión, intent
 
 ## 14. Riesgos residuales
 
-- **Web en dispositivo compartido:** los datos viven en el almacenamiento del navegador; quien use tu cuenta del sistema operativo con el navegador abierto puede verlos. La web no tiene bloqueo biométrico propio.
+- **Web en dispositivo compartido:** el bloqueo web (WebAuthn) es, como el nativo, una verificación local: impide abrir Siena, pero los datos siguen en el almacenamiento del navegador y alguien con acceso a tu cuenta del sistema operativo y las herramientas de desarrollador podría leerlos. Usa la web solo en equipos propios.
 - **Secretos de espacios compartidos en la web:** para descifrar, la llave de sincronización y la credencial de cada espacio viven en el almacenamiento del navegador (la CSP reduce el riesgo de XSS, pero no lo elimina).
 - **Un miembro quitado de un espacio** conserva lo que ya descargó.
-- **Dependencias:** `pnpm audit` reporta 4 moderadas sin impacto en producción: `vitest`/`@vitest/mocker` (solo pruebas; requiere pasar a vitest 4), `uuid` dentro de `xcode` (herramienta de compilación de Expo) y `decode-uri-component` 0.2 en `expo-router` (bloqueo del navegador con un enlace manipulado; la versión corregida es solo ESM y rompería `query-string`; se resolverá al actualizar Expo).
+- **Dependencias:** `pnpm audit` reporta 1 moderada: `decode-uri-component` 0.2 en `expo-router` (bloqueo del navegador con un enlace manipulado; la versión corregida es solo ESM y rompería `query-string`; se resolverá al actualizar Expo). Ya se corrigieron vitest (→ 4) y `uuid` dentro de `xcode` (override a 11.1.1, misma API `v4()`).
 - **IP del cliente:** los límites por IP dependen de que el proxy del VPS sobrescriba `X-Real-IP`.
 
 ## 15. Checklist de despliegue seguro
