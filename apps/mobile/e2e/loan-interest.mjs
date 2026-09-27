@@ -37,4 +37,12 @@ export default async function ({ page, shot, base }) {
   if (!/\$50,157\.4\d/.test(t)) throw new Error(`el saldo debería ser ~$50,157.45: ${t.slice(0, 700)}`);
   if (!t.includes('Intereses 15.49% + IVA')) throw new Error('faltan los intereses en el historial');
   await shot('li2-today');
+
+  // The bank's app says otherwise: match it.
+  await click('Igualar al saldo de mi banco', { wait: 800 });
+  await page.getByLabel('Monto').last().fill('67392.19');
+  await click('Igualar saldo', { exact: true, wait: 1500 });
+  t = await body();
+  if (!t.includes('$67,392.19')) throw new Error(`el saldo debería quedar igual al del banco: ${t.slice(0, 500)}`);
+  await shot('li3-bank');
 }

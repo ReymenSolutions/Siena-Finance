@@ -19,7 +19,7 @@ import { Amount, MoneyInput } from '../../ui/money';
 import { Banner, Button, Card, Divider, Field, Input, Loading, ProgressBar, Row, Screen, SectionTitle, Text } from '../../ui/primitives';
 import { space } from '../../ui/theme';
 
-type Action = 'repaid' | 'lend' | 'owesMore' | 'forgive' | 'pay' | 'charge' | null;
+type Action = 'repaid' | 'lend' | 'owesMore' | 'forgive' | 'pay' | 'charge' | 'bank' | null;
 
 /** One person who owes you, or one debt you owe: figures, actions and history. */
 export default function DebtDetail() {
@@ -131,6 +131,7 @@ export default function DebtDetail() {
           <Button kind="secondary" label="Interés o cargo" onPress={() => setAction('charge')} style={{ flex: 1 }} />
         </Row>
       ) : null}
+      {l ? <Button kind="ghost" label="Igualar al saldo de mi banco" onPress={() => setAction('bank')} /> : null}
       {l && !l.paidOff ? (
         <AutoContributions account={account} rules={data.rules} accounts={data.accounts} suggestedAmountMinor={l.installmentMinor} startOn={l.nextPaymentOn} kind="loan" />
       ) : null}
@@ -213,6 +214,19 @@ export default function DebtDetail() {
         currency={c}
         confirmLabel="Agregar"
         onSubmit={async (v) => (await s.obligations.addOwed(session.ctx, { accountId: account.id, amount: v.amount, occurredOn: v.date, note: v.note ?? 'Intereses' }), done('Cargo agregado'))}
+      />
+      <MoveMoneySheet
+        visible={action === 'bank'}
+        onClose={() => setAction(null)}
+        title="Saldo según tu banco"
+        hint="Escribe el «Saldo actual» que muestra la app de tu banco. Siena registra la diferencia como ajuste y desde ahí sigue con tus pagos automáticos."
+        currency={c}
+        confirmLabel="Igualar saldo"
+        defaultAmount={l ? formatMinor(l.owedMinor, c) : ''}
+        onSubmit={async (v) => {
+          const tx = await s.transactions.recordAdjustment(session.ctx, { accountId: account.id, newBalance: `-${v.amount}`, occurredOn: v.date, note: v.note ?? 'Saldo según el banco' });
+          done(tx ? 'Saldo igualado al del banco' : 'El saldo ya coincidía');
+        }}
       />
       <EditDebtSheet account={account} visible={editing} onClose={() => setEditing(false)} onSaved={() => done('Guardado')} />
       <ConfirmSheet
