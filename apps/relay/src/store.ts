@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS devices (
   name TEXT NOT NULL,
   secret_hash TEXT NOT NULL,
   push_token TEXT,
+  -- 1: push notifications without amounts or merchants (they show on the lock screen).
+  push_discreet INTEGER NOT NULL DEFAULT 1,
   -- Set for devices that joined through an invitation: they only reach that shared space.
   space_id TEXT,
   -- 'app' (paired phone, secret in its keychain) or 'web' (browser session, secret in an HttpOnly cookie).
@@ -99,6 +101,7 @@ export interface DeviceRow {
   name: string;
   secret_hash: string;
   push_token: string | null;
+  push_discreet: number;
   space_id: string | null;
   kind: 'app' | 'web';
   label: string | null;
@@ -175,6 +178,7 @@ export class RelayStore {
         ALTER TABLE devices ADD COLUMN label TEXT; ALTER TABLE devices ADD COLUMN expires_at TEXT; ALTER TABLE devices ADD COLUMN rotated_at TEXT;
         ALTER TABLE devices ADD COLUMN prev_secret_hash TEXT; ALTER TABLE devices ADD COLUMN prev_valid_until TEXT;`);
     }
+    if (columns('devices').length > 0 && !columns('devices').includes('push_discreet')) this.db.exec('ALTER TABLE devices ADD COLUMN push_discreet INTEGER NOT NULL DEFAULT 1');
     if (columns('space_members').length > 0 && !columns('space_members').includes('role')) {
       this.db.exec("ALTER TABLE space_members ADD COLUMN role TEXT NOT NULL DEFAULT 'EDITOR' CHECK (role IN ('EDITOR', 'VIEWER'))");
       this.db.exec("ALTER TABLE space_invites ADD COLUMN role TEXT NOT NULL DEFAULT 'EDITOR' CHECK (role IN ('EDITOR', 'VIEWER'))");
@@ -218,6 +222,35 @@ export class RelayStore {
     return this.db.prepare('SELECT * FROM devices WHERE space_id IS NULL AND revoked_at IS NULL ORDER BY COALESCE(last_seen_at, created_at) DESC').all() as unknown as DeviceRow[];
   }
 
+  /**
+   * «Delete all my data» for the owner: every encrypted copy, every shared
+   * space the owner created (with its invitations and guest devices), every
+   * Shortcut integration and pending purchase, and every session. The audit
+   * trail stays (it holds no financial data) as a record of the erasure.
+   */
+  eraseOwnerData(at: string): { vaults: number; spaces: number; devices: number } {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const owned = (this.db.prepare(`SELECT s.id FROM spaces s JOIN devices d ON d.id = s.created_by WHERE d.space_id IS NULL`).all() as { id: string }[]).map((r) => r.id);
+      let vaults = Number(this.db.prepare("DELETE FROM vaults WHERE space_id = ''").run().changes);
+      for (const id of owned) {
+        vaults += Number(this.db.prepare('DELETE FROM vaults WHERE space_id = ?').run(id).changes);
+        this.db.prepare('DELETE FROM space_invites WHERE space_id = ?').run(id);
+        this.db.prepare('DELETE FROM space_members WHERE space_id = ?').run(id);
+        this.db.prepare('UPDATE devices SET revoked_at = COALESCE(revoked_at, ?), push_token = NULL WHERE space_id = ?').run(at, id);
+        this.db.prepare('DELETE FROM spaces WHERE id = ?').run(id);
+      }
+      this.db.prepare('DELETE FROM inbox WHERE integration_id IN (SELECT i.id FROM integrations i JOIN devices d ON d.id = i.device_id WHERE d.space_id IS NULL)').run();
+      this.db.prepare('UPDATE integrations SET revoked_at = COALESCE(revoked_at, ?) WHERE device_id IN (SELECT id FROM devices WHERE space_id IS NULL)').run(at);
+      const devices = Number(this.db.prepare('UPDATE devices SET revoked_at = ?, push_token = NULL WHERE space_id IS NULL AND revoked_at IS NULL').run(at).changes);
+      this.db.exec('COMMIT');
+      return { vaults, spaces: owned.length, devices };
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
   /** Security-relevant events after `afterId` (no payloads, no secrets). */
   securityEvents(afterId: number, actions: readonly string[], limit = 50): { id: number; at: string; action: string; device_id: string | null; device_name: string | null; device_label: string | null }[] {
     return this.db
@@ -240,8 +273,8 @@ export class RelayStore {
     this.db.prepare('UPDATE devices SET last_seen_at = ? WHERE id = ?').run(at, id);
   }
 
-  setPushToken(id: string, token: string | null): void {
-    this.db.prepare('UPDATE devices SET push_token = ? WHERE id = ?').run(token, id);
+  setPushToken(id: string, token: string | null, discreet?: boolean): void {
+    this.db.prepare('UPDATE devices SET push_token = ?, push_discreet = COALESCE(?, push_discreet) WHERE id = ?').run(token, discreet === undefined ? null : discreet ? 1 : 0, id);
   }
 
   insertIntegration(i: { id: string; deviceId: string; name: string; tokenHash: string; saveLocation: boolean; notify: boolean; at: string }): void {

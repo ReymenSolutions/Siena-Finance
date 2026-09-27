@@ -7,7 +7,7 @@ import { requireCategory } from '../ledger/transaction-service';
 import { DomainError } from '../shared/errors';
 import type { BudgetId, CategoryId } from '../shared/ids';
 import { parseMoney } from '../shared/money';
-import { amountField, localDateField } from '../shared/schemas';
+import { amountField, localDateField, nameText } from '../shared/schemas';
 import { newSyncMetadata } from '../shared/sync';
 import { parseInput } from '../shared/validation';
 import { evaluateBudgetAlerts, todayFor } from './alerts';
@@ -16,7 +16,7 @@ import { BUDGET_PERIODS } from './model';
 
 const budgetInput = z
   .object({
-    name: z.string().trim().min(1).max(60),
+    name: nameText(60),
     scope: z.enum(['GLOBAL', 'CATEGORIES']),
     categoryIds: z.array(z.string()).default([]),
     amount: amountField,

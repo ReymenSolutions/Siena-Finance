@@ -361,6 +361,30 @@ type OwnedRow = { id: string; workspaceId: WorkspaceId };
 export class SqliteStore implements IdentityRepository, LedgerStore {
   constructor(private readonly db: SqlDriver) {}
 
+  /**
+   * «Delete all my data» on this device: every row of every table (schema and
+   * migration history stay, so the app can start over), then VACUUM so the
+   * freed pages no longer hold the old data in the file.
+   */
+  eraseAllData(): void {
+    const tables = this.db
+      .all("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations'")
+      .map((r) => String(r.name));
+    this.db.exec('PRAGMA foreign_keys = OFF');
+    try {
+      this.db.transaction(() => {
+        for (const t of tables) this.db.run(`DELETE FROM "${t.replace(/"/g, '""')}"`);
+      });
+    } finally {
+      this.db.exec('PRAGMA foreign_keys = ON');
+    }
+    try {
+      this.db.exec('VACUUM');
+    } catch {
+      // Best effort (e.g. a slow browser worker): the rows are already gone.
+    }
+  }
+
   async getUser(id: UserId) {
     return this.one(USERS, `${select(USERS)} WHERE id = ?`, [id]);
   }

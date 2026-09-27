@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { nameText } from '../shared/schemas';
 import type { AccessContext } from '../access/access-context';
 import { requireScope } from '../access/access-context';
 import { DomainError } from '../shared/errors';
@@ -14,7 +15,7 @@ import type { Category } from './model';
 const colorField = z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Color inválido');
 
 const createCategoryInput = z.object({
-  name: z.string().trim().min(1).max(60),
+  name: nameText(60),
   kind: z.enum(['EXPENSE', 'INCOME']),
   parentId: z.string().optional().nullable(),
   icon: z.string().trim().min(1).max(8).default('•'),
@@ -23,7 +24,7 @@ const createCategoryInput = z.object({
 
 const updateCategoryInput = z
   .object({
-    name: z.string().trim().min(1).max(60),
+    name: nameText(60),
     parentId: z.string().nullable(),
     icon: z.string().trim().min(1).max(8),
     color: colorField,

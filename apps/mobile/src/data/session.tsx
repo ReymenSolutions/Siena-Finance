@@ -1,7 +1,8 @@
 import type { AccessContext, SienaServices, User, UserId, Workspace, WorkspaceId } from '@siena/domain';
-import { authorize, createServices, systemClock, uuidv7Generator } from '@siena/domain';
+import { authorize, createServices, serializeCalls, systemClock, uuidv7Generator } from '@siena/domain';
 import type { ReactNode } from 'react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import Storage from 'expo-sqlite/kv-store';
 import { openStore } from './db';
 import type { DevicePrefs } from './prefs';
 import { DEFAULT_PREFS, readPrefs, writePref } from './prefs';
@@ -34,6 +35,8 @@ export interface Session {
   leaveWorkspace(id: string): Promise<void>;
   /** Re-reads access for the open workspace (after its role on this device changed). */
   reenter(): Promise<void>;
+  /** Deletes every local row and preference, and goes back to onboarding. */
+  eraseDevice(): Promise<void>;
   /** Display name of whoever created a row (shared spaces). */
   authorName(userId: string): Promise<string | null>;
 }
@@ -71,7 +74,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     (async () => {
       const store = await openStore();
       storeRef.current = store;
-      setServices(createServices({ store, identity: store, ids: uuidv7Generator, clock: systemClock }));
+      // One operation at a time: a background sync can never interleave with a save (docs/security.md §34).
+      setServices(serializeCalls(createServices({ store, identity: store, ids: uuidv7Generator, clock: systemClock })));
       const loaded = readPrefs();
       setPrefs(loaded);
       if (!loaded.userId || !loaded.workspaceId) {
@@ -148,6 +152,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setVersion((v) => v + 1);
   }, [enter, user, ctx]);
 
+  const eraseDevice = useCallback(async () => {
+    storeRef.current?.eraseAllData();
+    await Storage.clearAsync().catch(() => undefined);
+    setPrefs(DEFAULT_PREFS);
+    setCtx(null);
+    setSyncCtx(null);
+    setUser(null);
+    setWorkspace(null);
+    setStatus('onboarding');
+  }, []);
+
   const authorName = useCallback(async (userId: string) => (await storeRef.current?.getUser(userId as UserId))?.displayName ?? null, []);
 
   const value = useMemo<Session>(
@@ -170,8 +185,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       leaveWorkspace,
       authorName,
       reenter,
+      eraseDevice,
     }),
-    [status, error, services, ctx, syncCtx, workspace, user, version, prefs, setPref, onboard, listWorkspaces, createSharedWorkspace, switchWorkspace, leaveWorkspace, authorName, reenter],
+    [status, error, services, ctx, syncCtx, workspace, user, version, prefs, setPref, onboard, listWorkspaces, createSharedWorkspace, switchWorkspace, leaveWorkspace, authorName, reenter, eraseDevice],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

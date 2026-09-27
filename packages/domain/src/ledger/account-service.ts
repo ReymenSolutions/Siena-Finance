@@ -6,7 +6,7 @@ import { DomainError } from '../shared/errors';
 import type { AccountId } from '../shared/ids';
 import type { Money } from '../shared/money';
 import { parseMoney } from '../shared/money';
-import { amountField, currencyField, localDateField, optionalText } from '../shared/schemas';
+import { amountField, currencyField, localDateField, optionalText, nameText } from '../shared/schemas';
 import { newSyncMetadata } from '../shared/sync';
 import { parseInput } from '../shared/validation';
 import type { LedgerServiceDeps } from './deps';
@@ -18,7 +18,7 @@ import { ACCOUNT_PURPOSES, ACCOUNT_TYPES, isLiquidByDefault } from './model';
 const dayField = z.number().int().min(1).max(31).optional().nullable();
 
 const accountFields = {
-  name: z.string().trim().min(1).max(80),
+  name: nameText(80),
   includeInLiquidity: z.boolean().optional(),
   institution: optionalText(80),
   last4: z

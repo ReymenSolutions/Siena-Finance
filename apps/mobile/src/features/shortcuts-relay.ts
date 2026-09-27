@@ -161,10 +161,14 @@ export async function joinSpaceRequest(relayUrl: string, code: string, name: str
 }
 
 /** Sessions and security alerts (the owner's phones and browsers). */
-export async function authCall<T>(path: string, init: { method?: 'GET' | 'POST' | 'DELETE' } = {}): Promise<T> {
+export async function authCall<T>(path: string, init: { method?: 'GET' | 'POST' | 'DELETE'; body?: unknown } = {}): Promise<T> {
   const creds = await readCredentials();
   if (!creds) throw new RelayError(401, 'Este dispositivo aún no está conectado al servidor de Siena');
-  return request<T>(`${creds.relayUrl}/api/auth/v1${path}`, { method: init.method ?? 'GET', ...authFor(creds) });
+  return request<T>(`${creds.relayUrl}/api/auth/v1${path}`, {
+    method: init.method ?? 'GET',
+    ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+    ...authFor(creds),
+  });
 }
 
 /** A paired phone replaces its own secret (the old one stops working at once). */
@@ -244,8 +248,28 @@ export const patchRemote = (id: string, body: { saveLocation?: boolean; notify?:
 export const rotateRemoteToken = (id: string) => deviceCall<IssuedToken>(`/integrations/${id}/token`, { method: 'POST' });
 export const revokeRemote = (id: string) => deviceCall<{ ok: true }>(`/integrations/${id}`, { method: 'DELETE' });
 export const sendRemoteTest = (id: string) => deviceCall<{ eventId: string }>(`/integrations/${id}/test`, { method: 'POST' });
-export const registerPushToken = (expoPushToken: string | null) =>
-  deviceCall<{ ok: true }>('/devices/push-token', { method: 'PUT', body: JSON.stringify({ expoPushToken }) });
+const PUSH_TOKEN = 'siena.push.token';
+const PUSH_DISCREET = 'siena.push.discreet';
+
+/** Push without amounts or merchants (default: they can show on a locked screen). */
+export function pushDiscreet(): boolean {
+  try {
+    return Storage.getItemSync(PUSH_DISCREET) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+export const registerPushToken = (expoPushToken: string | null) => {
+  if (expoPushToken) Storage.setItemSync(PUSH_TOKEN, expoPushToken);
+  return deviceCall<{ ok: true }>('/devices/push-token', { method: 'PUT', body: JSON.stringify({ expoPushToken, discreet: pushDiscreet() }) });
+};
+
+export async function setPushDiscreet(on: boolean): Promise<void> {
+  Storage.setItemSync(PUSH_DISCREET, on ? '1' : '0');
+  const token = Storage.getItemSync(PUSH_TOKEN);
+  if (token && (await isPaired())) await registerPushToken(token);
+}
 
 /** Where the Shortcut posts purchases. */
 export async function transactionsEndpoint(): Promise<string | null> {

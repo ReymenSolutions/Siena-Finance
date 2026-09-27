@@ -71,6 +71,7 @@ const AI = '/api/ai/v1';
 const SYNC = '/api/sync/v1';
 const AUTH = '/api/auth/v1';
 const loginBody = z.object({ password: z.string().min(1).max(256) });
+const eraseBody = z.object({ confirm: z.literal('ELIMINAR') });
 const VAULT_MAX = 25 * 1024 * 1024;
 const vaultBody = z.object({ baseVersion: z.number().int().min(1).nullable(), envelope: vaultEnvelopeSchema });
 const joinBody = z.object({ code: z.string().regex(/^inv_[A-Za-z0-9_-]{43}$/), name: z.string().trim().min(1).max(60) });
@@ -120,7 +121,7 @@ const integrationBody = z.object({
   notify: z.boolean().default(true),
 });
 const integrationPatch = z.object({ saveLocation: z.boolean().optional(), notify: z.boolean().optional() });
-const pushBody = z.object({ expoPushToken: z.string().regex(/^(Expo|Exponent)PushToken\[[A-Za-z0-9_-]{10,100}\]$/).nullable() });
+const pushBody = z.object({ expoPushToken: z.string().regex(/^(Expo|Exponent)PushToken\[[A-Za-z0-9_-]{10,100}\]$/).nullable(), discreet: z.boolean().optional() });
 const ackBody = z.object({ ids: z.array(z.string().uuid()).max(200) });
 
 function parse<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
@@ -334,8 +335,10 @@ export function createRelay(options: RelayOptions) {
           void options
             .sendPush({
               to: device.push_token,
-              title: `Siena detectó un gasto de ${label}`,
-              body: `${event.merchant ?? 'Comercio sin nombre'} · Toca para revisar`,
+              // Discreet (default): nothing financial on a possibly locked screen or in Apple's/Expo's push logs.
+              ...(device.push_discreet === 1
+                ? { title: 'Siena', body: 'Tienes un gasto nuevo para revisar.' }
+                : { title: `Siena detectó un gasto de ${label}`, body: `${event.merchant ?? 'Comercio sin nombre'} · Toca para revisar` }),
               data: { url: `siena://review/event/${event.eventId}` },
             })
             .catch(() => undefined);
@@ -480,6 +483,14 @@ export function createRelay(options: RelayOptions) {
       store.rotateDeviceSecret(device.id, hashSecret(secret), at, at);
       store.audit('DEVICE_SECRET_ROTATED', at, { deviceId: device.id });
       return send(res, 200, { deviceId: device.id, deviceSecret: secret });
+    }
+    // Delete all the owner's data on this server (asked twice in the app).
+    if (path === `${AUTH}/erase` && method === 'POST') {
+      parse(eraseBody, await readJson(req));
+      const summary = store.eraseOwnerData(at);
+      store.audit('VAULT_DELETED', at, { deviceId: device.id });
+      if (device.viaCookie) res.setHeader('set-cookie', clearSessionCookie(secureCookies));
+      return send(res, 200, { ok: true, ...summary });
     }
     // Security alerts: what happened since the app last looked (no secrets, no amounts).
     if (path === `${AUTH}/events` && method === 'GET') {
@@ -626,8 +637,8 @@ export function createRelay(options: RelayOptions) {
     }
 
     if (path === `${PREFIX}/devices/push-token` && method === 'PUT') {
-      const { expoPushToken } = parse(pushBody, await readJson(req));
-      store.setPushToken(device.id, expoPushToken);
+      const { expoPushToken, discreet } = parse(pushBody, await readJson(req));
+      store.setPushToken(device.id, expoPushToken, discreet);
       return send(res, 200, { ok: true });
     }
 

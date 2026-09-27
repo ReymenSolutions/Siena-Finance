@@ -254,3 +254,29 @@ describe('security alerts', () => {
     expect(later.text).not.toMatch(/sws_|sdk_|password/);
   });
 });
+
+describe('data deletion', () => {
+  it('erases every copy the owner left on the server and closes every session', async () => {
+    const { call, pair, login, store } = await start();
+    const phone = await pair();
+    const cookie = (await login()).cookie!;
+    const { deriveVaultKey, sealVault } = await import('@siena/domain');
+    const k = await deriveVaultKey('frase secreta larga de prueba', undefined, 100_000);
+    await call('PUT', '/api/sync/v1/vault', { auth: phone.auth, body: { baseVersion: null, envelope: sealVault(k, 'datos') } });
+    const spaceId = String((await call('POST', '/api/sync/v1/spaces', { auth: phone.auth })).body.spaceId);
+    await call('PUT', `/api/sync/v1/spaces/${spaceId}/vault`, { auth: phone.auth, body: { baseVersion: null, envelope: sealVault(k, 'casa') } });
+    const code = String((await call('POST', `/api/sync/v1/spaces/${spaceId}/invites`, { auth: phone.auth, body: {} })).body.code);
+    const guest = await call('POST', '/api/sync/v1/join', { body: { code, name: 'Ana' } });
+    const guestAuth = `Device ${String(guest.body.deviceId)}.${String(guest.body.deviceSecret)}`;
+    await call('POST', '/api/shortcuts/v1/integrations', { auth: phone.auth, body: {} });
+
+    expect((await call('POST', '/api/auth/v1/erase', { cookie, body: {} })).status).toBe(400); // must confirm
+    const erased = await call('POST', '/api/auth/v1/erase', { cookie, body: { confirm: 'ELIMINAR' } });
+    expect(erased.body).toMatchObject({ ok: true, vaults: 2, spaces: 1, devices: 2 });
+    expect(erased.setCookie).toMatch(/Max-Age=0/);
+    expect(store.vaultLatest('')).toBeUndefined();
+    expect(store.vaultLatest(spaceId)).toBeUndefined();
+    for (const auth of [phone.auth, guestAuth]) expect((await call('GET', '/api/sync/v1/vault', { auth })).status).toBe(401);
+    expect((await call('GET', '/api/auth/v1/check', { cookie })).status).toBe(401);
+  });
+});

@@ -8,6 +8,7 @@ import type { LockTimeout, PrivacyLevel, ThemePref } from '../data/prefs';
 import { useData, useReady } from '../data/session';
 import { authenticate, lockAvailable } from '../features/lock';
 import { AccountPicker } from '../features/pickers';
+import { pushDiscreet, setPushDiscreet } from '../features/shortcuts-relay';
 import { isInstalledWebApp, isIosBrowser } from '../features/pwa';
 import { useToast } from '../ui/feedback';
 import { MoneyInput } from '../ui/money';
@@ -18,6 +19,7 @@ export default function Settings() {
   const session = useReady();
   const toast = useToast();
   const [editedReserve, setReserve] = useState<string | null>(null);
+  const [discreet, setDiscreet] = useState(pushDiscreet);
   const [rateCurrency, setRateCurrency] = useState('USD');
   const [rate, setRate] = useState('');
   const [bio, setBio] = useState<boolean | null>(null);
@@ -83,6 +85,18 @@ export default function Settings() {
             }}
           />
         </Row>
+        {Platform.OS !== 'web' ? (
+          <>
+            <Divider />
+            <Row style={{ justifyContent: 'space-between' }}>
+              <View style={{ flex: 1 }}>
+                <Text>Notificaciones discretas</Text>
+                <Text variant="caption" tone="muted">Sin montos ni comercios: «Tienes un gasto nuevo para revisar». Se pueden ver con el teléfono bloqueado.</Text>
+              </View>
+              <Toggle value={discreet} accessibilityLabel="Notificaciones discretas" onValueChange={(v) => (setDiscreet(v), void setPushDiscreet(v).catch(() => undefined))} />
+            </Row>
+          </>
+        ) : null}
         {session.prefs.lockEnabled ? (
           <>
             <Text variant="label" tone="muted">Volver a pedirlo al regresar a Siena</Text>
@@ -155,6 +169,7 @@ export default function Settings() {
         <ListItem title="Sincronización" subtitle="Tus datos en iPhone, iPad y web, cifrados" onPress={() => router.push('/sync')} />
         <ListItem title="Espacios" subtitle="Comparte gastos de la casa con tu pareja o familia" onPress={() => router.push('/spaces')} />
         <ListItem title="Sesiones activas" subtitle="Teléfonos y navegadores con acceso a tu servidor" onPress={() => router.push('/sessions')} />
+        <ListItem title="Eliminar mis datos" subtitle="En este dispositivo o también en tu servidor" onPress={() => router.push('/erase')} />
         <ListItem title="Integraciones" subtitle="iOS Shortcuts: registrar compras con Apple Pay" onPress={() => router.push('/integrations')} />
         <Text variant="caption" tone="muted">
           Siena guarda todo en este dispositivo (SQLite). Si activas la sincronización, tus datos viajan cifrados a tu propio servidor y solo tus dispositivos pueden leerlos.

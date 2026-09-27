@@ -8,14 +8,14 @@ import { DomainError } from '../shared/errors';
 import type { RecurringRuleId, TransactionId } from '../shared/ids';
 import { occurrencesBetween } from './engine';
 import { parseMoney } from '../shared/money';
-import { amountField, localDateField, optionalText } from '../shared/schemas';
+import { amountField, localDateField, optionalText, nameText } from '../shared/schemas';
 import { newSyncMetadata } from '../shared/sync';
 import { parseInput } from '../shared/validation';
 import type { RecurringRule } from './model';
 
 const ruleInput = z
   .object({
-    name: z.string().trim().min(1).max(80),
+    name: nameText(80),
     type: z.enum(['EXPENSE', 'INCOME', 'TRANSFER']),
     amount: amountField,
     accountId: z.string(),
