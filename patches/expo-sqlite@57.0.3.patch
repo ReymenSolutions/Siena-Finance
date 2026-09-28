@@ -1,22 +1,26 @@
 diff --git a/web/SQLiteModule.ts b/web/SQLiteModule.ts
-index a25679db42bf8b72896ea277be378e2a1a13d957..d8c91d0126d9d489001d88814f82147b0bc5a932 100644
+index a25679db42bf8b72896ea277be378e2a1a13d957..d37185417ef201222b504d1de5f40e19cac1024d 100644
 --- a/web/SQLiteModule.ts
 +++ b/web/SQLiteModule.ts
-@@ -21,6 +21,14 @@ let nextNativeSessionId = 0;
- function getWorker(): Worker {
-   if (!worker) {
-     worker = new Worker(new URL('./worker', window.location.href));
-+    // Siena patch: release the storage files while the page is in the
-+    // background (see AccessHandlePoolVFS.suspend); they are taken back on the
-+    // next query.
-+    const suspend = () => worker?.postMessage({ type: 'sienaSuspend' });
-+    document.addEventListener('visibilitychange', () => {
-+      if (document.visibilityState === 'hidden') suspend();
-+    });
-+    window.addEventListener('pagehide', suspend);
-     worker.addEventListener('message', (event) => {
-       if (event.data.type === 'onDatabaseChange') {
-         // @ts-expect-error EventEmitter type for NativeModule is not inferred correctly on web.
+@@ -33,6 +33,18 @@ function getWorker(): Worker {
+   return worker;
+ }
+ 
++/**
++ * Siena patch: storage control for the app (asynchronous only): check the
++ * worker is alive, release the files for another tab, take them back.
++ */
++export function sienaStorageControl(type: 'sienaPing' | 'sienaRelease' | 'sienaReclaim'): Promise<boolean> {
++  // @ts-expect-error: control messages are not part of the typed message map.
++  return invokeWorkerAsync(getWorker(), type, {}) as Promise<boolean>;
++}
++if (typeof globalThis !== 'undefined') {
++  (globalThis as { __sienaStorageControl?: typeof sienaStorageControl }).__sienaStorageControl = sienaStorageControl;
++}
++
+ // web worker works on Uint8Array, but session methods accept ArrayBuffer too
+ function convertChangesetInput(changeset: Changeset | NativeChangeset): Changeset {
+   return ArrayBuffer.isView(changeset) ? changeset : new Uint8Array(changeset);
 diff --git a/web/WorkerChannel.ts b/web/WorkerChannel.ts
 index 7fba380845e3338b7d8d253013fbf73896070cde..846b82b080943bb5ed9b8ede6fd90bc45b145b54 100644
 --- a/web/WorkerChannel.ts
@@ -273,7 +277,7 @@ index 046fe6f2d119babd02e292e31a7dbdb24747e66a..cc5bc356e2cf0546f88a24b0f0ff9f84
  
    #releaseAccessHandles() {
 diff --git a/web/worker.ts b/web/worker.ts
-index deaf7218f98add013b73876130f2c496ec3820fa..d48f9de27b5a73a9f69b29e349411163f33aa833 100644
+index deaf7218f98add013b73876130f2c496ec3820fa..3d0d04243cd2cae89d7dfb5582fc350f77a88d78 100644
 --- a/web/worker.ts
 +++ b/web/worker.ts
 @@ -48,6 +48,47 @@ interface SessionEntity {
@@ -288,7 +292,7 @@ index deaf7218f98add013b73876130f2c496ec3820fa..d48f9de27b5a73a9f69b29e349411163
 + */
 +async function createPersistentVfs(module: Parameters<typeof AccessHandlePoolVFS.create>[1]): Promise<AccessHandlePoolVFS> {
 +  let last: unknown = null;
-+  for (let attempt = 0; attempt < 6; attempt++) {
++  for (let attempt = 0; attempt < 3; attempt++) {
 +    try {
 +      const vfs = await AccessHandlePoolVFS.create(VFS_NAME_PERSISTENT, module);
 +      if (vfs == null) throw new Error('Failed to initialize AccessHandlePoolVFS');
@@ -324,79 +328,64 @@ index deaf7218f98add013b73876130f2c496ec3820fa..d48f9de27b5a73a9f69b29e349411163
  const MAX_INT32 = 0x7fffffff;
  const MIN_INT32 = -0x80000000;
  
-@@ -61,14 +102,62 @@ const sessionIdMap = new Map<number, SessionEntity>();
+@@ -61,12 +102,54 @@ const sessionIdMap = new Map<number, SessionEntity>();
  
  class SQLiteErrorException extends Error {}
  
-+// Siena patch: the page asks to release the storage when it goes to the
-+// background ('sienaSuspend', no answer). Done once no message is running;
-+// the next message takes the files back first.
-+// Siena patch: also released after a short idle time, so other tabs of the
-+// site can use the storage in between (each one takes it back when it needs it).
-+const IDLE_RELEASE_MS = 700;
-+let inFlight = 0;
-+let suspendWhenIdle = false;
-+let idleTimer: ReturnType<typeof setTimeout> | null = null;
-+function suspendIfIdle() {
-+  if (!suspendWhenIdle || inFlight > 0) return;
-+  suspendWhenIdle = false;
-+  if (!_sqlite3 || !_vfs || !_vfsMemory) return;
-+  // Never in the middle of a transaction: its changes must be written as one.
-+  for (const entity of databaseIdMap.values()) {
-+    if (_sqlite3.get_autocommit(entity.pointer) === 0) return;
++// Siena patch: control messages from the page, always sent asynchronously
++// (the page is free, never spinning in a synchronous call: in WebKit, opening
++// OPFS files from this worker needs the page's thread, so doing it during a
++// synchronous call froze both until the 30 s timeout).
++//   sienaPing    → answers at once (the page checks this worker is alive).
++//   sienaRelease → closes every file (another tab asked for the storage);
++//                  from then on every query fails fast instead of waiting.
++//   sienaReclaim → takes the files back.
++let released = false;
++async function handleControl(type: string): Promise<ResultType | undefined> {
++  switch (type) {
++    case 'sienaPing':
++      return true as unknown as ResultType;
++    case 'sienaRelease': {
++      if (!_sqlite3 || !_vfs) {
++        released = true;
++        return true as unknown as ResultType;
++      }
++      for (const entity of databaseIdMap.values()) {
++        if (_sqlite3.get_autocommit(entity.pointer) === 0) return false as unknown as ResultType;
++      }
++      const ok = _vfs.suspend();
++      if (ok) released = true;
++      return ok as unknown as ResultType;
++    }
++    case 'sienaReclaim': {
++      if (_vfs?.isSuspended()) await _vfs.resume();
++      released = false;
++      return true as unknown as ResultType;
++    }
 +  }
-+  try {
-+    _vfs.suspend();
-+  } catch (e) {
-+    console.warn('[expo-sqlite] could not release the storage', e);
-+  }
-+}
-+function scheduleIdleRelease() {
-+  if (idleTimer) clearTimeout(idleTimer);
-+  idleTimer = setTimeout(() => {
-+    idleTimer = null;
-+    suspendWhenIdle = true;
-+    suspendIfIdle();
-+  }, IDLE_RELEASE_MS);
++  return undefined;
 +}
 +
  self.onmessage = async (event: MessageEvent<SQLiteWorkerMessage>) => {
-+  if ((event.data as { type?: string }).type === 'sienaSuspend') {
-+    suspendWhenIdle = true;
-+    suspendIfIdle();
-+    return;
-+  }
-+  suspendWhenIdle = false;
-+  if (idleTimer) {
-+    clearTimeout(idleTimer);
-+    idleTimer = null;
-+  }
-+  inFlight++;
    let result: ResultType | null = null;
    let error: Error | null = null;
    try {
-+    if (_vfs?.isSuspended()) {
-+      await _vfs.resume();
+-    const message = event.data as MessageTypeMap[typeof event.data.type];
+-    result = await handleMessageImpl(message);
++    const control = await handleControl((event.data as { type?: string }).type ?? '');
++    if (control !== undefined) {
++      result = control;
++    } else {
++      if (released) {
++        throw new Error('SIENA_STORAGE_RELEASED: Siena se abrió en otra pestaña o ventana.');
++      }
++      const message = event.data as MessageTypeMap[typeof event.data.type];
++      result = await handleMessageImpl(message);
 +    }
-     const message = event.data as MessageTypeMap[typeof event.data.type];
-     result = await handleMessageImpl(message);
    } catch (e) {
      error = e instanceof Error ? e : new Error(String(e));
-+  } finally {
-+    inFlight--;
    }
- 
-   const syncTrait = event.data.isSync
-@@ -83,6 +172,8 @@ self.onmessage = async (event: MessageEvent<SQLiteWorkerMessage>) => {
-     error,
-     syncTrait,
-   });
-+  suspendIfIdle();
-+  if (inFlight === 0) scheduleIdleRelease();
- };
- 
- async function handleMessageImpl<T extends SQLiteWorkerMessageType>({
-@@ -777,30 +868,28 @@ async function maybeInitAsync(): Promise<{
+@@ -777,30 +860,28 @@ async function maybeInitAsync(): Promise<{
    vfs: AccessHandlePoolVFS;
    vfsMemory: MemoryVFS;
  }> {

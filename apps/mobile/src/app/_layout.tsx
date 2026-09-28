@@ -8,6 +8,7 @@ import { LockGate } from '../features/lock';
 import { AutoPostAgent } from '../features/auto-post';
 import { InboxSync } from '../features/inbox-sync';
 import { registerServiceWorker } from '../features/pwa';
+import { installStorageGuard, takeStorageHere, useStorageReleased } from '../features/web-storage';
 import { SyncAgent } from '../features/sync';
 import { NotificationPopups } from '../features/notifications';
 import { ToastProvider } from '../ui/feedback';
@@ -16,11 +17,25 @@ import { SienaLoader } from '../ui/SienaLoader';
 import { usePalette } from '../ui/theme';
 
 registerServiceWorker();
+installStorageGuard();
 
 function Gate() {
   const session = useSession();
   const p = usePalette();
   const path = usePathname();
+  const releasedToOtherTab = useStorageReleased();
+  if (releasedToOtherTab) {
+    // Nothing else is mounted: no screen or timer queries the released files.
+    return (
+      <View style={{ flex: 1, backgroundColor: p.bg, justifyContent: 'center', padding: 24 }}>
+        <Text variant="heading">Siena se abrió en otra pestaña o ventana.</Text>
+        <Text tone="muted">Solo una puede usar tus datos a la vez en este navegador.</Text>
+        <View style={{ marginTop: 16 }}>
+          <Button label="Usar aquí" onPress={takeStorageHere} />
+        </View>
+      </View>
+    );
+  }
   if (session.status === 'loading') {
     return <SienaLoader />;
   }
