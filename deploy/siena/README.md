@@ -145,7 +145,46 @@ networks:
 
 Y en el entrypoint `web` de Traefik, la redirección a `websecure`.
 
-### D) Nginx Proxy Manager, Coolify o Portainer
+### D) nginx-proxy + acme-companion (contenedores `nginxproxy/nginx-proxy`)
+
+El proxy publica cada contenedor que tenga `VIRTUAL_HOST` y saca el certificado solo. Siena trae `docker-compose.nginx-proxy.yml` para eso.
+
+1. Averigua la red del proxy y dónde guarda la configuración por dominio (`vhost.d`):
+
+   ```sh
+   docker inspect nginx-proxy -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{println}}{{end}}'
+   docker inspect nginx-proxy -f '{{range .Mounts}}{{.Destination}} <- {{.Source}}{{println}}{{end}}' | grep vhost.d
+   ```
+
+2. En `deploy/siena/.env` agrega:
+
+   ```sh
+   SIENA_DOMAIN=siena.tu-dominio
+   SIENA_LETSENCRYPT_EMAIL=tu@correo.com
+   SIENA_PROXY_NETWORK=la-red-del-paso-1
+   ```
+
+3. Límites para Siena (sincronización de hasta 30 MB e IA de hasta 2 min). En la carpeta que apunta a `/etc/nginx/vhost.d` (paso 1), crea un archivo con el nombre exacto del dominio:
+
+   ```sh
+   sudo tee /RUTA/DE/vhost.d/siena.tu-dominio >/dev/null <<'CONF'
+   client_max_body_size 30m;
+   proxy_read_timeout 130s;
+   proxy_send_timeout 130s;
+   CONF
+   ```
+
+   Si `vhost.d` es un volumen de Docker sin carpeta visible, usa: `docker exec nginx-proxy sh -c 'printf "client_max_body_size 30m;\nproxy_read_timeout 130s;\nproxy_send_timeout 130s;\n" > /etc/nginx/vhost.d/siena.tu-dominio'`.
+
+4. Arranca Siena con los dos archivos (en adelante, úsalos siempre juntos):
+
+   ```sh
+   docker compose -f deploy/siena/docker-compose.yml -f deploy/siena/docker-compose.nginx-proxy.yml up -d --build
+   ```
+
+   En uno o dos minutos acme-companion obtiene el certificado. Revisa con `docker logs acme-companion --tail 30` y abre `https://siena.tu-dominio`.
+
+### E) Nginx Proxy Manager, Coolify o Portainer
 
 Crea un *proxy host* para `siena.reymen.mx` hacia `http://127.0.0.1:8090` (o hacia el contenedor `siena-web`, puerto `8080`), con certificado Let's Encrypt, «Force SSL» y HSTS.
 

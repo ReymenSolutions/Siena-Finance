@@ -1,0 +1,22 @@
+# For VPSs that publish sites with nginx-proxy + acme-companion (Docker). Use it together
+# with docker-compose.yml:
+#   docker compose -f deploy/siena/docker-compose.yml -f deploy/siena/docker-compose.nginx-proxy.yml up -d --build
+# Only siena-web joins the proxy's network; the relay stays private to Siena.
+# nginx-proxy sets X-Real-IP to the real client address and redirects HTTP to HTTPS.
+# Its default body limit (1 MB) and timeout (60 s) are too small for sync and AI:
+# see «D) nginx-proxy» in deploy/siena/README.md (vhost.d/<dominio>).
+services:
+  siena:
+    environment:
+      VIRTUAL_HOST: ${SIENA_DOMAIN:?define SIENA_DOMAIN en .env (siena.tu-dominio)}
+      VIRTUAL_PORT: "8080"
+      LETSENCRYPT_HOST: ${SIENA_DOMAIN}
+      LETSENCRYPT_EMAIL: ${SIENA_LETSENCRYPT_EMAIL:?define SIENA_LETSENCRYPT_EMAIL en .env}
+    networks:
+      - default
+      - proxy
+
+networks:
+  proxy:
+    external: true
+    name: ${SIENA_PROXY_NETWORK:?define SIENA_PROXY_NETWORK en .env (la red de nginx-proxy)}
