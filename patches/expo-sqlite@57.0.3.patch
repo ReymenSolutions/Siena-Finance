@@ -44,3 +44,30 @@ index 7fba380845e3338b7d8d253013fbf73896070cde..bd71518c53bdee10591d785f2e4fcdaa
      }
    }
  
+diff --git a/web/worker.ts b/web/worker.ts
+index deaf7218f98add013b73876130f2c496ec3820fa..b748058cc0dc846b2b0fe5b6c12575fa2e6a7e25 100644
+--- a/web/worker.ts
++++ b/web/worker.ts
+@@ -47,6 +47,8 @@ interface SessionEntity {
+ 
+ const VFS_NAME_PERSISTENT = 'expo-sqlite';
+ const VFS_NAME_MEMORY = 'expo-sqlite-memfs';
++// Siena patch: room for several accounts' databases with their journals.
++const POOL_CAPACITY = 32;
+ 
+ const MAX_INT32 = 0x7fffffff;
+ const MIN_INT32 = -0x80000000;
+@@ -791,6 +793,13 @@ async function maybeInitAsync(): Promise<{
+       if (_vfs == null) {
+         throw new Error('Failed to initialize AccessHandlePoolVFS');
+       }
++      // Siena patch: the pool holds every SQLite file of this site, journals
++      // and temp files included, and starts with only 6. A few databases (one
++      // per account plus its settings) exhaust it and every new file fails with
++      // «cannot create file». Grow it once; existing files are kept.
++      if (_vfs.getCapacity() < POOL_CAPACITY) {
++        await _vfs.addCapacity(POOL_CAPACITY - _vfs.getCapacity());
++      }
+     }
+     _sqlite3.vfs_register(_vfs, true);
+ 

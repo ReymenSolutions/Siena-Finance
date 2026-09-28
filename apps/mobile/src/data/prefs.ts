@@ -50,7 +50,8 @@ export function readPrefs(): DevicePrefs {
  * have just been opened and a first synchronous read can come back empty.
  */
 export async function readPrefsAsync(): Promise<DevicePrefs> {
-  const entries = await Promise.all(Object.values(KEYS).map(async (k) => [k, await Storage.getItemAsync(k).catch(() => null)] as const));
+  // A failing read is an error, never «no preferences»: that would show the welcome screen as if this device were new.
+  const entries = await Promise.all(Object.values(KEYS).map(async (k) => [k, await Storage.getItemAsync(k)] as const));
   const values = new Map<string, string | null>(entries);
   return fromValues((k) => values.get(k) ?? null);
 }

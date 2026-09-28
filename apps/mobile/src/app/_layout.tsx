@@ -1,7 +1,7 @@
 import '../polyfills';
 import { Redirect, Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { SessionProvider, useSession } from '../data/session';
 import { LockGate } from '../features/lock';
@@ -11,7 +11,7 @@ import { registerServiceWorker } from '../features/pwa';
 import { SyncAgent } from '../features/sync';
 import { NotificationPopups } from '../features/notifications';
 import { ToastProvider } from '../ui/feedback';
-import { Text } from '../ui/primitives';
+import { Button, Text } from '../ui/primitives';
 import { SienaLoader } from '../ui/SienaLoader';
 import { usePalette } from '../ui/theme';
 
@@ -29,6 +29,10 @@ function Gate() {
       <View style={{ flex: 1, backgroundColor: p.bg, justifyContent: 'center', padding: 24 }}>
         <Text variant="heading">No pudimos abrir tus datos.</Text>
         <Text tone="muted">Tus datos no se modificaron. Detalle: {session.error}</Text>
+        {Platform.OS === 'web' ? <Text variant="caption" tone="faint" style={{ marginTop: 8 }}>Si Siena está abierta en otra pestaña o ventana, ciérrala y vuelve a intentar.</Text> : null}
+        <View style={{ marginTop: 16 }}>
+          <Button label="Reintentar" onPress={() => session.restart()} />
+        </View>
       </View>
     );
   }
