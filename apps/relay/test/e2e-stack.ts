@@ -66,13 +66,14 @@ const adminPassword = process.env.SIENA_E2E_ADMIN_PASSWORD;
 const mails: Mail[] = [];
 const origin = `http://localhost:${portArg}`;
 const relay = createRelay({
-  store: new RelayStore(':memory:'),
+  // SIENA_E2E_DB: keep the server's data in a file (a test that swaps app versions keeps its users).
+  store: new RelayStore(process.env.SIENA_E2E_DB ?? ':memory:'),
   pairingCode,
   market,
   ai,
   allowHttp: true,
   ...(adminPassword
-    ? { webPasswordHash: await hashPassword(adminPassword), adminLogin: 'admin@siena.test', publicOrigin: origin, secretKey: randomBytes(32), sendMail: async (m: Mail) => void mails.push(m) }
+    ? { webPasswordHash: await hashPassword(adminPassword), adminLogin: 'admin@siena.test', publicOrigin: origin, secretKey: process.env.SIENA_E2E_SECRET ? Buffer.from(process.env.SIENA_E2E_SECRET, 'base64') : randomBytes(32), sendMail: async (m: Mail) => void mails.push(m) }
     : {}),
 });
 const loginRoot = process.env.SIENA_LOGIN_ROOT ?? '../../deploy/siena/login';
