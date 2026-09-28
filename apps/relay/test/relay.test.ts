@@ -200,7 +200,8 @@ describe('relay: transport and hygiene', () => {
     const row = r.store.integrationByTokenHash((await import('../src/security')).hashSecret(raw))!;
     expect(row.id).toBe(id);
     expect(row.token_hash).not.toContain(raw);
-    expect(JSON.stringify(r.store.auditTrail())).not.toMatch(/Secret Shop|sst_|sdk_|4321/);
+    // The amount as it would be stored (4321.87 or minor units), not «4321» alone: random UUIDs can contain it.
+    expect(JSON.stringify(r.store.auditTrail())).not.toMatch(/Secret Shop|sst_|sdk_|4321\.87|432187/);
     expect(r.store.auditTrail().map((a) => a.action)).toEqual(['DEVICE_PAIRED', 'SHORTCUT_CONNECTED', 'SHORTCUT_TOKEN_CREATED', 'SHORTCUT_TRANSACTION_RECEIVED']);
   });
 
