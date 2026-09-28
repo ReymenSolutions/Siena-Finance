@@ -140,10 +140,19 @@ index 7fba380845e3338b7d8d253013fbf73896070cde..846b82b080943bb5ed9b8ede6fd90bc4
    const { result, error } = deserialize<{ result: ResultTypeMap[T]; error?: string }>(resultJson);
    if (error) throw new Error(error);
 diff --git a/web/wa-sqlite/AccessHandlePoolVFS.js b/web/wa-sqlite/AccessHandlePoolVFS.js
-index 046fe6f2d119babd02e292e31a7dbdb24747e66a..1f13a83ef7a20860ad7e344e26828b1cc28af6b4 100644
+index 046fe6f2d119babd02e292e31a7dbdb24747e66a..cc5bc356e2cf0546f88a24b0f0ff9f849540d928 100644
 --- a/web/wa-sqlite/AccessHandlePoolVFS.js
 +++ b/web/wa-sqlite/AccessHandlePoolVFS.js
-@@ -237,6 +237,58 @@ export class AccessHandlePoolVFS extends FacadeVFS {
+@@ -13,6 +13,8 @@ const HEADER_CORPUS_SIZE = HEADER_MAX_PATH_SIZE + HEADER_FLAGS_SIZE;
+ const HEADER_OFFSET_FLAGS = HEADER_MAX_PATH_SIZE;
+ const HEADER_OFFSET_DIGEST = HEADER_CORPUS_SIZE;
+ const HEADER_OFFSET_DATA = SECTOR_SIZE;
++// Siena patch: empty pool files kept as spares when the pool is opened.
++const MAX_SPARE_FILES = 4;
+ 
+ // These file types are expected to persist in the file system outside
+ // a session. Other files will be removed on VFS start.
+@@ -237,6 +239,58 @@ export class AccessHandlePoolVFS extends FacadeVFS {
      return true;
    }
  
@@ -183,7 +192,7 @@ index 046fe6f2d119babd02e292e31a7dbdb24747e66a..1f13a83ef7a20860ad7e344e26828b1c
 +          break;
 +        } catch (e) {
 +          if (attempt >= 40) {
-+            throw new Error(`Siena está ocupada en otra pestaña o ventana de este navegador (${e?.name ?? 'Error'}). Vuelve a intentar en un momento.`);
++            throw new Error(`Siena está ocupada en otra pestaña o ventana de este navegador (${e?.name ?? 'Error'}: ${e?.message ?? ''}). Vuelve a intentar en un momento.`);
 +          }
 +          await new Promise((resolve) => setTimeout(resolve, Math.min(50 * (attempt + 1), 500)));
 +        }
@@ -202,31 +211,69 @@ index 046fe6f2d119babd02e292e31a7dbdb24747e66a..1f13a83ef7a20860ad7e344e26828b1c
    /**
     * Returns the number of SQLite files in the file system.
     * @returns {number}
-@@ -302,7 +354,9 @@ export class AccessHandlePoolVFS extends FacadeVFS {
+@@ -301,10 +355,39 @@ export class AccessHandlePoolVFS extends FacadeVFS {
+       }
      }
  
-     // Open access handles in parallel, separating associated and unassociated.
+-    // Open access handles in parallel, separating associated and unassociated.
 -    await Promise.all(
-+    // Siena patch: if any of them cannot be opened (still held by a closing
-+    // page), release the ones that were, so a retry is not blocked by itself.
-+    const results = await Promise.allSettled(
-       files.map(async ([name, handle]) => {
+-      files.map(async ([name, handle]) => {
++    // Siena patch: open the handles one at a time (not all in parallel) and
++    // keep the pool small. A previous Siena version grew it to 32 files and
++    // Safari then failed to open them («InvalidStateError»). Empty files beyond
++    // a few spare ones are removed first, read without locking them.
++    const keep = [];
++    let spare = 0;
++    for (const [name, handle] of files) {
++      let empty = false;
++      try {
++        const file = await handle.getFile();
++        const first = new Uint8Array(await file.slice(0, 1).arrayBuffer());
++        // Unassociated pool files start with an empty path (a 0 byte) or are blank.
++        empty = file.size <= HEADER_OFFSET_DATA && (first.length === 0 || first[0] === 0);
++      } catch {
++        // Could not read it without a handle: keep it, the header is checked below.
++      }
++      if (empty && spare >= MAX_SPARE_FILES) {
++        try {
++          await this.#directoryHandle.removeEntry(name);
++          continue;
++        } catch {
++          // Keep it if it cannot be removed now.
++        }
++      }
++      if (empty) spare++;
++      keep.push([name, handle]);
++    }
++
++    let opened = 0;
++    try {
++      for (const [name, handle] of keep) {
          const accessHandle = await handle.createSyncAccessHandle();
++        opened++;
          this.#mapAccessHandleToName.set(accessHandle, name);
-@@ -314,6 +368,11 @@ export class AccessHandlePoolVFS extends FacadeVFS {
+         const path = this.#getAssociatedPath(accessHandle);
+         if (path) {
+@@ -312,8 +395,15 @@ export class AccessHandlePoolVFS extends FacadeVFS {
+         } else {
+           this.#availableAccessHandles.add(accessHandle);
          }
-       })
-     );
-+    const failed = results.find((r) => r.status === 'rejected');
-+    if (failed) {
+-      })
+-    );
++      }
++    } catch (e) {
++      // Release the ones already open, so a retry is not blocked by itself.
 +      this.#releaseAccessHandles();
-+      throw failed.reason;
++      // A new Error: DOMException's message cannot be changed.
++      const error = new Error(`${e?.message ?? String(e)} (${opened}/${keep.length} files opened)`);
++      error.name = e?.name ?? 'Error';
++      throw error;
 +    }
    }
  
    #releaseAccessHandles() {
 diff --git a/web/worker.ts b/web/worker.ts
-index deaf7218f98add013b73876130f2c496ec3820fa..4334f2affa05331043705d158a4b15bf1089329e 100644
+index deaf7218f98add013b73876130f2c496ec3820fa..d48f9de27b5a73a9f69b29e349411163f33aa833 100644
 --- a/web/worker.ts
 +++ b/web/worker.ts
 @@ -48,6 +48,47 @@ interface SessionEntity {
@@ -261,8 +308,8 @@ index deaf7218f98add013b73876130f2c496ec3820fa..4334f2affa05331043705d158a4b15bf
 + * account plus its settings) exhaust: new files then fail with «cannot create
 + * file». Keep a few free, one file at a time, and never fail opening over it.
 + */
-+const POOL_MIN_FREE = 6;
-+const POOL_MAX = 24;
++const POOL_MIN_FREE = 3;
++const POOL_MAX = 12;
 +async function growPool(vfs: AccessHandlePoolVFS): Promise<void> {
 +  while (vfs.getCapacity() - vfs.getSize() < POOL_MIN_FREE && vfs.getCapacity() < POOL_MAX) {
 +    try {
