@@ -1,18 +1,84 @@
 diff --git a/web/WorkerChannel.ts b/web/WorkerChannel.ts
-index 7fba380845e3338b7d8d253013fbf73896070cde..bd71518c53bdee10591d785f2e4fcdaadc7078dc 100644
+index 7fba380845e3338b7d8d253013fbf73896070cde..846b82b080943bb5ed9b8ede6fd90bc45b145b54 100644
 --- a/web/WorkerChannel.ts
 +++ b/web/WorkerChannel.ts
-@@ -40,7 +40,8 @@ export function sendWorkerResult({
-     const resultJson = error != null ? serialize({ error }) : serialize({ result });
-     const resultBytes = new TextEncoder().encode(resultJson);
-     const length = resultBytes.length;
+@@ -36,12 +36,30 @@ export function sendWorkerResult({
+   if (syncTrait) {
+     const { lockBuffer, resultBuffer } = syncTrait;
+     const lock = new Int32Array(lockBuffer);
+-    const resultArray = new Uint8Array(resultBuffer);
+-    const resultJson = error != null ? serialize({ error }) : serialize({ result });
+-    const resultBytes = new TextEncoder().encode(resultJson);
+-    const length = resultBytes.length;
 -    resultArray.set(new Uint32Array([length]), 0);
-+    // Siena patch: write the full 32-bit length (the original copied it into a single byte).
-+    new Uint32Array(resultArray.buffer, 0, 1)[0] = length;
-     resultArray.set(resultBytes, 4);
+-    resultArray.set(resultBytes, 4);
++    // Siena patch: always answer. The original threw (and never released the
++    // waiting page, frozen for 30 s) when a result did not fit in the buffer.
++    // The buffer grows when it can; otherwise the answer is an error.
++    const encode = (value: object) => new TextEncoder().encode(serialize(value));
++    let resultBytes: Uint8Array;
++    try {
++      resultBytes = encode(error != null ? { error } : { result });
++    } catch (e) {
++      resultBytes = encode({ error: `Could not serialize the result: ${e instanceof Error ? e.message : String(e)}` });
++    }
++    const needed = resultBytes.length + 4;
++    const growable = resultBuffer as SharedArrayBuffer & { growable?: boolean; maxByteLength?: number; grow?: (n: number) => void };
++    if (needed > resultBuffer.byteLength && growable.growable && (growable.maxByteLength ?? 0) >= needed) {
++      try {
++        growable.grow!(needed);
++      } catch {
++        // Falls through to the size check below.
++      }
++    }
++    if (needed > resultBuffer.byteLength) {
++      resultBytes = encode({ error: `Result too large for a synchronous call (${resultBytes.length} bytes)` });
++    }
++    new Uint32Array(resultBuffer, 0, 1)[0] = resultBytes.length;
++    new Uint8Array(resultBuffer).set(resultBytes, 4);
      Atomics.store(lock, 0, RESOLVED);
    } else {
-@@ -116,24 +117,20 @@ export function invokeWorkerSync<T extends SQLiteWorkerMessageType & keyof Resul
+     if (result) {
+@@ -88,6 +106,22 @@ export async function invokeWorkerAsync<T extends SQLiteWorkerMessageType & keyo
+ /**
+  * For main thread to invoke worker function synchronously.
+  */
++let sharedSyncBuffers: { lockBuffer: SharedArrayBuffer; resultBuffer: SharedArrayBuffer } | null = null;
++
++function syncBuffers(): { lockBuffer: SharedArrayBuffer; resultBuffer: SharedArrayBuffer } {
++  if (!sharedSyncBuffers) {
++    let resultBuffer: SharedArrayBuffer;
++    try {
++      // @ts-expect-error: growable SharedArrayBuffer (ES2024) is not in this TypeScript lib.
++      resultBuffer = new SharedArrayBuffer(1024 * 1024, { maxByteLength: 64 * 1024 * 1024 });
++    } catch {
++      resultBuffer = new SharedArrayBuffer(1024 * 1024);
++    }
++    sharedSyncBuffers = { lockBuffer: new SharedArrayBuffer(4), resultBuffer };
++  }
++  return sharedSyncBuffers;
++}
++
+ export function invokeWorkerSync<T extends SQLiteWorkerMessageType & keyof ResultTypeMap>(
+   worker: Worker,
+   type: T,
+@@ -101,10 +135,12 @@ export function invokeWorkerSync<T extends SQLiteWorkerMessageType & keyof Resul
+   }
+ 
+   const id = messageId++;
+-  const lockBuffer = new SharedArrayBuffer(4);
++  // Siena patch: one lock and one result buffer for every synchronous call
++  // (they run one at a time on this thread) instead of a new 1 MB buffer per
++  // query: hundreds of those while a screen renders exhausted the memory of an
++  // iPhone tab. The result buffer grows (up to 64 MB) for large results.
++  const { lockBuffer, resultBuffer } = syncBuffers();
+   const lock = new Int32Array(lockBuffer);
+-  const resultBuffer = new SharedArrayBuffer(1024 * 1024);
+-  const resultArray = new Uint8Array(resultBuffer);
+ 
+   Atomics.store(lock, 0, PENDING);
+   worker.postMessage({
+@@ -116,30 +152,28 @@ export function invokeWorkerSync<T extends SQLiteWorkerMessageType & keyof Resul
      resultBuffer,
    });
  
@@ -27,6 +93,8 @@ index 7fba380845e3338b7d8d253013fbf73896070cde..bd71518c53bdee10591d785f2e4fcdaa
 -    ++i;
 -
 +    if ((++i & 0x3ff) === 0 && Date.now() > deadline) {
++      // The worker may still answer later: never let it write into the buffers of the next call.
++      sharedSyncBuffers = null;
 +      throw new Error('Sync operation timeout');
 +    }
      if (useAtomicsPause) {
@@ -44,6 +112,14 @@ index 7fba380845e3338b7d8d253013fbf73896070cde..bd71518c53bdee10591d785f2e4fcdaa
      }
    }
  
+-  const length = new Uint32Array(resultArray.buffer, 0, 1)[0];
++  const length = new Uint32Array(resultBuffer, 0, 1)[0]!;
+   const resultCopy = new Uint8Array(length);
+-  resultCopy.set(new Uint8Array(resultArray.buffer, 4, length));
++  resultCopy.set(new Uint8Array(resultBuffer, 4, length));
+   const resultJson = new TextDecoder().decode(resultCopy);
+   const { result, error } = deserialize<{ result: ResultTypeMap[T]; error?: string }>(resultJson);
+   if (error) throw new Error(error);
 diff --git a/web/wa-sqlite/AccessHandlePoolVFS.js b/web/wa-sqlite/AccessHandlePoolVFS.js
 index 046fe6f2d119babd02e292e31a7dbdb24747e66a..569829c60407b43dedd01693b4a4bad984b06445 100644
 --- a/web/wa-sqlite/AccessHandlePoolVFS.js
