@@ -9,7 +9,7 @@ overrides:
 
 patchedDependencies:
   expo-sqlite@57.0.3:
-    hash: 2549f886d85365439797e111b6dc08ffad1f1e58844b976c39f5ca5940758869
+    hash: 23198ce764dd730775b1d9b3c2414398af80adf07a913a945590f5eebc505239
     path: patches/expo-sqlite@57.0.3.patch
 
 importers:
@@ -114,7 +114,7 @@ importers:
         version: 57.0.9(expo@57.0.25)(typescript@6.0.3)
       expo-sqlite:
         specifier: ~57.0.3
-        version: 57.0.3(patch_hash=2549f886d85365439797e111b6dc08ffad1f1e58844b976c39f5ca5940758869)(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.7)(@react-native/metro-config@0.87.1(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
+        version: 57.0.3(patch_hash=23198ce764dd730775b1d9b3c2414398af80adf07a913a945590f5eebc505239)(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.7)(@react-native/metro-config@0.87.1(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
       expo-status-bar:
         specifier: ~57.0.1
         version: 57.0.1(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.7)(@react-native/metro-config@0.87.1(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
@@ -6577,7 +6577,7 @@ snapshots:
       - supports-color
       - typescript
 
-  expo-sqlite@57.0.3(patch_hash=2549f886d85365439797e111b6dc08ffad1f1e58844b976c39f5ca5940758869)(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.7)(@react-native/metro-config@0.87.1(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3):
+  expo-sqlite@57.0.3(patch_hash=23198ce764dd730775b1d9b3c2414398af80adf07a913a945590f5eebc505239)(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.7)(@react-native/metro-config@0.87.1(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3):
     dependencies:
       await-lock: 2.2.2
       expo: 57.0.25(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(@expo/metro-runtime@57.0.16)(expo-router@57.0.23)(react-dom@19.2.3(react@19.2.3))(react-native-web@0.21.2(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(react-native-worklets@0.13.0(@babel/core@7.29.7)(@react-native/metro-config@0.87.1(@babel/core@7.29.7))(react-native@0.86.3(@babel/core@7.29.7)(@react-native/metro-config@0.87.1(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.3(@babel/core@7.29.7)(@react-native/metro-config@0.87.1(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)

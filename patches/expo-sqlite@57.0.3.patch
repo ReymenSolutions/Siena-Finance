@@ -44,30 +44,130 @@ index 7fba380845e3338b7d8d253013fbf73896070cde..bd71518c53bdee10591d785f2e4fcdaa
      }
    }
  
+diff --git a/web/wa-sqlite/AccessHandlePoolVFS.js b/web/wa-sqlite/AccessHandlePoolVFS.js
+index 046fe6f2d119babd02e292e31a7dbdb24747e66a..569829c60407b43dedd01693b4a4bad984b06445 100644
+--- a/web/wa-sqlite/AccessHandlePoolVFS.js
++++ b/web/wa-sqlite/AccessHandlePoolVFS.js
+@@ -302,7 +302,9 @@ export class AccessHandlePoolVFS extends FacadeVFS {
+     }
+ 
+     // Open access handles in parallel, separating associated and unassociated.
+-    await Promise.all(
++    // Siena patch: if any of them cannot be opened (still held by a closing
++    // page), release the ones that were, so a retry is not blocked by itself.
++    const results = await Promise.allSettled(
+       files.map(async ([name, handle]) => {
+         const accessHandle = await handle.createSyncAccessHandle();
+         this.#mapAccessHandleToName.set(accessHandle, name);
+@@ -314,6 +316,11 @@ export class AccessHandlePoolVFS extends FacadeVFS {
+         }
+       })
+     );
++    const failed = results.find((r) => r.status === 'rejected');
++    if (failed) {
++      this.#releaseAccessHandles();
++      throw failed.reason;
++    }
+   }
+ 
+   #releaseAccessHandles() {
 diff --git a/web/worker.ts b/web/worker.ts
-index deaf7218f98add013b73876130f2c496ec3820fa..b748058cc0dc846b2b0fe5b6c12575fa2e6a7e25 100644
+index deaf7218f98add013b73876130f2c496ec3820fa..92da39a8496af44f64130f06fedb6fb1b11499b2 100644
 --- a/web/worker.ts
 +++ b/web/worker.ts
-@@ -47,6 +47,8 @@ interface SessionEntity {
- 
+@@ -48,6 +48,47 @@ interface SessionEntity {
  const VFS_NAME_PERSISTENT = 'expo-sqlite';
  const VFS_NAME_MEMORY = 'expo-sqlite-memfs';
-+// Siena patch: room for several accounts' databases with their journals.
-+const POOL_CAPACITY = 32;
  
++/**
++ * Siena patch: the files live in OPFS and each one is opened exclusively. A
++ * page that is still closing (a reload, another tab or window of the site)
++ * may hold them for a moment, so opening is retried before giving up, with a
++ * message that says what to do.
++ */
++async function createPersistentVfs(module: Parameters<typeof AccessHandlePoolVFS.create>[1]): Promise<AccessHandlePoolVFS> {
++  let last: unknown = null;
++  for (let attempt = 0; attempt < 6; attempt++) {
++    try {
++      const vfs = await AccessHandlePoolVFS.create(VFS_NAME_PERSISTENT, module);
++      if (vfs == null) throw new Error('Failed to initialize AccessHandlePoolVFS');
++      return vfs;
++    } catch (e) {
++      last = e;
++      await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
++    }
++  }
++  const reason = last instanceof Error ? `${last.name}: ${last.message}` : String(last);
++  throw new Error(`El almacenamiento de este sitio está en uso o no se pudo abrir (${reason}). Cierra las otras pestañas o ventanas de Siena y vuelve a intentar.`);
++}
++
++/**
++ * Siena patch: the pool holds every SQLite file of the site (journals and
++ * temp files included) and starts with only 6, which a few databases (one per
++ * account plus its settings) exhaust: new files then fail with «cannot create
++ * file». Keep a few free, one file at a time, and never fail opening over it.
++ */
++const POOL_MIN_FREE = 6;
++const POOL_MAX = 24;
++async function growPool(vfs: AccessHandlePoolVFS): Promise<void> {
++  while (vfs.getCapacity() - vfs.getSize() < POOL_MIN_FREE && vfs.getCapacity() < POOL_MAX) {
++    try {
++      await vfs.addCapacity(1);
++    } catch (e) {
++      console.warn('[expo-sqlite] could not grow the OPFS pool', e);
++      return;
++    }
++  }
++}
++
  const MAX_INT32 = 0x7fffffff;
  const MIN_INT32 = -0x80000000;
-@@ -791,6 +793,13 @@ async function maybeInitAsync(): Promise<{
-       if (_vfs == null) {
-         throw new Error('Failed to initialize AccessHandlePoolVFS');
-       }
-+      // Siena patch: the pool holds every SQLite file of this site, journals
-+      // and temp files included, and starts with only 6. A few databases (one
-+      // per account plus its settings) exhaust it and every new file fails with
-+      // «cannot create file». Grow it once; existing files are kept.
-+      if (_vfs.getCapacity() < POOL_CAPACITY) {
-+        await _vfs.addCapacity(POOL_CAPACITY - _vfs.getCapacity());
-+      }
-     }
-     _sqlite3.vfs_register(_vfs, true);
  
+@@ -777,30 +818,28 @@ async function maybeInitAsync(): Promise<{
+   vfs: AccessHandlePoolVFS;
+   vfsMemory: MemoryVFS;
+ }> {
+-  if (!_sqlite3) {
++  // Siena patch: everything is set up first and kept only if it all worked.
++  // The original kept a half-initialized state after any failure, so every
++  // later call failed with «Invalid VFS state» and hid the real error.
++  if (!_sqlite3 || !_vfs || !_vfsMemory) {
+     const module = await WaSQLiteFactory({
+       locateFile: () => wasmModule,
+     });
+-    _sqlite3 = SQLite.Factory(module) as SQLiteAPI;
+-    if (!_sqlite3) {
++    const sqlite3 = SQLite.Factory(module) as SQLiteAPI;
++    if (!sqlite3) {
+       throw new Error('Failed to initialize wa-sqlite');
+     }
+-
+-    if (_vfs == null) {
+-      _vfs = await AccessHandlePoolVFS.create(VFS_NAME_PERSISTENT, module);
+-      if (_vfs == null) {
+-        throw new Error('Failed to initialize AccessHandlePoolVFS');
+-      }
+-    }
+-    _sqlite3.vfs_register(_vfs, true);
+-
+-    if (_vfsMemory == null) {
+-      _vfsMemory = await MemoryVFS.create(VFS_NAME_MEMORY, module);
+-      if (_vfsMemory == null) {
+-        throw new Error('Failed to initialize MemoryVFS');
+-      }
+-    }
+-    _sqlite3.vfs_register(_vfsMemory, false);
++    const vfs = await createPersistentVfs(module);
++    await growPool(vfs);
++    sqlite3.vfs_register(vfs, true);
++    const vfsMemory = await MemoryVFS.create(VFS_NAME_MEMORY, module);
++    if (vfsMemory == null) {
++      throw new Error('Failed to initialize MemoryVFS');
++    }
++    sqlite3.vfs_register(vfsMemory, false);
++    _sqlite3 = sqlite3;
++    _vfs = vfs;
++    _vfsMemory = vfsMemory;
+   }
+   if (_vfs == null || _vfsMemory == null) {
+     throw new Error('Invalid VFS state');
