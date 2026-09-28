@@ -13,7 +13,7 @@ RUN corepack enable
 # .dockerignore keeps every .env (and other secrets) out of this context.
 COPY . .
 RUN pnpm install --frozen-lockfile
-RUN cd apps/mobile && EXPO_OFFLINE=1 CI=1 npx expo export -p web --output-dir /out
+RUN cd apps/mobile && node scripts/copy-sqljs.mjs && EXPO_OFFLINE=1 CI=1 npx expo export -p web --output-dir /out
 
 FROM ${NGINX_IMAGE}
 # Runs as the image's non-root nginx user (uid 101), listening on 8080.

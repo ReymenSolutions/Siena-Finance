@@ -10,7 +10,7 @@
  * Financial data is not here: it lives in the browser's own storage (SQLite
  * on OPFS). This cache only holds the app's code, fonts and icons.
  */
-const CACHE = 'siena-shell-v3';
+const CACHE = 'siena-shell-v4';
 const SHELL = ['/manifest.webmanifest', '/icons/icon-180.png', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -24,7 +24,8 @@ self.addEventListener('install', (event) => {
       await cache.put('/', page.clone());
       const html = await page.text();
       const assets = [...html.matchAll(/(?:src|href)="(\/_expo\/[^"]+)"/g)].map((m) => m[1]);
-      await cache.addAll(assets);
+      // The SQLite engine too (served only with a session, like the page).
+      await cache.addAll([...assets, '/sqljs/sql-wasm-browser.js', '/sqljs/sql-wasm-browser.wasm']);
       await self.skipWaiting();
     })(),
   );
@@ -61,7 +62,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (url.pathname.startsWith('/_expo/') || url.pathname.startsWith('/assets/')) {
+  // The SQLite engine (sql.js) changes only with an app update, which bumps CACHE.
+  if (url.pathname.startsWith('/_expo/') || url.pathname.startsWith('/assets/') || url.pathname.startsWith('/sqljs/')) {
     event.respondWith(
       (async () => {
         const cached = await caches.match(request);

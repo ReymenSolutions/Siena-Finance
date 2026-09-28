@@ -37,10 +37,12 @@
     "react-native-safe-area-context": "~5.7.0",
     "react-native-screens": "~4.26.2",
     "react-native-svg": "15.15.4",
-    "react-native-web": "~0.21.2"
+    "react-native-web": "~0.21.2",
+    "sql.js": "1.14.2"
   },
   "devDependencies": {
     "@types/react": "~19.2.2",
+    "@types/sql.js": "^1.4.11",
     "typescript": "~6.0.3"
   },
   "scripts": {
@@ -50,7 +52,7 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "test": "echo \"(no mobile unit tests)\"",
-    "web:export": "expo export -p web --output-dir dist-web",
+    "web:export": "node scripts/copy-sqljs.mjs && expo export -p web --output-dir dist-web",
     "web:serve": "node scripts/serve-web.mjs dist-web 8088",
     "e2e": "node e2e/run.mjs e2e/smoke.mjs",
     "lint": "eslint src e2e"

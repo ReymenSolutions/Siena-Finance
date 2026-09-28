@@ -2,7 +2,6 @@ import type { AccessContext, SienaServices, User, UserId, Workspace, WorkspaceId
 import { authorize, createServices, PURE_SERVICE_METHODS, serializeCalls, systemClock, uuidv7Generator } from '@siena/domain';
 import type { ReactNode } from 'react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform } from 'react-native';
 import { kv as Storage } from './kv';
 import { openStore } from './db';
 import type { DevicePrefs } from './prefs';
@@ -10,7 +9,6 @@ import { DEFAULT_PREFS, readPrefsAsync, writePref } from './prefs';
 import { readOnlySpaces } from './space-roles';
 import type { AccountRef } from '../features/shortcuts-relay';
 import { resolveLocalAccount } from './account';
-import { isStorageBusy, requestStorage } from '../features/web-storage';
 import { diag } from '../features/diag';
 
 type Status = 'loading' | 'onboarding' | 'ready' | 'error';
@@ -67,7 +65,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [version, setVersion] = useState(0);
   const [account, setAccount] = useState<AccountRef | null>(null);
   const [boot, setBoot] = useState(0);
-  const askedOtherTab = useRef(false);
 
   const enter = useCallback(
     async (userId: string, workspaceId: string) => {
@@ -106,18 +103,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
       await enter(loaded.userId, loaded.workspaceId);
       diag('datos listos');
-    })().then(() => {
-      askedOtherTab.current = false;
-    }, async (e: unknown) => {
+    })().catch((e: unknown) => {
       diag('no se pudo abrir', e);
-      // Web: another tab holds the local files. Ask it to let go, then open again (once per attempt).
-      if (Platform.OS === 'web' && isStorageBusy(e) && !askedOtherTab.current) {
-        askedOtherTab.current = true;
-        await requestStorage();
-        setBoot((b) => b + 1);
-        return;
-      }
-      askedOtherTab.current = false;
       setError(e instanceof Error ? e.message : String(e));
       setStatus('error');
     });

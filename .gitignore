@@ -7,3 +7,6 @@ coverage/
 !.env.example
 *.sqlite
 *.db
+
+# Copied at build time (scripts/copy-sqljs.mjs)
+apps/mobile/public/sqljs/
