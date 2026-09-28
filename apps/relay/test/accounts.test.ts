@@ -99,7 +99,8 @@ describe('password policy and two-step verification helpers', () => {
   });
 });
 
-describe('accounts: each person sees only their own data', () => {
+// scrypt is deliberately slow: flows with many sign-ins need more than 5 s when the whole suite runs in parallel.
+describe('accounts: each person sees only their own data', { timeout: 30_000 }, () => {
   it('the owner from before accounts becomes the first admin and keeps their encrypted copy', async () => {
     const { store, login } = await start();
     const owner = store.userByEmail('reynol@example.com')!;
@@ -145,7 +146,7 @@ describe('accounts: each person sees only their own data', () => {
   });
 });
 
-describe('sign-in protections', () => {
+describe('sign-in protections', { timeout: 30_000 }, () => {
   it('same answer for unknown emails and wrong passwords; accounts lock with backoff', async () => {
     const { login, advance, mails } = await start();
     const unknown = await login('nadie@example.com', 'lo que sea largo');
@@ -175,7 +176,7 @@ describe('sign-in protections', () => {
   });
 });
 
-describe('forgotten password and invitations', () => {
+describe('forgotten password and invitations', { timeout: 30_000 }, () => {
   it('reset: generic answer, single-use link, new password, every session closed', async () => {
     const { call, login, mails, admin } = await start();
     const old = await admin();
@@ -225,7 +226,7 @@ describe('forgotten password and invitations', () => {
   });
 });
 
-describe('two-step verification', () => {
+describe('two-step verification', { timeout: 30_000 }, () => {
   it('setup, sign-in with a code, replay refused, recovery code once, disable', async () => {
     const { call, login, admin, advance, now } = await start();
     const a = await admin();
