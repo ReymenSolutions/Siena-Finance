@@ -15,6 +15,25 @@ import { diag } from './diag';
  */
 
 const HEADER = 4096;
+/** WebKit can leave these files locked by a closed page: never wait on them for long. */
+const FILE_MS = 3000;
+const SCAN_MS = 8000;
+
+function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`${what}: sin respuesta en ${ms / 1000} s`)), ms);
+    promise.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      (e: unknown) => {
+        clearTimeout(t);
+        reject(e instanceof Error ? e : new Error(String(e)));
+      },
+    );
+  });
+}
 
 export interface LegacyWebData {
   readonly path: string;
@@ -24,19 +43,21 @@ export interface LegacyWebData {
   readonly kv: Uint8Array | null;
 }
 
-async function poolFiles(): Promise<Map<string, Uint8Array>> {
-  const out = new Map<string, Uint8Array>();
-  if (Platform.OS !== 'web' || typeof navigator === 'undefined' || !navigator.storage?.getDirectory) return out;
+async function poolFiles(out: Map<string, Uint8Array>): Promise<void> {
+  if (Platform.OS !== 'web' || typeof navigator === 'undefined' || !navigator.storage?.getDirectory) return;
   let dir: FileSystemDirectoryHandle;
   try {
-    dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('expo-sqlite');
+    dir = await within(navigator.storage.getDirectory().then((root) => root.getDirectoryHandle('expo-sqlite')), FILE_MS, 'almacenamiento anterior');
   } catch {
-    return out; // never used here
+    return; // never used here
   }
-  for await (const [, handle] of dir as unknown as AsyncIterable<[string, FileSystemHandle]>) {
-    if (handle.kind !== 'file') continue;
+  const handles: FileSystemFileHandle[] = [];
+  for await (const [, handle] of (dir as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }).entries()) {
+    if (handle.kind === 'file') handles.push(handle as FileSystemFileHandle);
+  }
+  for (const handle of handles) {
     try {
-      const file = await (handle as FileSystemFileHandle).getFile();
+      const file = await within(handle.getFile(), FILE_MS, 'archivo anterior');
       if (file.size <= HEADER) continue;
       const head = new Uint8Array(await file.slice(0, 512).arrayBuffer());
       const end = head.indexOf(0);
@@ -50,12 +71,14 @@ async function poolFiles(): Promise<Map<string, Uint8Array>> {
       diag('no se pudo leer un archivo del almacenamiento anterior', e);
     }
   }
-  return out;
 }
 
 /** The previous version's data for this account (or from before accounts), if any. */
 export async function findLegacyWebData(accountKey: string | null): Promise<LegacyWebData | null> {
-  const files = await poolFiles();
+  const files = new Map<string, Uint8Array>();
+  // Whatever was read in time counts; a stuck file never blocks opening Siena.
+  await within(poolFiles(files), SCAN_MS, 'almacenamiento anterior').catch((e: unknown) => diag('búsqueda de datos anteriores incompleta', e));
+  diag('datos anteriores', files.size ? [...files.keys()].map((k) => k.replace(/^siena-(kv-)?[^.]{6,}/, 'siena-$1<cuenta>')).join(', ') : 'ninguno');
   if (files.size === 0) return null;
   const old = files.get('siena.db');
   // The owner from before accounts (no key) always used siena.db: it is theirs.

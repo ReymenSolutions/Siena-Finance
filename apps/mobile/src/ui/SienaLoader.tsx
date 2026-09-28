@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Platform, View } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Platform, Pressable, View } from 'react-native';
+import { diag } from '../features/diag';
 import { Text } from './primitives';
 import { usePalette } from './theme';
 
 const SIZE = 124;
+/** After this long, say so and offer a way out instead of spinning forever. */
+const SLOW_MS = 20_000;
 const STROKE = 2.5;
 
 /**
@@ -15,6 +18,15 @@ export function SienaLoader({ label = 'Cargando Siena' }: { label?: string }) {
   const p = usePalette();
   const [spin] = useState(() => new Animated.Value(0));
   const [appear] = useState(() => new Animated.Value(0));
+  const [slow, setSlow] = useState(false);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      diag('tardando más de lo normal', label);
+      setSlow(true);
+    }, SLOW_MS);
+    return () => clearTimeout(t);
+  }, [label]);
 
   useEffect(() => {
     const native = Platform.OS !== 'web';
@@ -55,6 +67,22 @@ export function SienaLoader({ label = 'Cargando Siena' }: { label?: string }) {
         />
         <Text style={{ fontSize: 22, fontWeight: '800', letterSpacing: 3, color: p.text }}>SIENA</Text>
       </Animated.View>
+      <Text style={{ marginTop: 20, color: p.textMuted }}>{label}…</Text>
+      {slow ? (
+        <View style={{ marginTop: 24, paddingHorizontal: 32, alignItems: 'center', gap: 14 }}>
+          <Text style={{ color: p.textMuted, textAlign: 'center' }}>Esto está tardando más de lo normal.</Text>
+          {Platform.OS === 'web' ? (
+            <View style={{ flexDirection: 'row', gap: 12 }}>
+              <Pressable accessibilityRole="button" onPress={() => window.location.reload()} style={{ paddingVertical: 10, paddingHorizontal: 18, borderRadius: 12, backgroundColor: p.accent }}>
+                <Text style={{ fontWeight: '700', color: p.accentText }}>Reintentar</Text>
+              </Pressable>
+              <Pressable accessibilityRole="link" onPress={() => window.location.assign('/diag.html')} style={{ paddingVertical: 10, paddingHorizontal: 18, borderRadius: 12, borderWidth: 1, borderColor: p.border }}>
+                <Text style={{ fontWeight: '700', color: p.text }}>Ver diagnóstico</Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
 }

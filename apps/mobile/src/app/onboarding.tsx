@@ -10,6 +10,7 @@ import { forgetDevice } from '../features/shortcuts-relay';
 import type { DataCounts } from '../features/account-sync';
 import { adoptLegacyWebData, legacyAlreadyAdopted, linkNewDevice, previewLegacy, restoreFromAccount, serverStatus } from '../features/account-sync';
 import type { LegacyWebData } from '../features/legacy-web-data';
+import { diag } from '../features/diag';
 import { findLegacyWebData } from '../features/legacy-web-data';
 import { SienaLoader } from '../ui/SienaLoader';
 import { useSession } from '../data/session';
@@ -44,17 +45,24 @@ export default function Onboarding() {
     if (!account) return setPhase('fresh');
     let rows = 0;
     try {
+      diag('consultando tu cuenta');
       rows = (await serverStatus()).rows;
-    } catch {
+      diag('registros en tu cuenta', rows);
+    } catch (e) {
+      diag('no se pudo consultar tu cuenta', e);
       setOffline(true);
       return setPhase('fresh');
     }
     if (rows === 0) return setPhase('fresh');
     setPhase('restoring');
     try {
-      if (await restoreFromAccount(session, account)) router.replace('/');
+      diag('descargando tus datos');
+      const restored = await restoreFromAccount(session, account);
+      diag(restored ? 'datos descargados' : 'nada que descargar');
+      if (restored) router.replace('/');
       else setPhase('fresh');
     } catch (e) {
+      diag('no se pudieron descargar tus datos', e);
       setError(errorMessage(e, 'No pudimos descargar tus datos. Revisa tu conexión y vuelve a intentar.'));
       setPhase('fresh');
     }
@@ -64,9 +72,14 @@ export default function Onboarding() {
     if (phase !== 'checking') return;
     let cancelled = false;
     void (async () => {
+      diag('buscando datos anteriores');
       const found = Platform.OS === 'web' ? await findLegacyWebData(session.account?.key ?? null).catch(() => null) : null;
       if (found && !legacyAlreadyAdopted(found.path)) {
-        const counts = await previewLegacy(found).catch(() => null);
+        const counts = await previewLegacy(found).catch((e: unknown) => {
+          diag('no se pudieron leer los datos anteriores', e);
+          return null;
+        });
+        diag('datos anteriores leídos', counts ? `${counts.accounts} cuentas, ${counts.transactions} movimientos` : 'sin datos');
         if (counts && !cancelled) {
           setServerRows(await serverStatus().then((st) => st.rows, () => 0));
           setLegacy({ data: found, counts });
@@ -86,9 +99,12 @@ export default function Onboarding() {
     setBusy(true);
     setError(null);
     try {
+      diag('recuperando datos anteriores');
       await adoptLegacyWebData(session, session.account, legacy.data);
+      diag('datos anteriores recuperados');
       router.replace('/');
     } catch (e) {
+      diag('no se pudieron recuperar los datos anteriores', e);
       setError(errorMessage(e, 'No pudimos recuperar los datos anteriores. Siguen guardados en este navegador.'));
     } finally {
       setBusy(false);
