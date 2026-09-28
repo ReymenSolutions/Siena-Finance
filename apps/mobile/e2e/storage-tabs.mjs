@@ -1,23 +1,34 @@
-// Dos pestañas (o la app de inicio y Safari) con Siena: el almacenamiento solo lo puede tener
-// abierto una. La segunda no se congela ni se queda en «Invalid VFS state»: explica qué hacer,
-// y «Reintentar» abre los datos en cuanto la otra se cierra. Recargar también los abre.
-export default async function ({ page, shot, base }) {
+// Siena abierta en dos pestañas del mismo navegador: las dos funcionan, se turnan el
+// almacenamiento (cada una lo suelta al quedar inactiva) y cada una ve lo que guardó la otra.
+// Antes, la segunda se quedaba sin poder abrir los datos o congelada.
+export default async function ({ page, base }) {
   const wait = (p, ms = 1500) => p.waitForTimeout(ms);
+  const expense = async (p, amount) => {
+    await p.goto(`${base}/expense/new`, { waitUntil: 'networkidle' }); await wait(p, 2500);
+    await p.getByLabel('Monto').first().fill(amount);
+    await p.getByRole('button', { name: 'Guardar', exact: true }).first().click(); await wait(p, 2000);
+  };
+  const balance = async (p) => {
+    await p.goto(`${base}/accounts`, { waitUntil: 'networkidle' }); await wait(p, 3000);
+    return p.locator('body').innerText();
+  };
   await page.goto(`${base}/`, { waitUntil: 'networkidle' }); await wait(page);
   await page.getByRole('button', { name: 'Continuar' }).click(); await wait(page, 500);
-  await page.getByPlaceholder('Tu nombre').fill('Reynol'); await page.getByLabel('Monto').first().fill('1000');
+  await page.getByPlaceholder('Tu nombre').fill('Reynol'); await page.getByPlaceholder('Ej. Cuenta de Ahorros').fill('BBVA');
+  await page.getByLabel('Monto').first().fill('1000');
   await page.getByRole('button', { name: 'Empezar' }).click(); await wait(page, 2500);
-  // Second tab of the same browser while the first one is open.
+
+  // A second tab while the first one stays open (and visible).
   const second = await page.context().newPage();
-  await second.goto(`${base}/`, { waitUntil: 'networkidle' }); await wait(second, 12000);
-  const text = await second.locator('body').innerText();
-  if (!text.includes('Cierra las otras pestañas o ventanas de Siena') || !text.includes('Reintentar')) throw new Error(`la segunda pestaña debería explicar qué hacer: ${text.slice(0, 300)}`);
-  await shot('tab2', second);
-  // Close the first tab and retry in the second.
-  await page.close(); await wait(second, 1000);
-  await second.getByRole('button', { name: 'Reintentar' }).click(); await wait(second, 5000);
-  if (!(await second.locator('body').innerText()).includes('Reynol')) throw new Error('«Reintentar» debería abrir los datos al cerrar la otra pestaña');
-  // Reload of the same tab (the case of a page that froze): must open again.
-  await second.reload({ waitUntil: 'networkidle' }); await wait(second, 5000);
-  if (!(await second.locator('body').innerText()).includes('Reynol')) throw new Error('al recargar debería abrir los datos');
+  const t = await balance(second);
+  if (!t.includes('$1,000') || t.includes('No pudimos abrir')) throw new Error(`la segunda pestaña debería abrir los datos: ${t.slice(0, 300)}`);
+
+  // Each tab saves, one after the other, and sees the other's changes.
+  await expense(page, '100');
+  await expense(second, '50');
+  const a = await balance(page);
+  const b = await balance(second);
+  for (const [name, text] of [['primera', a], ['segunda', b]]) {
+    if (!text.includes('$850')) throw new Error(`la ${name} pestaña debería ver $850 (1,000 − 100 − 50): ${text.slice(0, 300)}`);
+  }
 }

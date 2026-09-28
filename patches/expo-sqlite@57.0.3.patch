@@ -140,17 +140,18 @@ index 7fba380845e3338b7d8d253013fbf73896070cde..846b82b080943bb5ed9b8ede6fd90bc4
    const { result, error } = deserialize<{ result: ResultTypeMap[T]; error?: string }>(resultJson);
    if (error) throw new Error(error);
 diff --git a/web/wa-sqlite/AccessHandlePoolVFS.js b/web/wa-sqlite/AccessHandlePoolVFS.js
-index 046fe6f2d119babd02e292e31a7dbdb24747e66a..8879666a8cf2232a514166b64fa3ac9c815ea65c 100644
+index 046fe6f2d119babd02e292e31a7dbdb24747e66a..1f13a83ef7a20860ad7e344e26828b1cc28af6b4 100644
 --- a/web/wa-sqlite/AccessHandlePoolVFS.js
 +++ b/web/wa-sqlite/AccessHandlePoolVFS.js
-@@ -237,6 +237,45 @@ export class AccessHandlePoolVFS extends FacadeVFS {
+@@ -237,6 +237,58 @@ export class AccessHandlePoolVFS extends FacadeVFS {
      return true;
    }
  
-+  // Siena patch: release every OPFS handle while the page is in the
-+  // background and take them back before the next query. iOS suspends a
-+  // backgrounded page; holding the files meanwhile left it black on return and
-+  // a reload could not open them («InvalidStateError»).
++  // Siena patch: release every OPFS handle when idle (and while the page is
++  // in the background) and take them back before the next query, re-reading
++  // the pool from disk. Several tabs of the site then take turns instead of
++  // locking each other out, and iOS never suspends a page that holds them
++  // (it came back black and a reload failed with «InvalidStateError»).
 +  #suspended = false;
 +  #resuming = null;
 +
@@ -174,7 +175,19 @@ index 046fe6f2d119babd02e292e31a7dbdb24747e66a..8879666a8cf2232a514166b64fa3ac9c
 +  resume() {
 +    if (!this.#suspended) return Promise.resolve();
 +    this.#resuming ??= (async () => {
-+      await this.#acquireAccessHandles();
++      // Another tab of the site may be using the files right now; it lets go
++      // as soon as it is idle, so wait for it (up to ~15 s) instead of failing.
++      for (let attempt = 0; ; attempt++) {
++        try {
++          await this.#acquireAccessHandles();
++          break;
++        } catch (e) {
++          if (attempt >= 40) {
++            throw new Error(`Siena está ocupada en otra pestaña o ventana de este navegador (${e?.name ?? 'Error'}). Vuelve a intentar en un momento.`);
++          }
++          await new Promise((resolve) => setTimeout(resolve, Math.min(50 * (attempt + 1), 500)));
++        }
++      }
 +      for (const file of this.#mapIdToFile.values()) {
 +        const accessHandle = this.#mapPathToAccessHandle.get(file.path);
 +        if (accessHandle) file.accessHandle = accessHandle;
@@ -189,7 +202,7 @@ index 046fe6f2d119babd02e292e31a7dbdb24747e66a..8879666a8cf2232a514166b64fa3ac9c
    /**
     * Returns the number of SQLite files in the file system.
     * @returns {number}
-@@ -302,7 +341,9 @@ export class AccessHandlePoolVFS extends FacadeVFS {
+@@ -302,7 +354,9 @@ export class AccessHandlePoolVFS extends FacadeVFS {
      }
  
      // Open access handles in parallel, separating associated and unassociated.
@@ -200,7 +213,7 @@ index 046fe6f2d119babd02e292e31a7dbdb24747e66a..8879666a8cf2232a514166b64fa3ac9c
        files.map(async ([name, handle]) => {
          const accessHandle = await handle.createSyncAccessHandle();
          this.#mapAccessHandleToName.set(accessHandle, name);
-@@ -314,6 +355,11 @@ export class AccessHandlePoolVFS extends FacadeVFS {
+@@ -314,6 +368,11 @@ export class AccessHandlePoolVFS extends FacadeVFS {
          }
        })
      );
@@ -213,7 +226,7 @@ index 046fe6f2d119babd02e292e31a7dbdb24747e66a..8879666a8cf2232a514166b64fa3ac9c
  
    #releaseAccessHandles() {
 diff --git a/web/worker.ts b/web/worker.ts
-index deaf7218f98add013b73876130f2c496ec3820fa..ab31fac2c90ebafeb11fd3bbd8b4fafb278b2bf5 100644
+index deaf7218f98add013b73876130f2c496ec3820fa..4334f2affa05331043705d158a4b15bf1089329e 100644
 --- a/web/worker.ts
 +++ b/web/worker.ts
 @@ -48,6 +48,47 @@ interface SessionEntity {
@@ -264,24 +277,40 @@ index deaf7218f98add013b73876130f2c496ec3820fa..ab31fac2c90ebafeb11fd3bbd8b4fafb
  const MAX_INT32 = 0x7fffffff;
  const MIN_INT32 = -0x80000000;
  
-@@ -61,14 +102,42 @@ const sessionIdMap = new Map<number, SessionEntity>();
+@@ -61,14 +102,62 @@ const sessionIdMap = new Map<number, SessionEntity>();
  
  class SQLiteErrorException extends Error {}
  
 +// Siena patch: the page asks to release the storage when it goes to the
 +// background ('sienaSuspend', no answer). Done once no message is running;
 +// the next message takes the files back first.
++// Siena patch: also released after a short idle time, so other tabs of the
++// site can use the storage in between (each one takes it back when it needs it).
++const IDLE_RELEASE_MS = 700;
 +let inFlight = 0;
 +let suspendWhenIdle = false;
++let idleTimer: ReturnType<typeof setTimeout> | null = null;
 +function suspendIfIdle() {
 +  if (!suspendWhenIdle || inFlight > 0) return;
 +  suspendWhenIdle = false;
 +  if (!_sqlite3 || !_vfs || !_vfsMemory) return;
++  // Never in the middle of a transaction: its changes must be written as one.
++  for (const entity of databaseIdMap.values()) {
++    if (_sqlite3.get_autocommit(entity.pointer) === 0) return;
++  }
 +  try {
 +    _vfs.suspend();
 +  } catch (e) {
 +    console.warn('[expo-sqlite] could not release the storage', e);
 +  }
++}
++function scheduleIdleRelease() {
++  if (idleTimer) clearTimeout(idleTimer);
++  idleTimer = setTimeout(() => {
++    idleTimer = null;
++    suspendWhenIdle = true;
++    suspendIfIdle();
++  }, IDLE_RELEASE_MS);
 +}
 +
  self.onmessage = async (event: MessageEvent<SQLiteWorkerMessage>) => {
@@ -291,6 +320,10 @@ index deaf7218f98add013b73876130f2c496ec3820fa..ab31fac2c90ebafeb11fd3bbd8b4fafb
 +    return;
 +  }
 +  suspendWhenIdle = false;
++  if (idleTimer) {
++    clearTimeout(idleTimer);
++    idleTimer = null;
++  }
 +  inFlight++;
    let result: ResultType | null = null;
    let error: Error | null = null;
@@ -307,15 +340,16 @@ index deaf7218f98add013b73876130f2c496ec3820fa..ab31fac2c90ebafeb11fd3bbd8b4fafb
    }
  
    const syncTrait = event.data.isSync
-@@ -83,6 +152,7 @@ self.onmessage = async (event: MessageEvent<SQLiteWorkerMessage>) => {
+@@ -83,6 +172,8 @@ self.onmessage = async (event: MessageEvent<SQLiteWorkerMessage>) => {
      error,
      syncTrait,
    });
 +  suspendIfIdle();
++  if (inFlight === 0) scheduleIdleRelease();
  };
  
  async function handleMessageImpl<T extends SQLiteWorkerMessageType>({
-@@ -777,30 +847,28 @@ async function maybeInitAsync(): Promise<{
+@@ -777,30 +868,28 @@ async function maybeInitAsync(): Promise<{
    vfs: AccessHandlePoolVFS;
    vfsMemory: MemoryVFS;
  }> {
