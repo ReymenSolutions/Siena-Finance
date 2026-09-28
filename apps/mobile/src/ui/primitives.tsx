@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type { IconName } from './Icon';
 import { Icon } from './Icon';
 import { cardShadow } from './premium';
+import { usePullToRefresh } from './pull-refresh';
 import { radius, space, usePalette } from './theme';
 
 type Variant = 'display' | 'title' | 'heading' | 'body' | 'label' | 'caption' | 'mono';
@@ -85,10 +86,19 @@ export function Screen({
       </View>
     ) : null;
   const [locked, setLocked] = useState(false);
+  const pull = usePullToRefresh();
   const body = scroll ? (
-    <ScrollView scrollEnabled={!locked} contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: 120, gap: space.lg }} keyboardShouldPersistTaps="handled">
-      <ScrollLockContext.Provider value={setLocked}>{children}</ScrollLockContext.Provider>
-    </ScrollView>
+    <>
+      {pull.indicator}
+      <ScrollView
+        {...(locked ? {} : pull.scrollProps)}
+        scrollEnabled={!locked}
+        contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: 120, gap: space.lg }}
+        keyboardShouldPersistTaps="handled"
+      >
+        <ScrollLockContext.Provider value={setLocked}>{children}</ScrollLockContext.Provider>
+      </ScrollView>
+    </>
   ) : (
     <View style={{ flex: 1, paddingHorizontal: space.lg }}>{children}</View>
   );

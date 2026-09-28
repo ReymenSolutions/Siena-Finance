@@ -67,6 +67,15 @@ export default function Investments() {
         ) : null
       ) : null}
       {market.result?.problems.length ? <Banner tone="warning">{market.result.problems.join(' · ')}</Banner> : null}
+      {(() => {
+        // Holdings without a market price are valued at the price you entered: say so, with the symbols.
+        const noMarket = data.overview.portfolios.flatMap((pf) => pf.holdings).filter((h) => h.position.quantity > 0n && h.valuation.price?.source !== 'PROVIDER' && h.valuation.price?.source !== 'MANUAL');
+        return noMarket.length > 0 && paired ? (
+          <Banner tone="warning">
+            Sin precio de mercado para {noMarket.map((h) => h.asset.symbol).join(', ')}: se valúan con el precio que registraste, por eso marcan 0%. Toca «Actualizar»; si sigue igual, el servidor no está obteniendo precios.
+          </Banner>
+        ) : null;
+      })()}
       {data.overview.portfolios.length === 0 ? (
         <EmptyState
           title="Todavía no tienes inversiones registradas."

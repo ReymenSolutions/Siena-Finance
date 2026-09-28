@@ -1,22 +1,23 @@
-import '../polyfills';
-import { Redirect, Stack, usePathname } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
-import { Platform, View } from 'react-native';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { SessionProvider, useSession } from '../data/session';
-import { LockGate } from '../features/lock';
-import { AutoPostAgent } from '../features/auto-post';
-import { InboxSync } from '../features/inbox-sync';
-import { registerServiceWorker } from '../features/pwa';
-import { installDiag } from '../features/diag';
-import { ErrorBoundary } from '../ui/ErrorBoundary';
-import { SyncAgent } from '../features/sync';
-import { AccountSyncAgent } from '../features/account-sync-agent';
-import { NotificationPopups } from '../features/notifications';
-import { ToastProvider } from '../ui/feedback';
-import { Button, Text } from '../ui/primitives';
-import { SienaLoader } from '../ui/SienaLoader';
-import { usePalette } from '../ui/theme';
+import "../polyfills";
+import { Redirect, Stack, usePathname } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import { Platform, View } from "react-native";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+import { SessionProvider, useSession } from "../data/session";
+import { LockGate } from "../features/lock";
+import { AutoPostAgent } from "../features/auto-post";
+import { InboxSync } from "../features/inbox-sync";
+import { registerServiceWorker } from "../features/pwa";
+import { installDiag } from "../features/diag";
+import { ErrorBoundary } from "../ui/ErrorBoundary";
+import { SyncAgent } from "../features/sync";
+import { AccountSyncAgent } from "../features/account-sync-agent";
+import { AppRefreshProvider } from "../features/app-refresh";
+import { NotificationPopups } from "../features/notifications";
+import { ToastProvider } from "../ui/feedback";
+import { Button, Text } from "../ui/primitives";
+import { SienaLoader } from "../ui/SienaLoader";
+import { usePalette } from "../ui/theme";
 
 registerServiceWorker();
 installDiag();
@@ -25,33 +26,73 @@ function Gate() {
   const session = useSession();
   const p = usePalette();
   const path = usePathname();
-  if (session.status === 'loading') {
+  if (session.status === "loading") {
     return <SienaLoader />;
   }
-  if (session.status === 'error') {
+  if (session.status === "error") {
     return (
-      <View style={{ flex: 1, backgroundColor: p.bg, justifyContent: 'center', padding: 24 }}>
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: p.bg,
+          justifyContent: "center",
+          padding: 24,
+        }}
+      >
         <Text variant="heading">No pudimos abrir tus datos.</Text>
-        <Text tone="muted">Tus datos no se modificaron. Detalle: {session.error}</Text>
-        {Platform.OS === 'web' ? <Text variant="caption" tone="faint" style={{ marginTop: 8 }}>Si Siena está abierta en otra pestaña o ventana, ciérrala y vuelve a intentar.</Text> : null}
+        <Text tone="muted">
+          Tus datos no se modificaron. Detalle: {session.error}
+        </Text>
+        {Platform.OS === "web" ? (
+          <Text variant="caption" tone="faint" style={{ marginTop: 8 }}>
+            Si Siena está abierta en otra pestaña o ventana, ciérrala y vuelve a
+            intentar.
+          </Text>
+        ) : null}
         <View style={{ marginTop: 16 }}>
           <Button label="Reintentar" onPress={() => session.restart()} />
         </View>
       </View>
     );
   }
-  if (session.status === 'onboarding' && path !== '/onboarding') return <Redirect href="/onboarding" />;
+  if (session.status === "onboarding" && path !== "/onboarding")
+    return <Redirect href="/onboarding" />;
   return (
     <LockGate>
-      <StatusBar style={p.scheme === 'dark' ? 'light' : 'dark'} />
+      <StatusBar style={p.scheme === "dark" ? "light" : "dark"} />
       <ToastProvider>
-        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: p.bg } }}>
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
-          {['expense/new', 'income/new', 'transfer/new', 'quick', 'gasto-rapido', 'investment/buy', 'investment/sell', 'investment/dividend', 'frequent', 'frequent-edit'].map((name) => (
-            <Stack.Screen key={name} name={name} options={{ presentation: 'modal' }} />
-          ))}
-        </Stack>
+        <AppRefreshProvider>
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              contentStyle: { backgroundColor: p.bg },
+            }}
+          >
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen
+              name="onboarding"
+              options={{ gestureEnabled: false }}
+            />
+            {[
+              "expense/new",
+              "income/new",
+              "transfer/new",
+              "quick",
+              "gasto-rapido",
+              "investment/buy",
+              "investment/sell",
+              "investment/dividend",
+              "frequent",
+              "frequent-edit",
+            ].map((name) => (
+              <Stack.Screen
+                key={name}
+                name={name}
+                options={{ presentation: "modal" }}
+              />
+            ))}
+          </Stack>
+        </AppRefreshProvider>
         <NotificationPopups />
         <InboxSync />
         <SyncAgent />

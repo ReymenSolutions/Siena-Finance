@@ -83,7 +83,8 @@ export function refreshMarket(services: SienaServices, ctx: AccessContext, { for
         problems.push(e instanceof Error ? e.message : 'Precios no disponibles');
       }
       const at = new Date().toISOString();
-      if (problems.length < 2) Storage.setItemSync(LAST, at);
+      // «Precios de mercado · hace X» only when prices really arrived (or there was nothing to price).
+      if (problems.length === 0 || prices > 0) Storage.setItemSync(LAST, at);
       return { prices, rates, problems, at };
     } finally {
       inFlight = null;
