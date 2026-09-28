@@ -138,3 +138,48 @@ describe('account data on the server', () => {
     expect((await call('POST', '/api/data/v1/verify', { cookie: a, body: { keys } })).body).toEqual({ missing: [keys[0]], missingCount: 1 });
   });
 });
+
+describe('passkeys (server side)', () => {
+  it('unknown or replayed passkeys get one generic answer; adding one needs the session and the password', async () => {
+    const { call, admin, onboard } = await start();
+    const opts = await call('POST', '/api/auth/v1/passkeys/login/options', { body: {} });
+    expect(opts.status).toBe(200);
+    const handle = String(opts.body.handle);
+    const fake = { id: 'AAAAAAAAAAAAAAAAAAAAAA', rawId: 'AAAAAAAAAAAAAAAAAAAAAA', type: 'public-key', response: { clientDataJSON: 'e30', authenticatorData: 'AA', signature: 'AA' }, clientExtensionResults: {} };
+    const r1 = await call('POST', '/api/auth/v1/passkeys/login/verify', { body: { handle, response: fake } });
+    expect(r1.status).toBe(401);
+    expect(r1.body.message).toMatch(/No pudimos verificar tu llave de acceso/);
+    // The challenge was used: the same handle never works again.
+    expect((await call('POST', '/api/auth/v1/passkeys/login/verify', { body: { handle, response: fake } })).status).toBe(401);
+    expect(r1.cookie).toBeNull();
+
+    // Adding one: only with a session, and with the right password.
+    expect((await call('POST', '/api/auth/v1/passkeys/register/options', { body: { password: ADMIN_PW } })).status).toBe(401);
+    const a = await admin();
+    expect((await call('POST', '/api/auth/v1/passkeys/register/options', { cookie: a, body: { password: 'otra' } })).status).toBe(401);
+    const reg = await call('POST', '/api/auth/v1/passkeys/register/options', { cookie: a, body: { password: ADMIN_PW } });
+    expect(reg.status).toBe(200);
+    expect(reg.body.options).toMatchObject({ rp: { id: 'siena.example', name: 'Siena' }, authenticatorSelection: { residentKey: 'required', userVerification: 'required' } });
+    // A made-up registration is refused.
+    expect((await call('POST', '/api/auth/v1/passkeys/register/verify', { cookie: a, body: { response: { id: 'x'.repeat(22) } } })).status).toBe(400);
+    expect((await call('GET', '/api/auth/v1/passkeys', { cookie: a })).body.passkeys).toEqual([]);
+
+    // Nobody removes someone else's passkey.
+    const b = await onboard('ana@example.com', 'Ana', 'otra frase larga para ana');
+    expect((await call('DELETE', `/api/auth/v1/passkeys/${'A'.repeat(22)}`, { cookie: b })).status).toBe(404);
+  });
+
+  it('without a public address the server says passkeys are unavailable', async () => {
+    const store = new RelayStore(':memory:');
+    const handle = createRelay({ store, allowHttp: true });
+    const server = createServer((req, res) => void handle(req, res));
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    closers.push(() => (server.close(), store.close()));
+    const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/auth/v1/passkeys/login/options`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-siena-request': '1', 'x-forwarded-proto': 'https' },
+      body: '{}',
+    });
+    expect(res.status).toBe(503);
+  });
+});

@@ -10,13 +10,15 @@ import { ConfirmSheet, Sheet, useToast } from '../ui/feedback';
 import { PasswordInput, passwordStrength, STRENGTH_LABELS } from '../ui/PasswordInput';
 import { Banner, Button, Card, Divider, EmptyState, Field, Input, ListItem, Loading, ProgressBar, Screen, SectionTitle, Text } from '../ui/primitives';
 import { QrCode } from '../ui/QrCode';
+import type { Passkey } from '../features/passkeys';
+import { addPasskey, listPasskeys, passkeysSupported, removePasskey } from '../features/passkeys';
+import { formatTimeAgo } from '../data/format';
 
 type Me = { user: RemoteUser | null; twoFactorAvailable: boolean; mail: boolean };
 
 /**
- * «Mi cuenta»: who is signed in on this device, change the password, turn
- * two-step verification on or off, and sign out. Your financial data stays
- * on your devices (encrypted on the server); this is only about access.
+ * «Mi cuenta»: who is signed in on this device, change the password, Face ID
+ * (passkeys) for signing in, two-step verification, and sign out.
  */
 export default function Account() {
   const session = useSession();
@@ -72,6 +74,7 @@ export default function Account() {
         />
         <Divider />
         <ListItem title="Sesiones activas" subtitle="Teléfonos y navegadores con tu cuenta" onPress={() => router.push('/sessions')} />
+        <PasskeysSection />
         {me.role === 'ADMIN' ? (
           <>
             <Divider />
@@ -80,7 +83,7 @@ export default function Account() {
         ) : null}
       </Card>
       <Text variant="caption" tone="faint">
-        Tus datos financieros son solo tuyos: viven en tus dispositivos y, si sincronizas, se guardan cifrados con tu frase secreta. Ni otros usuarios ni el administrador del servidor pueden leerlos.
+        Tus datos financieros se guardan en tu cuenta de este servidor (cifrados en disco con la clave del servidor) y en tus dispositivos. Otros usuarios no pueden verlos; quien administra el servidor tiene su clave.
       </Text>
       <Button kind="secondary" label="Cerrar sesión" onPress={() => setConfirmOut(true)} />
 
@@ -91,12 +94,94 @@ export default function Account() {
       <ConfirmSheet
         visible={confirmOut}
         title="¿Cerrar sesión?"
-        message={Platform.OS === 'web' ? 'Tus datos quedan guardados en este navegador y vuelven al iniciar sesión de nuevo.' : 'Este teléfono deja de sincronizar y de recibir compras hasta que vuelvas a iniciar sesión.'}
+        message={Platform.OS === 'web' ? 'Tus datos quedan guardados en tu cuenta: al volver a iniciar sesión, aquí o en otro dispositivo, los encuentras.' : 'Tus datos quedan en tu cuenta. Este teléfono deja de sincronizar y de recibir compras hasta que vuelvas a iniciar sesión.'}
         confirmLabel="Cerrar sesión"
         onClose={() => setConfirmOut(false)}
         onConfirm={() => void signOut()}
       />
     </Screen>
+  );
+}
+
+/**
+ * Face ID / huella / Windows Hello to sign in (web): the passkeys of this
+ * account. Adding one asks for the password (required by the server).
+ */
+function PasskeysSection() {
+  const toast = useToast();
+  const [version, setVersion] = useState(0);
+  const { data } = useData(async () => (Platform.OS === 'web' ? { list: await listPasskeys().catch(() => null), supported: await passkeysSupported() } : null), [version]);
+  const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<Passkey | null>(null);
+  if (!data || !data.list) return null;
+  const { passkeys, available } = data.list;
+  return (
+    <>
+      <Divider />
+      <Text variant="label" tone="muted">Face ID, huella o Windows Hello</Text>
+      <Text variant="caption" tone="muted">
+        {passkeys.length
+          ? 'Entra sin escribir tu contraseña, desde la misma pantalla de inicio de sesión.'
+          : 'Registra este dispositivo para entrar con Face ID, huella o Windows Hello desde la pantalla de inicio de sesión.'}
+      </Text>
+      {passkeys.map((p) => (
+        <ListItem
+          key={p.id}
+          title={p.name}
+          subtitle={p.lastUsedAt ? `Usada ${formatTimeAgo(p.lastUsedAt).toLowerCase()}` : 'Aún sin usar'}
+          right={<Button kind="ghost" label="Quitar" onPress={() => setRemoving(p)} />}
+        />
+      ))}
+      {available && data.supported ? <Button kind="secondary" label="Agregar este dispositivo" onPress={() => setAdding(true)} /> : null}
+      {!available ? <Text variant="caption" tone="faint">Tu servidor necesita SIENA_PUBLIC_ORIGIN para usar llaves de acceso.</Text> : null}
+      <AddPasskeySheet visible={adding} onClose={() => setAdding(false)} onDone={() => (setAdding(false), setVersion((v) => v + 1), toast({ message: 'Llave de acceso agregada' }))} />
+      <ConfirmSheet
+        visible={removing !== null}
+        title="¿Quitar esta llave de acceso?"
+        message={`${removing?.name ?? ''} ya no podrá entrar con Face ID. Tu contraseña sigue funcionando.`}
+        confirmLabel="Quitar"
+        onClose={() => setRemoving(null)}
+        onConfirm={() => {
+          const p = removing;
+          setRemoving(null);
+          if (p) void removePasskey(p.id).then(() => (setVersion((v) => v + 1), toast({ message: 'Llave de acceso quitada' })));
+        }}
+      />
+    </>
+  );
+}
+
+function AddPasskeySheet({ visible, onClose, onDone }: { visible: boolean; onClose: () => void; onDone: () => void }) {
+  const [password, setPassword] = useState('');
+  const [name, setName] = useState(() => (typeof navigator !== 'undefined' && /iPhone/.test(navigator.userAgent) ? 'iPhone' : typeof navigator !== 'undefined' && /Mac/.test(navigator.userAgent) ? 'Mac' : 'Este dispositivo'));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const add = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      if (await addPasskey(password, name.trim() || 'Este dispositivo')) {
+        setPassword('');
+        onDone();
+      } else setError('Se canceló. Vuelve a intentarlo cuando quieras.');
+    } catch (e) {
+      setError(errorMessage(e, 'No se pudo agregar la llave de acceso.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet visible={visible} onClose={onClose} title="Entrar con Face ID">
+      <Text tone="muted">Confirma tu contraseña; después tu dispositivo te pedirá Face ID, huella o Windows Hello.</Text>
+      <Field label="Contraseña">
+        <PasswordInput value={password} onChangeText={setPassword} label="Contraseña" kind="current" />
+      </Field>
+      <Field label="Nombre" hint="Para reconocerla en la lista.">
+        <Input value={name} onChangeText={setName} maxLength={60} accessibilityLabel="Nombre de la llave de acceso" />
+      </Field>
+      {error ? <Banner tone="negative">{error}</Banner> : null}
+      <Button label="Continuar" busy={busy} disabled={!password} onPress={() => void add()} />
+    </Sheet>
   );
 }
 

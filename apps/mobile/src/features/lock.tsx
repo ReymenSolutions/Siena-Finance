@@ -12,7 +12,6 @@ import { SienaLogo } from '../ui/Logo';
 import { SienaLoader } from '../ui/SienaLoader';
 import { space, usePalette } from '../ui/theme';
 import { diag } from './diag';
-import { webAuthenticate, webLockSupported } from './web-lock';
 
 /** How long the SIENA loader shows after a successful unlock. */
 const ENTER_MS = 900;
@@ -27,9 +26,13 @@ export interface LockMethod {
 const NONE: LockMethod = { kind: 'none', label: '', icon: 'lock' };
 const CODE: LockMethod = { kind: 'code', label: 'código del teléfono', icon: 'lock' };
 
-/** The strongest way this device can unlock Siena, or `none` (web, or a phone without a passcode). */
+/**
+ * The strongest way this device can unlock Siena, or `none` (a phone without a
+ * passcode). Web: none. Face ID there is a passkey on the sign-in page, checked
+ * by the server (docs/adr/0003), so there is no second, local lock screen.
+ */
 export async function lockMethod(): Promise<LockMethod> {
-  if (Platform.OS === 'web') return (await webLockSupported()) ? { kind: 'face', label: 'Face ID, huella o Windows Hello', icon: 'face' } : NONE;
+  if (Platform.OS === 'web') return NONE;
   try {
     const level = await LocalAuthentication.getEnrolledLevelAsync();
     if (level === LocalAuthentication.SecurityLevel.NONE) return NONE;
@@ -59,7 +62,8 @@ export type AuthResult = { ok: true } | { ok: false; message: string | null };
  * Face ID inside Expo Go) the biometric attempt falls back to the passcode.
  */
 export async function authenticate(mode: 'biometric' | 'device' = 'device'): Promise<AuthResult> {
-  if (Platform.OS === 'web') return webAuthenticate();
+  // Web has no local lock (see lockMethod).
+  if (Platform.OS === 'web') return { ok: false, message: null };
   const biometricOnly = mode === 'biometric';
   let result = await LocalAuthentication.authenticateAsync({
     promptMessage: 'Inicia sesión en Siena',
@@ -78,22 +82,6 @@ export async function authenticate(mode: 'biometric' | 'device' = 'device'): Pro
 type LockState = 'locked' | 'entering' | 'open';
 
 /**
- * Web: the sign-in page (email and password) leaves a short-lived mark just
- * before opening the app. Read once per page load: the device lock is not
- * asked right after a sign-in, only the next times (session already open).
- */
-const JUST_SIGNED_IN = (() => {
-  if (Platform.OS !== 'web' || typeof sessionStorage === 'undefined') return false;
-  try {
-    const at = Number(sessionStorage.getItem('siena.justSignedIn'));
-    sessionStorage.removeItem('siena.justSignedIn');
-    return Number.isFinite(at) && at > 0 && Date.now() - at < 2 * 60_000;
-  } catch {
-    return false;
-  }
-})();
-
-/**
  * Login screen (spec §54): Siena opens on a greeting and asks for Face ID /
  * Touch ID / huella or the phone's passcode; after unlocking, the SIENA loader
  * plays while the ledger appears. While locked, and while the app is in the
@@ -106,13 +94,12 @@ const JUST_SIGNED_IN = (() => {
  */
 export function LockGate({ children }: { children: ReactNode }) {
   const { prefs, user } = useSession();
-  const enabled = prefs.lockEnabled;
+  // Web has no local lock (a passkey on the sign-in page instead); an old «on» setting is ignored.
+  const enabled = prefs.lockEnabled && Platform.OS !== 'web';
   const relockAfter = lockTimeoutMs(prefs.lockTimeout);
-  // Just signed in with email and password: that already proved who you are, so it opens
-  // without Face ID this time (it is still asked after the usual time in the background).
-  const [state, setState] = useState<LockState>(enabled && !JUST_SIGNED_IN ? 'locked' : 'open');
+  const [state, setState] = useState<LockState>(enabled ? 'locked' : 'open');
   // Nothing financial is rendered (not even under the lock screen) until the first unlock.
-  const [everOpened, setEverOpened] = useState(!enabled || JUST_SIGNED_IN);
+  const [everOpened, setEverOpened] = useState(!enabled);
   const [covered, setCovered] = useState(false);
   const [method, setMethod] = useState<LockMethod>(NONE);
   const [busy, setBusy] = useState(false);

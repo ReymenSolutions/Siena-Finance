@@ -27,7 +27,9 @@ export default async function ({ page, shot, base, newDevice }) {
     for (let i = 0; i < 60; i++) {
       try {
         if ((await fetch(`${base}/login/`)).ok) return;
-      } catch {}
+      } catch {
+        // not up yet
+      }
       await new Promise((r) => setTimeout(r, 500));
     }
     throw new Error('el stack no arrancó');

@@ -8,8 +8,10 @@ import { RateLimiter } from './rate-limit';
 import { hashSecret, newId, newSecret, sameHash } from './security';
 import { AccountError, createAccounts, parseCredentials, publicUser } from './account-routes';
 import { openSecret, sealSecret } from './accounts';
+import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse } from '@simplewebauthn/server';
+import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import type { SendMail } from './mailer';
-import { clearSessionCookie, describeUserAgent, readCookie, serializeSessionCookie, sessionCookieName } from './web-auth';
+import { clearSessionCookie, describeUserAgent, readCookie, serializeSessionCookie, sessionCookieName, verifyPassword } from './web-auth';
 import type { DeviceRow, IntegrationRow, RelayStore, UserRow } from './store';
 
 export interface RelayOptions {
@@ -81,6 +83,8 @@ export const SESSION_POLICY = {
 };
 const SECURITY_EVENTS = [
   'DEVICE_PAIRED',
+  'PASSKEY_ADDED',
+  'PASSKEY_REMOVED',
   'LOGIN_SUCCEEDED',
   'LOGIN_LOCKED',
   'ACCOUNT_LOCKED',
@@ -271,6 +275,18 @@ export function createRelay(options: RelayOptions) {
     if (body.startsWith('p.')) return body.slice(2);
     if (!dataKey) throw new HttpError(500, 'server_key_missing', 'Este servidor perdió la clave con la que cifró los datos (SIENA_SECRET_KEY)');
     return openSecret(body, dataKey);
+  };
+
+  // Passkeys: the relying party is this server's public address. Challenges live
+  // a few minutes, in memory, and are used once.
+  const rp = options.publicOrigin ? { origin: options.publicOrigin, id: new URL(options.publicOrigin).hostname } : null;
+  const challenges = new Map<string, { challenge: string; userId: string | null; expires: number }>();
+  const PASSKEY_CHALLENGE_MS = 5 * 60_000;
+  const takeChallenge = (key: string): { challenge: string; userId: string | null } | null => {
+    const c = challenges.get(key);
+    challenges.delete(key);
+    for (const [k, v] of challenges) if (v.expires < now().getTime()) challenges.delete(k);
+    return c && c.expires >= now().getTime() ? c : null;
   };
 
   const secretMatches = (device: DeviceRow, secret: string): boolean => {
@@ -516,6 +532,60 @@ export function createRelay(options: RelayOptions) {
       accounts.noticeNewSession(user, label, previous);
       return send(res, 200, { ok: true, user: publicUser(user) });
     }
+    // --- Passkey sign-in (Face ID, Touch ID, Windows Hello…), on the same sign-in page.
+    // The authenticator proves the person (user verification required); the server checks
+    // the signature with the stored public key. Failures get one generic answer.
+    if (path === `${AUTH}/passkeys/login/options` && method === 'POST') {
+      checkCsrf(req);
+      if (!rp) throw new HttpError(503, 'passkeys_unavailable', 'Este servidor no tiene configurada su dirección pública (SIENA_PUBLIC_ORIGIN)');
+      loginGuard(clientIp(req));
+      const optionsJson = await generateAuthenticationOptions({ rpID: rp.id, userVerification: 'required', timeout: 120_000 });
+      const handle = newSecret('pkc');
+      challenges.set(handle, { challenge: optionsJson.challenge, userId: null, expires: now().getTime() + PASSKEY_CHALLENGE_MS });
+      return send(res, 200, { handle, options: optionsJson });
+    }
+    if (path === `${AUTH}/passkeys/login/verify` && method === 'POST') {
+      checkCsrf(req);
+      if (!rp) throw new HttpError(503, 'passkeys_unavailable', 'Este servidor no tiene configurada su dirección pública (SIENA_PUBLIC_ORIGIN)');
+      const ip = clientIp(req);
+      loginGuard(ip);
+      const body = parse(z.object({ handle: z.string().max(80), response: z.object({ id: z.string().max(512) }).passthrough() }), await readJson(req, 16 * 1024));
+      const fail = (): never => {
+        loginFailed(ip);
+        throw new HttpError(401, 'passkey_failed', 'No pudimos verificar tu llave de acceso. Intenta de nuevo o entra con tu contraseña.');
+      };
+      const challenge = takeChallenge(body.handle);
+      const cred = store.passkey(body.response.id);
+      if (!challenge || !cred) return fail();
+      const response = body.response as unknown as AuthenticationResponseJSON;
+      // The passkey must belong to the account it claims (userHandle is the user id set at registration).
+      const userHandle = response.response?.userHandle;
+      if (userHandle && Buffer.from(userHandle, 'base64url').toString('utf8') !== cred.user_id) return fail();
+      let verification: Awaited<ReturnType<typeof verifyAuthenticationResponse>>;
+      try {
+        verification = await verifyAuthenticationResponse({
+          response,
+          expectedChallenge: challenge.challenge,
+          expectedOrigin: rp.origin,
+          expectedRPID: rp.id,
+          requireUserVerification: true,
+          credential: { id: cred.id, publicKey: Buffer.from(cred.public_key, 'base64url'), counter: cred.counter, transports: cred.transports ? JSON.parse(cred.transports) : undefined },
+        });
+      } catch {
+        return fail();
+      }
+      if (!verification.verified) return fail();
+      const user = store.user(cred.user_id);
+      if (!user || user.disabled_at) return fail();
+      if (user.locked_until && user.locked_until > at) throw new HttpError(423, 'account_locked', 'Por seguridad, tu cuenta está bloqueada temporalmente. Intenta más tarde.');
+      store.passkeyUsed(cred.id, verification.authenticationInfo.newCounter, at);
+      const label = describeUserAgent(req.headers['user-agent']);
+      const previous = store.devicesOf(user.id);
+      const id = newWebSession(req, res, 'Web', at, user.id);
+      store.audit('LOGIN_SUCCEEDED', at, { deviceId: id });
+      accounts.noticeNewSession(user, label, previous);
+      return send(res, 200, { ok: true, user: publicUser(user) });
+    }
     // A phone signs in with its owner's account and gets its own device secret.
     if (path === `${AUTH}/devices/login` && method === 'POST') {
       const raw = await readJson(req);
@@ -593,6 +663,69 @@ export function createRelay(options: RelayOptions) {
 
     // --- The signed-in account.
     const me = device.user_id ? store.user(device.user_id) : undefined;
+    // --- Passkeys of this account (adding one asks for the password: a stolen session cannot plant its own).
+    if (path === `${AUTH}/passkeys` && method === 'GET') {
+      if (!me) throw new HttpError(403, 'forbidden', 'Solo con una cuenta');
+      return send(res, 200, { passkeys: store.passkeysOf(me.id).map((p) => ({ id: p.id, name: p.name, createdAt: p.created_at, lastUsedAt: p.last_used_at })), available: !!rp });
+    }
+    if (path === `${AUTH}/passkeys/register/options` && method === 'POST') {
+      if (!me) throw new HttpError(403, 'forbidden', 'Solo con una cuenta');
+      if (!rp) throw new HttpError(503, 'passkeys_unavailable', 'Este servidor no tiene configurada su dirección pública (SIENA_PUBLIC_ORIGIN)');
+      const b = parse(z.object({ password: z.string().min(1).max(256) }), await readJson(req));
+      if (!(await verifyPassword(b.password, me.password_hash))) throw new HttpError(401, 'invalid_password', 'La contraseña no es correcta.');
+      const optionsJson = await generateRegistrationOptions({
+        rpName: 'Siena',
+        rpID: rp.id,
+        userName: me.email,
+        userDisplayName: me.name,
+        userID: new Uint8Array(Buffer.from(me.id, 'utf8')),
+        attestationType: 'none',
+        excludeCredentials: store.passkeysOf(me.id).map((p) => ({ id: p.id, ...(p.transports ? { transports: JSON.parse(p.transports) as string[] } : {}) })),
+        authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
+        timeout: 120_000,
+      });
+      challenges.set(`reg:${me.id}`, { challenge: optionsJson.challenge, userId: me.id, expires: now().getTime() + PASSKEY_CHALLENGE_MS });
+      return send(res, 200, { options: optionsJson });
+    }
+    if (path === `${AUTH}/passkeys/register/verify` && method === 'POST') {
+      if (!me) throw new HttpError(403, 'forbidden', 'Solo con una cuenta');
+      if (!rp) throw new HttpError(503, 'passkeys_unavailable', 'Este servidor no tiene configurada su dirección pública (SIENA_PUBLIC_ORIGIN)');
+      const b = parse(z.object({ name: z.string().trim().max(60).optional(), response: z.object({ id: z.string().max(512) }).passthrough() }), await readJson(req, 32 * 1024));
+      const challenge = takeChallenge(`reg:${me.id}`);
+      if (!challenge) throw new HttpError(400, 'expired', 'Se agotó el tiempo. Vuelve a intentarlo.');
+      let verification: Awaited<ReturnType<typeof verifyRegistrationResponse>>;
+      try {
+        verification = await verifyRegistrationResponse({
+          response: b.response as unknown as RegistrationResponseJSON,
+          expectedChallenge: challenge.challenge,
+          expectedOrigin: rp.origin,
+          expectedRPID: rp.id,
+          requireUserVerification: true,
+        });
+      } catch {
+        throw new HttpError(400, 'passkey_failed', 'No se pudo registrar la llave de acceso.');
+      }
+      if (!verification.verified) throw new HttpError(400, 'passkey_failed', 'No se pudo registrar la llave de acceso.');
+      const c = verification.registrationInfo.credential;
+      if (store.passkey(c.id)) throw new HttpError(409, 'exists', 'Esta llave de acceso ya está registrada.');
+      store.insertPasskey({
+        id: c.id,
+        userId: me.id,
+        publicKey: Buffer.from(c.publicKey).toString('base64url'),
+        counter: c.counter,
+        transports: c.transports ?? null,
+        name: b.name || describeUserAgent(req.headers['user-agent']),
+        at,
+      });
+      store.audit('PASSKEY_ADDED', at, { deviceId: device.id });
+      return send(res, 201, { ok: true });
+    }
+    const pk = new RegExp(`^${AUTH}/passkeys/([A-Za-z0-9_-]{16,512})$`).exec(path);
+    if (pk && method === 'DELETE') {
+      if (!me || !store.deletePasskey(me.id, pk[1]!)) throw new HttpError(404, 'not_found', 'Llave de acceso no encontrada');
+      store.audit('PASSKEY_REMOVED', at, { deviceId: device.id });
+      return send(res, 200, { ok: true });
+    }
     if (path === `${AUTH}/me` && method === 'GET') {
       return send(res, 200, { user: me ? publicUser(me) : null, accounts: store.userCount() > 0, twoFactorAvailable: !!options.secretKey, mail: !!options.sendMail });
     }

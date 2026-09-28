@@ -126,6 +126,19 @@ CREATE TABLE IF NOT EXISTS space_invites (
   expires_at TEXT NOT NULL,
   used_at TEXT
 );
+-- Passkeys (Face ID, Touch ID, Windows Hello…): sign in with the device's
+-- authenticator. Only the public key is stored; the private key never leaves the device.
+CREATE TABLE IF NOT EXISTS user_passkeys (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users (id),
+  public_key TEXT NOT NULL,
+  counter INTEGER NOT NULL DEFAULT 0,
+  transports TEXT,
+  name TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  last_used_at TEXT
+);
+CREATE INDEX IF NOT EXISTS user_passkeys_user ON user_passkeys (user_id);
 -- Account sync (docs/adr/0003): each person's personal data, one row per record,
 -- tied to the account (never to an id sent by the app). body: the row's JSON,
 -- encrypted with the server key when there is one ('v1.' prefix).
@@ -218,7 +231,9 @@ export type RelayAuditAction =
   | 'PASSWORD_RESET'
   | 'TOTP_ENABLED'
   | 'TOTP_DISABLED'
-  | 'ACCOUNT_LOCKED';
+  | 'ACCOUNT_LOCKED'
+  | 'PASSKEY_ADDED'
+  | 'PASSKEY_REMOVED';
 
 export type UserRole = 'ADMIN' | 'MEMBER';
 
@@ -255,6 +270,17 @@ export interface UserTokenRow {
 }
 
 export type SpaceRole = 'EDITOR' | 'VIEWER';
+
+export interface PasskeyRow {
+  id: string;
+  user_id: string;
+  public_key: string;
+  counter: number;
+  transports: string | null;
+  name: string;
+  created_at: string;
+  last_used_at: string | null;
+}
 
 export interface VaultRow {
   version: number;
@@ -427,6 +453,7 @@ export class RelayStore {
     this.db.exec('BEGIN IMMEDIATE');
     try {
       this.db.prepare('DELETE FROM user_tokens WHERE user_id = ?').run(id);
+      this.db.prepare('DELETE FROM user_passkeys WHERE user_id = ?').run(id);
       this.db.prepare('UPDATE devices SET user_id = NULL WHERE user_id = ?').run(id);
       this.db.prepare('UPDATE audit SET user_id = NULL WHERE user_id = ?').run(id);
       this.db.prepare('DELETE FROM users WHERE id = ?').run(id);
@@ -472,6 +499,31 @@ export class RelayStore {
    * pending purchases, and every session. The audit trail stays (it holds no
    * financial data) as a record of the erasure.
    */
+  // --- Passkeys.
+
+  insertPasskey(p: { id: string; userId: string; publicKey: string; counter: number; transports: string[] | null; name: string; at: string }): void {
+    this.db
+      .prepare('INSERT INTO user_passkeys (id, user_id, public_key, counter, transports, name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(p.id, p.userId, p.publicKey, p.counter, p.transports ? JSON.stringify(p.transports) : null, p.name, p.at);
+  }
+
+  passkey(id: string): PasskeyRow | undefined {
+    return this.db.prepare('SELECT * FROM user_passkeys WHERE id = ?').get(id) as PasskeyRow | undefined;
+  }
+
+  passkeysOf(userId: string): PasskeyRow[] {
+    return this.db.prepare('SELECT * FROM user_passkeys WHERE user_id = ? ORDER BY created_at').all(userId) as unknown as PasskeyRow[];
+  }
+
+  passkeyUsed(id: string, counter: number, at: string): void {
+    this.db.prepare('UPDATE user_passkeys SET counter = ?, last_used_at = ? WHERE id = ?').run(counter, at, id);
+  }
+
+  /** Only the owner's own passkey: false when it is not theirs (or does not exist). */
+  deletePasskey(userId: string, id: string): boolean {
+    return Number(this.db.prepare('DELETE FROM user_passkeys WHERE id = ? AND user_id = ?').run(id, userId).changes) > 0;
+  }
+
   // --- Account sync: rows of each person's personal data.
 
   /**

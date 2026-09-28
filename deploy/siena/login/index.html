@@ -21,7 +21,7 @@
       <!-- Sign in -->
       <form id="login" data-view="login" autocomplete="on" novalidate>
         <label for="login-email">Correo</label>
-        <input id="login-email" name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" required maxlength="254" />
+        <input id="login-email" name="email" type="email" autocomplete="username webauthn" inputmode="email" autocapitalize="none" spellcheck="false" required maxlength="254" />
         <label for="login-password">Contraseña</label>
         <div class="password">
           <input id="login-password" name="password" type="password" autocomplete="current-password" required maxlength="256" />
@@ -33,7 +33,12 @@
           <input id="login-code" name="code" type="text" autocomplete="one-time-code" inputmode="numeric" maxlength="14" placeholder="123456" />
           <p class="hint">El código de 6 dígitos de tu app de autenticación, o uno de tus códigos de recuperación.</p>
         </div>
-        <button type="submit">Entrar</button>
+        <button type="submit">Entrar con contraseña</button>
+        <div class="passkey" id="passkey-area" hidden>
+          <p class="or"><span>o</span></p>
+          <button type="button" id="passkey-login" class="secondary">Entrar con Face ID, huella o Windows Hello</button>
+          <p class="hint">Con la llave de acceso que registraste en Mi cuenta. No necesitas escribir tu correo.</p>
+        </div>
         <p class="message" role="alert" aria-live="polite"></p>
         <a href="#forgot" class="link">¿Olvidaste tu contraseña?</a>
       </form>

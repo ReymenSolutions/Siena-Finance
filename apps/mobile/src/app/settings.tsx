@@ -79,29 +79,32 @@ export default function Settings() {
           Ocultar montos muestra $****. Privacidad completa además oculta nombres de cuentas y porcentajes de inversión, y cubre la app en el selector de apps.
         </Text>
         <Divider />
-        <Row style={{ justifyContent: 'space-between' }}>
-          <View style={{ flex: 1 }}>
-            <Text>Iniciar sesión con Face ID / huella</Text>
-            <Text variant="caption" tone="muted">
-              {Platform.OS === 'web'
-                ? bio === false
-                  ? 'Este navegador o equipo no tiene Face ID, huella ni Windows Hello.'
-                  : 'Se pide al abrir Siena en este navegador (Face ID, huella o Windows Hello).'
-                : bio === false
-                  ? 'Configura un código, Face ID o huella en tu teléfono.'
-                  : 'Se pide al abrir Siena. También puedes usar el código del teléfono.'}
-            </Text>
-          </View>
-          <Toggle
-            value={session.prefs.lockEnabled}
-            disabled={!bio}
-            accessibilityLabel="Bloqueo biométrico"
-            onValueChange={async (v) => {
-              if (v && !(await authenticate()).ok) return;
-              session.setPref('lockEnabled', v);
-            }}
+        {Platform.OS === 'web' ? (
+          // Web: Face ID is a passkey on the sign-in page (checked by the server), registered in Mi cuenta.
+          <ListItem
+            title="Entrar con Face ID, huella o Windows Hello"
+            subtitle={session.account ? 'Llaves de acceso de tu cuenta, en la misma pantalla de inicio de sesión' : 'Inicia sesión con tu cuenta para usarlo'}
+            onPress={session.account ? () => router.push('/account') : undefined}
           />
-        </Row>
+        ) : (
+          <Row style={{ justifyContent: 'space-between' }}>
+            <View style={{ flex: 1 }}>
+              <Text>Iniciar sesión con Face ID / huella</Text>
+              <Text variant="caption" tone="muted">
+                {bio === false ? 'Configura un código, Face ID o huella en tu teléfono.' : 'Se pide al abrir Siena. También puedes usar el código del teléfono.'}
+              </Text>
+            </View>
+            <Toggle
+              value={session.prefs.lockEnabled}
+              disabled={!bio}
+              accessibilityLabel="Bloqueo biométrico"
+              onValueChange={async (v) => {
+                if (v && !(await authenticate()).ok) return;
+                session.setPref('lockEnabled', v);
+              }}
+            />
+          </Row>
+        )}
         {Platform.OS !== 'web' ? (
           <>
             <Divider />
@@ -114,7 +117,7 @@ export default function Settings() {
             </Row>
           </>
         ) : null}
-        {session.prefs.lockEnabled ? (
+        {session.prefs.lockEnabled && Platform.OS !== 'web' ? (
           <>
             <Text variant="label" tone="muted">Volver a pedirlo al regresar a Siena</Text>
             <Segmented<LockTimeout>

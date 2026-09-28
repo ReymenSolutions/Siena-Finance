@@ -9,7 +9,7 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['**/node_modules/**', '**/dist/**', '**/dist-web/**', '**/coverage/**', 'apps/mobile/.expo/**'],
+    ignores: ['**/node_modules/**', '**/dist/**', '**/dist-web/**', '**/coverage/**', 'apps/mobile/.expo/**', 'apps/mobile/public/sqljs/**'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

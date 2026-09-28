@@ -1,4 +1,4 @@
-/* global document, window, history */
+/* global document, window, history, PublicKeyCredential */
 // Siena web sign-in. The session lives in an HttpOnly cookie set by the server:
 // this page never sees or stores it. Links from emails carry their token in the
 // URL fragment (#reset=… / #invite=…), which never reaches server logs; it is
@@ -141,6 +141,97 @@ login.addEventListener('submit', (event) => {
     say(login, r.data.message || 'No se pudo iniciar sesión.');
   });
 });
+
+// --- Passkey (Face ID, huella, Windows Hello): on the same screen as the password.
+// The server sends a challenge; the device's authenticator signs it after verifying
+// the person; the server checks the signature with the stored public key.
+const b64urlToBytes = (s) => {
+  const b64 = s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4);
+  return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+};
+const bytesToB64url = (buf) => {
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+function requestOptions(json) {
+  return {
+    ...json,
+    challenge: b64urlToBytes(json.challenge),
+    allowCredentials: (json.allowCredentials || []).map((c) => ({ ...c, id: b64urlToBytes(c.id) })),
+  };
+}
+function assertionJson(cred) {
+  const r = cred.response;
+  return {
+    id: cred.id,
+    rawId: bytesToB64url(cred.rawId),
+    type: cred.type,
+    authenticatorAttachment: cred.authenticatorAttachment || undefined,
+    clientExtensionResults: cred.getClientExtensionResults ? cred.getClientExtensionResults() : {},
+    response: {
+      clientDataJSON: bytesToB64url(r.clientDataJSON),
+      authenticatorData: bytesToB64url(r.authenticatorData),
+      signature: bytesToB64url(r.signature),
+      userHandle: r.userHandle ? bytesToB64url(r.userHandle) : undefined,
+    },
+  };
+}
+
+const passkeyArea = $('#passkey-area');
+const passkeyButton = $('#passkey-login');
+let conditional = null;
+
+async function passkeySignIn(mode) {
+  const start = await post('/passkeys/login/options', {});
+  if (!start.ok) {
+    if (mode === 'modal') say(login, start.data.message || 'No se pudo iniciar con tu llave de acceso.');
+    return;
+  }
+  const controller = new AbortController();
+  if (mode === 'conditional') conditional = controller;
+  let cred;
+  try {
+    cred = await navigator.credentials.get({
+      publicKey: requestOptions(start.data.options),
+      signal: controller.signal,
+      ...(mode === 'conditional' ? { mediation: 'conditional' } : {}),
+    });
+  } catch (e) {
+    // Cancelled or no passkey here: the password stays right there.
+    if (mode === 'modal' && e && e.name !== 'AbortError') say(login, 'No se usó ninguna llave de acceso. Puedes entrar con tu contraseña.', 'info');
+    return;
+  }
+  if (!cred) return;
+  const r = await post('/passkeys/login/verify', { handle: start.data.handle, response: assertionJson(cred) });
+  if (r.ok && r.data.ok) return openApp();
+  say(login, r.data.message || 'No pudimos verificar tu llave de acceso. Intenta de nuevo o entra con tu contraseña.');
+}
+
+if (window.PublicKeyCredential && navigator.credentials) {
+  passkeyArea.hidden = false;
+  passkeyButton.addEventListener('click', () => {
+    if (conditional) conditional.abort();
+    conditional = null;
+    const label = passkeyButton.textContent;
+    passkeyButton.disabled = true;
+    passkeyButton.textContent = 'Verificando…';
+    say(login, '');
+    passkeySignIn('modal')
+      .catch(() => say(login, 'No se pudo conectar. Revisa tu conexión.'))
+      .finally(() => {
+        passkeyButton.disabled = false;
+        passkeyButton.textContent = label;
+      });
+  });
+  // Suggested in the keyboard / autofill when the browser supports it (iPhone, Chrome…).
+  if (PublicKeyCredential.isConditionalMediationAvailable) {
+    PublicKeyCredential.isConditionalMediationAvailable()
+      .then((ok) => ok && !window.location.hash && passkeySignIn('conditional'))
+      .catch(() => undefined);
+  }
+}
 
 // --- Forgot password.
 const forgot = $('#forgot');
