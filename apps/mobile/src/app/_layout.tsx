@@ -11,6 +11,7 @@ import { registerServiceWorker } from '../features/pwa';
 import { installDiag } from '../features/diag';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { SyncAgent } from '../features/sync';
+import { AccountSyncAgent } from '../features/account-sync-agent';
 import { NotificationPopups } from '../features/notifications';
 import { ToastProvider } from '../ui/feedback';
 import { Button, Text } from '../ui/primitives';
@@ -54,6 +55,7 @@ function Gate() {
         <NotificationPopups />
         <InboxSync />
         <SyncAgent />
+        <AccountSyncAgent />
         <AutoPostAgent />
       </ToastProvider>
     </LockGate>

@@ -55,3 +55,23 @@ export async function openStore(name = 'siena.db'): Promise<SqliteStore> {
   migrate(driver);
   return new SqliteStore(driver);
 }
+
+export interface SnapshotOwner {
+  readonly userId: string;
+  readonly workspaceId: string;
+  readonly baseCurrency: string;
+  readonly displayName: string;
+}
+
+/** Web only (db.web.ts): opens a raw SQLite file read from the old browser storage. */
+export async function openSnapshot(_bytes: Uint8Array): Promise<{ store: SqliteStore; owner: SnapshotOwner | null }> {
+  throw new Error('Solo en la versión web');
+}
+
+/** Web only (db.web.ts). */
+export async function readKvSnapshot(_bytes: Uint8Array): Promise<Map<string, string>> {
+  return new Map();
+}
+
+/** Web only (db.web.ts): saves the in-memory copy now. Native writes straight to disk. */
+export async function flushLocalCopies(): Promise<void> {}

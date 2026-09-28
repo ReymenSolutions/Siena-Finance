@@ -7,6 +7,11 @@ import type { LockMethod } from '../features/lock';
 import { lockMethod } from '../features/lock';
 import { pickTextFile } from '../features/pick-file';
 import { forgetDevice } from '../features/shortcuts-relay';
+import type { DataCounts } from '../features/account-sync';
+import { adoptLegacyWebData, legacyAlreadyAdopted, linkNewDevice, previewLegacy, restoreFromAccount, serverStatus } from '../features/account-sync';
+import type { LegacyWebData } from '../features/legacy-web-data';
+import { findLegacyWebData } from '../features/legacy-web-data';
+import { SienaLoader } from '../ui/SienaLoader';
 import { useSession } from '../data/session';
 import { MoneyInput } from '../ui/money';
 import { Banner, Button, Chip, ChipGroup, Field, Input, Row, Screen, Text, Toggle } from '../ui/primitives';
@@ -28,6 +33,67 @@ export default function Onboarding() {
   // Sign-in with Face ID / huella / passcode is on by default when the phone supports it.
   const [method, setMethod] = useState<LockMethod | null>(null);
   const [editedLock, setLock] = useState<boolean | null>(null);
+  // Signed in to an account: first look for its data (the previous version's in this browser, then the server's).
+  const [phase, setPhase] = useState<'checking' | 'legacy' | 'restoring' | 'fresh'>(session.account ? 'checking' : 'fresh');
+  const [legacy, setLegacy] = useState<{ data: LegacyWebData; counts: DataCounts } | null>(null);
+  const [serverRows, setServerRows] = useState(0);
+  const [offline, setOffline] = useState(false);
+
+  const restoreServer = async () => {
+    const account = session.account;
+    if (!account) return setPhase('fresh');
+    let rows = 0;
+    try {
+      rows = (await serverStatus()).rows;
+    } catch {
+      setOffline(true);
+      return setPhase('fresh');
+    }
+    if (rows === 0) return setPhase('fresh');
+    setPhase('restoring');
+    try {
+      if (await restoreFromAccount(session, account)) router.replace('/');
+      else setPhase('fresh');
+    } catch (e) {
+      setError(errorMessage(e, 'No pudimos descargar tus datos. Revisa tu conexión y vuelve a intentar.'));
+      setPhase('fresh');
+    }
+  };
+
+  useEffect(() => {
+    if (phase !== 'checking') return;
+    let cancelled = false;
+    void (async () => {
+      const found = Platform.OS === 'web' ? await findLegacyWebData(session.account?.key ?? null).catch(() => null) : null;
+      if (found && !legacyAlreadyAdopted(found.path)) {
+        const counts = await previewLegacy(found).catch(() => null);
+        if (counts && !cancelled) {
+          setServerRows(await serverStatus().then((st) => st.rows, () => 0));
+          setLegacy({ data: found, counts });
+          return setPhase('legacy');
+        }
+      }
+      if (!cancelled) await restoreServer();
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase]);
+
+  const recoverLegacy = async () => {
+    if (!legacy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await adoptLegacyWebData(session, session.account, legacy.data);
+      router.replace('/');
+    } catch (e) {
+      setError(errorMessage(e, 'No pudimos recuperar los datos anteriores. Siguen guardados en este navegador.'));
+    } finally {
+      setBusy(false);
+    }
+  };
   useEffect(() => {
     if (Platform.OS !== 'web') void lockMethod().then(setMethod);
   }, []);
@@ -41,6 +107,8 @@ export default function Onboarding() {
     try {
       const s = session.services;
       await session.onboard({ displayName: name.trim() || session.account?.name || 'Yo', baseCurrency: currency }, async (ctx) => {
+        // Signed in: what starts here is the account's data from the first row (no migration question).
+        if (session.account) linkNewDevice();
         await s.categories.seedDefaults(ctx);
         if (!withAccounts) return;
         // The name is optional: an empty field (placeholder only) still creates the main account.
@@ -77,6 +145,37 @@ export default function Onboarding() {
     }
   };
 
+  if (phase === 'checking' || phase === 'restoring') {
+    return <SienaLoader label={phase === 'restoring' ? 'Descargando tus datos' : 'Buscando tus datos'} />;
+  }
+
+  if (phase === 'legacy' && legacy) {
+    const c = legacy.counts;
+    const who = session.account?.email ?? '';
+    return (
+      <Screen scroll={false}>
+        <View style={{ flex: 1, justifyContent: 'center', gap: space.lg }}>
+          <Text variant="caption" tone="accent" style={{ letterSpacing: 2 }}>SIENA</Text>
+          <Text variant="title">Encontramos tus datos</Text>
+          <Text tone="muted">
+            Este navegador tiene datos de la versión anterior de Siena: {c.accounts} {c.accounts === 1 ? 'cuenta' : 'cuentas'}, {c.transactions} {c.transactions === 1 ? 'movimiento' : 'movimientos'}
+            {c.budgets ? `, ${c.budgets} presupuestos` : ''}{c.recurring ? `, ${c.recurring} recurrentes` : ''}.
+          </Text>
+          <Text tone="muted">
+            {legacy.data.noAccount ? `No están asociados a ninguna cuenta. Si son tuyos, guárdalos en tu cuenta ${who}; si no, empieza de cero.` : `¿Guardarlos en tu cuenta ${who}?`} Así también los verás en tus otros dispositivos.
+            {serverRows > 0 ? ' Tu cuenta ya tiene datos: se combinarán, sin duplicar lo que sea el mismo registro.' : ''}
+          </Text>
+          <Text variant="caption" tone="faint">No se borra nada de este navegador.</Text>
+        </View>
+        <View style={{ paddingBottom: space.xxl, gap: space.sm }}>
+          {error ? <Banner tone="negative">{error}</Banner> : null}
+          <Button label="Recuperar y guardar en mi cuenta" busy={busy} onPress={() => void recoverLegacy()} />
+          <Button kind="ghost" label="No, empezar sin ellos" disabled={busy} onPress={() => void restoreServer()} />
+        </View>
+      </Screen>
+    );
+  }
+
   if (step === 0) {
     return (
       <Screen scroll={false}>
@@ -88,7 +187,7 @@ export default function Onboarding() {
           </Text>
           <Text tone="faint" variant="caption">
             {session.account
-              ? `Sesión de ${session.account.email}. Tus datos son solo tuyos: si ya usas Siena en otro dispositivo, después de empezar actívala en Sincronización con tu frase secreta.`
+              ? `Sesión de ${session.account.email}. Tus datos se guardan en tu cuenta y los verás en cualquier dispositivo donde inicies sesión.${offline ? ' Ahora no hay conexión: si ya tienes datos en tu cuenta, se combinarán al volver.' : ''}`
               : 'Tus datos se guardan solo en este dispositivo.'}
           </Text>
         </View>

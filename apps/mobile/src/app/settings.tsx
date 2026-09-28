@@ -1,3 +1,4 @@
+import { AccountSyncStatusRow } from '../features/account-sync-status';
 import { formatMinor } from '@siena/domain';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -63,6 +64,7 @@ export default function Settings() {
           subtitle={session.account ? `${session.account.email} · contraseña, verificación en dos pasos, cerrar sesión` : 'Inicia sesión en tu servidor para tener tu propia cuenta'}
           onPress={() => router.push(session.account ? '/account' : '/server')}
         />
+        <AccountSyncStatusRow />
       </Card>
 
       <SectionTitle title="Privacidad y seguridad" />

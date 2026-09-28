@@ -219,15 +219,46 @@ export async function openStore(name = 'siena.db'): Promise<SqliteStore> {
   return new SqliteStore(web.driver);
 }
 
+/** The personal space found in a database copied from elsewhere. */
+export interface SnapshotOwner {
+  readonly userId: string;
+  readonly workspaceId: string;
+  readonly baseCurrency: string;
+  readonly displayName: string;
+}
+
 /**
- * Opens a raw SQLite file (bytes) read-only in memory: used to read the data
- * the previous version kept in the browser's OPFS storage, for migration.
+ * Opens a raw SQLite file (bytes) in memory, apart from the app's own copy:
+ * used to read the data the previous version kept in the browser's OPFS
+ * storage, for migration. Nothing is saved from it.
  */
-export async function openSnapshot(bytes: Uint8Array): Promise<SqliteStore> {
+export async function openSnapshot(bytes: Uint8Array): Promise<{ store: SqliteStore; owner: SnapshotOwner | null }> {
   const SQL = await loadSqlJs();
   const db = new SQL.Database(bytes);
   db.exec('PRAGMA foreign_keys = ON;');
   const driver = driverFor(db, () => undefined, { n: 0 });
   migrate(driver);
-  return new SqliteStore(driver);
+  const row = driver.get(
+    `SELECT w.id AS workspace_id, w.base_currency, w.created_by, u.display_name
+       FROM workspaces w LEFT JOIN users u ON u.id = w.created_by
+      WHERE w.kind = 'PERSONAL' AND w.deleted_at IS NULL ORDER BY w.created_at LIMIT 1`,
+  );
+  const owner = row
+    ? { userId: String(row.created_by), workspaceId: String(row.workspace_id), baseCurrency: String(row.base_currency), displayName: String(row.display_name ?? '') }
+    : null;
+  return { store: new SqliteStore(driver), owner };
+}
+
+/** Key → value of a preferences database copied from the old browser storage. */
+export async function readKvSnapshot(bytes: Uint8Array): Promise<Map<string, string>> {
+  const SQL = await loadSqlJs();
+  const db = new SQL.Database(bytes);
+  try {
+    const rows = db.exec('SELECT key, value FROM storage')[0]?.values ?? [];
+    return new Map(rows.map(([k, v]) => [String(k), String(v ?? '')]));
+  } catch {
+    return new Map();
+  } finally {
+    db.close();
+  }
 }

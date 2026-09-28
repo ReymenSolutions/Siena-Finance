@@ -195,6 +195,21 @@ export async function authCall<T>(path: string, init: { method?: 'GET' | 'POST' 
   });
 }
 
+/**
+ * Account sync (docs/adr/0003): this account's records on the server. The
+ * server decides whose they are from the session; the app never says.
+ */
+export async function dataCall<T>(path: string, init: { method?: 'GET' | 'POST'; body?: unknown; timeoutMs?: number } = {}): Promise<T> {
+  const creds = await readCredentials();
+  if (!creds) throw new RelayError(0, 'Sin conexión con el servidor de Siena');
+  return request<T>(`${creds.relayUrl}/api/data/v1${path}`, {
+    method: init.method ?? 'GET',
+    ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+    timeoutMs: init.timeoutMs ?? 60_000,
+    ...authFor(creds),
+  });
+}
+
 /** A paired phone replaces its own secret (the old one stops working at once). */
 export async function rotateDeviceSecret(): Promise<void> {
   const creds = await readCredentials();

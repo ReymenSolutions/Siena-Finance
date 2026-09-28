@@ -22,6 +22,8 @@ export interface FrequentPrefs {
   readonly custom: readonly CustomFrequent[];
   /** Keys of detected frecuentes the user removed. */
   readonly hidden: readonly string[];
+  /** When they last changed (account sync: the latest change wins). */
+  readonly updatedAt?: string;
 }
 
 const EMPTY: FrequentPrefs = { custom: [], hidden: [] };
@@ -35,10 +37,16 @@ export function readFrequentPrefs(workspaceId: string): FrequentPrefs {
     return {
       custom: Array.isArray(v.custom) ? v.custom.filter((c) => c && typeof c.id === 'string' && typeof c.amount === 'string') : [],
       hidden: Array.isArray(v.hidden) ? v.hidden.filter((h) => typeof h === 'string') : [],
+      ...(typeof v.updatedAt === 'string' ? { updatedAt: v.updatedAt } : {}),
     };
   } catch {
     return EMPTY;
   }
+}
+
+/** Stores them as they are (account sync applies the server's copy with its own date). */
+export function writeFrequentPrefs(workspaceId: string, prefs: FrequentPrefs): void {
+  Storage.setItemSync(keyFor(workspaceId), JSON.stringify(prefs));
 }
 
 export function useFrequentPrefs(workspaceId: string): [FrequentPrefs, (next: FrequentPrefs) => void] {
@@ -47,8 +55,9 @@ export function useFrequentPrefs(workspaceId: string): [FrequentPrefs, (next: Fr
   useFocusEffect(useCallback(() => setState(readFrequentPrefs(workspaceId)), [workspaceId]));
   const save = useCallback(
     (next: FrequentPrefs) => {
-      Storage.setItemSync(keyFor(workspaceId), JSON.stringify(next));
-      setState(next);
+      const stamped = { ...next, updatedAt: new Date().toISOString() };
+      writeFrequentPrefs(workspaceId, stamped);
+      setState(stamped);
     },
     [workspaceId],
   );
