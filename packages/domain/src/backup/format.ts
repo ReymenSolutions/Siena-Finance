@@ -318,3 +318,21 @@ export function parseBackup(json: string): Backup {
   }
   return result.data as unknown as Backup;
 }
+
+/** The schema of one row of each table (account sync validates rows one by one with them). */
+export const BACKUP_ROW_SCHEMAS = {
+  accounts: accountSchema,
+  categories: categorySchema,
+  tags: tagSchema,
+  transactions: transactionSchema,
+  budgets: budgetSchema,
+  recurringRules: ruleSchema,
+  exchangeRates: rateSchema,
+  assets: assetSchema,
+  investmentTransactions: investmentSchema,
+  priceSnapshots: snapshotSchema,
+  notifications: notificationSchema,
+  merchantRules: merchantRuleSchema,
+  transactionImports: importSchema,
+  settings: settingsSchema,
+} as const;

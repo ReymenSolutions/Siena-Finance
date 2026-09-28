@@ -126,6 +126,25 @@ CREATE TABLE IF NOT EXISTS space_invites (
   expires_at TEXT NOT NULL,
   used_at TEXT
 );
+-- Account sync (docs/adr/0003): each person's personal data, one row per record,
+-- tied to the account (never to an id sent by the app). body: the row's JSON,
+-- encrypted with the server key when there is one ('v1.' prefix).
+CREATE TABLE IF NOT EXISTS account_rows (
+  user_id TEXT NOT NULL,
+  tbl TEXT NOT NULL,
+  row_id TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0,
+  seq INTEGER NOT NULL,
+  body TEXT NOT NULL,
+  PRIMARY KEY (user_id, tbl, row_id)
+);
+CREATE INDEX IF NOT EXISTS account_rows_seq ON account_rows (user_id, seq);
+-- Last sequence given per account (a pull asks «everything after N»).
+CREATE TABLE IF NOT EXISTS account_seq (
+  user_id TEXT PRIMARY KEY,
+  seq INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   at TEXT NOT NULL,
@@ -453,7 +472,73 @@ export class RelayStore {
    * pending purchases, and every session. The audit trail stays (it holds no
    * financial data) as a record of the erasure.
    */
-  eraseUserData(userId: string | null, at: string): { vaults: number; spaces: number; devices: number } {
+  // --- Account sync: rows of each person's personal data.
+
+  /**
+   * Stores rows for one account, «latest change wins» per row: a row older
+   * than the stored one is kept out (keptNewer), an identical date is left as
+   * is (unchanged). Every stored row gets the account's next sequence number.
+   */
+  accountRowsPut(
+    userId: string,
+    rows: readonly { tbl: string; rowId: string; updatedAt: string; deleted: boolean; body: string }[],
+  ): { accepted: number; unchanged: number; keptNewer: number; cursor: number } {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      let seq = (this.db.prepare('SELECT seq FROM account_seq WHERE user_id = ?').get(userId) as { seq: number } | undefined)?.seq ?? 0;
+      const current = this.db.prepare('SELECT updated_at FROM account_rows WHERE user_id = ? AND tbl = ? AND row_id = ?');
+      const upsert = this.db.prepare(
+        `INSERT INTO account_rows (user_id, tbl, row_id, updated_at, deleted, seq, body) VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (user_id, tbl, row_id) DO UPDATE SET updated_at = excluded.updated_at, deleted = excluded.deleted, seq = excluded.seq, body = excluded.body`,
+      );
+      let accepted = 0;
+      let unchanged = 0;
+      let keptNewer = 0;
+      for (const r of rows) {
+        const here = current.get(userId, r.tbl, r.rowId) as { updated_at: string } | undefined;
+        if (here && here.updated_at > r.updatedAt) {
+          keptNewer++;
+          continue;
+        }
+        if (here && here.updated_at === r.updatedAt) {
+          unchanged++;
+          continue;
+        }
+        seq += 1;
+        upsert.run(userId, r.tbl, r.rowId, r.updatedAt, r.deleted ? 1 : 0, seq, r.body);
+        accepted++;
+      }
+      this.db.prepare('INSERT INTO account_seq (user_id, seq) VALUES (?, ?) ON CONFLICT (user_id) DO UPDATE SET seq = excluded.seq').run(userId, seq);
+      this.db.exec('COMMIT');
+      return { accepted, unchanged, keptNewer, cursor: seq };
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  /** Rows of one account stored after `since` (its sequence), oldest first. */
+  accountRowsSince(userId: string, since: number, limit: number): { tbl: string; row_id: string; updated_at: string; deleted: number; seq: number; body: string }[] {
+    return this.db
+      .prepare('SELECT tbl, row_id, updated_at, deleted, seq, body FROM account_rows WHERE user_id = ? AND seq > ? ORDER BY seq LIMIT ?')
+      .all(userId, since, limit) as { tbl: string; row_id: string; updated_at: string; deleted: number; seq: number; body: string }[];
+  }
+
+  /** How much one account has stored (to tell a new device and to verify a migration). */
+  accountRowsStatus(userId: string): { rows: number; cursor: number; tables: Record<string, number> } {
+    const tables = Object.fromEntries(
+      (this.db.prepare('SELECT tbl, COUNT(*) AS n FROM account_rows WHERE user_id = ? GROUP BY tbl').all(userId) as { tbl: string; n: number }[]).map((r) => [r.tbl, Number(r.n)]),
+    );
+    const cursor = (this.db.prepare('SELECT seq FROM account_seq WHERE user_id = ?').get(userId) as { seq: number } | undefined)?.seq ?? 0;
+    return { rows: Object.values(tables).reduce((a, b) => a + b, 0), cursor, tables };
+  }
+
+  /** Ids of the rows one account has (to verify that a migration arrived complete). */
+  accountRowIds(userId: string): Set<string> {
+    return new Set((this.db.prepare('SELECT tbl, row_id FROM account_rows WHERE user_id = ?').all(userId) as { tbl: string; row_id: string }[]).map((r) => `${r.tbl}:${r.row_id}`));
+  }
+
+  eraseUserData(userId: string | null, at: string): { vaults: number; spaces: number; devices: number; rows: number } {
     const personal = userId === null ? '' : (this.user(userId)?.personal_space ?? null);
     this.db.exec('BEGIN IMMEDIATE');
     try {
@@ -470,8 +555,11 @@ export class RelayStore {
       this.db.prepare(`DELETE FROM inbox WHERE integration_id IN (SELECT id FROM integrations WHERE device_id IN (${mine}))`).run(userId);
       this.db.prepare(`UPDATE integrations SET revoked_at = COALESCE(revoked_at, ?) WHERE device_id IN (${mine})`).run(at, userId);
       const devices = Number(this.db.prepare('UPDATE devices SET revoked_at = ?, push_token = NULL WHERE space_id IS NULL AND user_id IS ? AND revoked_at IS NULL').run(at, userId).changes);
+      // The account's synced data (its personal records on the server).
+      const rows = userId === null ? 0 : Number(this.db.prepare('DELETE FROM account_rows WHERE user_id = ?').run(userId).changes);
+      if (userId !== null) this.db.prepare('DELETE FROM account_seq WHERE user_id = ?').run(userId);
       this.db.exec('COMMIT');
-      return { vaults, spaces: owned.length, devices };
+      return { vaults, spaces: owned.length, devices, rows };
     } catch (error) {
       this.db.exec('ROLLBACK');
       throw error;

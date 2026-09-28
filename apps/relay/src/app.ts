@@ -1,12 +1,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { MarketDataProvider } from '@siena/domain';
-import { formatMoneyLabel, isDomainError, parseMoney, parseShortcutEvent, vaultEnvelopeSchema } from '@siena/domain';
+import { ACCOUNT_TABLES, checkAccountRow, formatMoneyLabel, isDomainError, parseMoney, parseShortcutEvent, vaultEnvelopeSchema } from '@siena/domain';
 import { z } from 'zod';
 import type { AiEngine } from './ai';
 import { AiRefusal } from './ai';
 import { RateLimiter } from './rate-limit';
 import { hashSecret, newId, newSecret, sameHash } from './security';
 import { AccountError, createAccounts, parseCredentials, publicUser } from './account-routes';
+import { openSecret, sealSecret } from './accounts';
 import type { SendMail } from './mailer';
 import { clearSessionCookie, describeUserAgent, readCookie, serializeSessionCookie, sessionCookieName } from './web-auth';
 import type { DeviceRow, IntegrationRow, RelayStore, UserRow } from './store';
@@ -96,10 +97,16 @@ const MAX_BODY = 4 * 1024;
 const PREFIX = '/api/shortcuts/v1';
 const MARKET = '/api/market/v1';
 const AI = '/api/ai/v1';
+const DATA = '/api/data/v1';
 const SYNC = '/api/sync/v1';
 const AUTH = '/api/auth/v1';
 const eraseBody = z.object({ confirm: z.literal('ELIMINAR') });
 const VAULT_MAX = 25 * 1024 * 1024;
+/** Account sync: one push carries at most this many rows and bytes; each row at most 64 KB. */
+const DATA_MAX_BODY = 12 * 1024 * 1024;
+const DATA_MAX_ROWS = 2000;
+const DATA_ROW_MAX = 64 * 1024;
+const DATA_PAGE = 1000;
 const vaultBody = z.object({ baseVersion: z.number().int().min(1).nullable(), envelope: vaultEnvelopeSchema });
 const joinBody = z.object({ code: z.string().regex(/^inv_[A-Za-z0-9_-]{43}$/), name: z.string().trim().min(1).max(60) });
 const INVITE_TTL_MS = 7 * 86_400_000;
@@ -157,6 +164,19 @@ const integrationBody = z.object({
 });
 const integrationPatch = z.object({ saveLocation: z.boolean().optional(), notify: z.boolean().optional() });
 const pushBody = z.object({ expoPushToken: z.string().regex(/^(Expo|Exponent)PushToken\[[A-Za-z0-9_-]{10,100}\]$/).nullable(), discreet: z.boolean().optional() });
+const dataPushBody = z.object({
+  rows: z
+    .array(
+      z.object({
+        table: z.enum(ACCOUNT_TABLES),
+        id: z.string().min(1).max(64),
+        updatedAt: z.string().min(10).max(40),
+        deleted: z.boolean(),
+        row: z.unknown(),
+      }),
+    )
+    .max(DATA_MAX_ROWS),
+});
 const ackBody = z.object({ ids: z.array(z.string().uuid()).max(200) });
 
 function parse<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
@@ -241,6 +261,17 @@ export function createRelay(options: RelayOptions) {
     secretKey: options.secretKey ?? null,
     breachCheck: !!options.breachCheck,
   });
+
+  // Account sync rows are encrypted at rest with the server key when there is one
+  // (disks and backups of the server never hold them in clear). 'p.' marks rows
+  // stored before a key was configured.
+  const dataKey = options.secretKey ?? null;
+  const sealRow = (json: string): string => (dataKey ? sealSecret(json, dataKey) : `p.${json}`);
+  const openRow = (body: string): string => {
+    if (body.startsWith('p.')) return body.slice(2);
+    if (!dataKey) throw new HttpError(500, 'server_key_missing', 'Este servidor perdió la clave con la que cifró los datos (SIENA_SECRET_KEY)');
+    return openSecret(body, dataKey);
+  };
 
   const secretMatches = (device: DeviceRow, secret: string): boolean => {
     const h = hashSecret(secret);
@@ -654,6 +685,48 @@ export function createRelay(options: RelayOptions) {
         events: events.map((e) => ({ id: e.id, at: e.at, action: e.action, device: e.device_label ?? e.device_name ?? null, you: e.device_id === device.id })),
         cursor: events.at(-1)?.id ?? after,
       });
+    }
+
+    // --- Account sync (docs/adr/0003): the server keeps each person's records.
+    // The account is always the session's; ids or users sent by the app are never trusted.
+    if (path.startsWith(`${DATA}/`)) {
+      if (!device.user_id || device.space_id) throw new HttpError(403, 'forbidden', 'Inicia sesión con tu cuenta para guardar tus datos en el servidor');
+      if (!limiter.allow(`data:${device.id}`, limits.syncPerDeviceMinute * 3, 60_000)) throw new HttpError(429, 'rate_limited', 'Demasiadas sincronizaciones seguidas');
+      const userId = device.user_id;
+      if (path === `${DATA}/status` && method === 'GET') return send(res, 200, store.accountRowsStatus(userId));
+      if (path === `${DATA}/rows` && method === 'GET') {
+        const since = Number(url.searchParams.get('since') ?? '0');
+        if (!Number.isInteger(since) || since < 0) throw new HttpError(400, 'invalid_payload', 'Cursor inválido');
+        const page = store.accountRowsSince(userId, since, DATA_PAGE + 1);
+        const more = page.length > DATA_PAGE;
+        const rows = page.slice(0, DATA_PAGE).map((r) => ({
+          table: r.tbl,
+          id: r.row_id,
+          updatedAt: r.updated_at,
+          deleted: r.deleted === 1,
+          row: JSON.parse(openRow(r.body)) as unknown,
+        }));
+        return send(res, 200, { rows, cursor: page.slice(0, DATA_PAGE).at(-1)?.seq ?? since, more });
+      }
+      if (path === `${DATA}/rows` && method === 'POST') {
+        const body = parse(dataPushBody, await readJson(req, DATA_MAX_BODY));
+        const prepared = body.rows.map((r) => {
+          const problem = checkAccountRow(r);
+          const json = JSON.stringify(r.row);
+          if (problem || json.length > DATA_ROW_MAX) throw new HttpError(400, 'invalid_payload', `Registro inválido (${r.table} ${r.id.slice(0, 12)}): ${problem ?? 'demasiado grande'}`);
+          return { tbl: r.table, rowId: r.id, updatedAt: r.updatedAt, deleted: r.deleted, body: sealRow(json) };
+        });
+        const result = store.accountRowsPut(userId, prepared);
+        return send(res, 200, result);
+      }
+      // Which of these rows the server has (a migration checks it before calling itself done).
+      if (path === `${DATA}/verify` && method === 'POST') {
+        const b = parse(z.object({ keys: z.array(z.string().max(90)).max(50_000) }), await readJson(req, DATA_MAX_BODY));
+        const have = store.accountRowIds(userId);
+        const missing = b.keys.filter((k) => !have.has(k));
+        return send(res, 200, { missing: missing.slice(0, 200), missingCount: missing.length });
+      }
+      throw new HttpError(404, 'not_found', 'No encontrado');
     }
 
     // --- Encrypted sync (Alpha 0.5): opaque envelopes, optimistic versions.

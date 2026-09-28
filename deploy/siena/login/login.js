@@ -98,6 +98,16 @@ function checkNewPassword(form) {
   return null;
 }
 
+// The app skips its device lock (Face ID…) right after this: you just proved who you are.
+function openApp() {
+  try {
+    sessionStorage.setItem('siena.justSignedIn', String(Date.now()));
+  } catch {
+    // Without it the app simply asks for the device lock as usual.
+  }
+  window.location.replace('/');
+}
+
 // --- Sign in (with a second step when the account has it).
 const login = $('#login');
 login.addEventListener('submit', (event) => {
@@ -110,7 +120,7 @@ login.addEventListener('submit', (event) => {
     const r = await post('/login', body);
     if (r.ok && r.data.ok) {
       login.reset();
-      window.location.replace('/');
+      openApp();
       return;
     }
     if (r.ok && r.data.twoFactor) {
@@ -175,7 +185,7 @@ invite.addEventListener('submit', (event) => {
     const r = await post('/invites/accept', { token: inviteToken, name: invite.name.value.trim(), password: invite.password.value });
     if (r.ok) {
       invite.reset();
-      window.location.replace('/');
+      openApp();
       return;
     }
     say(invite, r.data.message || 'No se pudo crear tu cuenta.');

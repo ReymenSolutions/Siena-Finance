@@ -66,4 +66,5 @@ export * from './imports/statement-service';
 export * from './market/provider';
 export * from './market/service';
 export * from './sync/envelope';
+export * from './sync/account-rows';
 export { serializeCalls } from './shared/serialize';

@@ -78,6 +78,22 @@ export async function authenticate(mode: 'biometric' | 'device' = 'device'): Pro
 type LockState = 'locked' | 'entering' | 'open';
 
 /**
+ * Web: the sign-in page (email and password) leaves a short-lived mark just
+ * before opening the app. Read once per page load: the device lock is not
+ * asked right after a sign-in, only the next times (session already open).
+ */
+const JUST_SIGNED_IN = (() => {
+  if (Platform.OS !== 'web' || typeof sessionStorage === 'undefined') return false;
+  try {
+    const at = Number(sessionStorage.getItem('siena.justSignedIn'));
+    sessionStorage.removeItem('siena.justSignedIn');
+    return Number.isFinite(at) && at > 0 && Date.now() - at < 2 * 60_000;
+  } catch {
+    return false;
+  }
+})();
+
+/**
  * Login screen (spec §54): Siena opens on a greeting and asks for Face ID /
  * Touch ID / huella or the phone's passcode; after unlocking, the SIENA loader
  * plays while the ledger appears. While locked, and while the app is in the
@@ -92,9 +108,11 @@ export function LockGate({ children }: { children: ReactNode }) {
   const { prefs, user } = useSession();
   const enabled = prefs.lockEnabled;
   const relockAfter = lockTimeoutMs(prefs.lockTimeout);
-  const [state, setState] = useState<LockState>(enabled ? 'locked' : 'open');
+  // Just signed in with email and password: that already proved who you are, so it opens
+  // without Face ID this time (it is still asked after the usual time in the background).
+  const [state, setState] = useState<LockState>(enabled && !JUST_SIGNED_IN ? 'locked' : 'open');
   // Nothing financial is rendered (not even under the lock screen) until the first unlock.
-  const [everOpened, setEverOpened] = useState(!enabled);
+  const [everOpened, setEverOpened] = useState(!enabled || JUST_SIGNED_IN);
   const [covered, setCovered] = useState(false);
   const [method, setMethod] = useState<LockMethod>(NONE);
   const [busy, setBusy] = useState(false);
