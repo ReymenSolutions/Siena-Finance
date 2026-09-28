@@ -11,6 +11,7 @@ import { readOnlySpaces } from './space-roles';
 import type { AccountRef } from '../features/shortcuts-relay';
 import { resolveLocalAccount } from './account';
 import { isStorageBusy, requestStorage } from '../features/web-storage';
+import { diag } from '../features/diag';
 
 type Status = 'loading' | 'onboarding' | 'ready' | 'error';
 
@@ -86,22 +87,29 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     (async () => {
       // First: whose data this is (each account has its own local database and settings).
+      diag('arranque');
       const { account: localAccount, dbName } = await resolveLocalAccount();
+      diag('cuenta', localAccount ? 'con cuenta' : 'sin cuenta');
       setAccount(localAccount);
       const store = await openStore(dbName);
+      diag('base abierta');
       storeRef.current = store;
       // One operation at a time: a background sync can never interleave with a save (docs/security.md §34).
       setServices(serializeCalls(createServices({ store, identity: store, ids: uuidv7Generator, clock: systemClock }), PURE_SERVICE_METHODS));
       const loaded = await readPrefsAsync();
+      diag('preferencias leídas');
       setPrefs(loaded);
       if (!loaded.userId || !loaded.workspaceId) {
+        diag('bienvenida (sin datos en este navegador)');
         setStatus('onboarding');
         return;
       }
       await enter(loaded.userId, loaded.workspaceId);
+      diag('datos listos');
     })().then(() => {
       askedOtherTab.current = false;
     }, async (e: unknown) => {
+      diag('no se pudo abrir', e);
       // Web: another tab holds the local files. Ask it to let go, then open again (once per attempt).
       if (Platform.OS === 'web' && isStorageBusy(e) && !askedOtherTab.current) {
         askedOtherTab.current = true;

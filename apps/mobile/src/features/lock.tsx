@@ -11,6 +11,7 @@ import { Button, Text } from '../ui/primitives';
 import { SienaLogo } from '../ui/Logo';
 import { SienaLoader } from '../ui/SienaLoader';
 import { space, usePalette } from '../ui/theme';
+import { diag } from './diag';
 import { webAuthenticate, webLockSupported } from './web-lock';
 
 /** How long the SIENA loader shows after a successful unlock. */
@@ -109,10 +110,14 @@ export function LockGate({ children }: { children: ReactNode }) {
     setMessage(null);
     try {
       const result = await authenticate(mode);
+      diag(result.ok ? 'desbloqueo correcto' : 'desbloqueo cancelado o fallido');
       if (result.ok) {
         setEverOpened(true);
         setState('entering');
-        enterTimer.current = setTimeout(() => setState('open'), ENTER_MS);
+        enterTimer.current = setTimeout(() => {
+          diag('mostrando la app');
+          setState('open');
+        }, ENTER_MS);
       } else {
         setMessage(result.message);
       }

@@ -8,6 +8,8 @@ import { LockGate } from '../features/lock';
 import { AutoPostAgent } from '../features/auto-post';
 import { InboxSync } from '../features/inbox-sync';
 import { registerServiceWorker } from '../features/pwa';
+import { installDiag } from '../features/diag';
+import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { installStorageGuard, takeStorageHere, useStorageReleased } from '../features/web-storage';
 import { SyncAgent } from '../features/sync';
 import { NotificationPopups } from '../features/notifications';
@@ -17,6 +19,7 @@ import { SienaLoader } from '../ui/SienaLoader';
 import { usePalette } from '../ui/theme';
 
 registerServiceWorker();
+installDiag();
 installStorageGuard();
 
 function Gate() {
@@ -74,10 +77,12 @@ function Gate() {
 
 export default function RootLayout() {
   return (
-    <SafeAreaProvider>
-      <SessionProvider>
-        <Gate />
-      </SessionProvider>
-    </SafeAreaProvider>
+    <ErrorBoundary>
+      <SafeAreaProvider>
+        <SessionProvider>
+          <Gate />
+        </SessionProvider>
+      </SafeAreaProvider>
+    </ErrorBoundary>
   );
 }

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Siena · Diagnóstico</title>
+    <style>
+      :root { color-scheme: light dark; --bg: #f7f5f0; --fg: #1a1a1a; --muted: #6b6b6b; --card: #ffffff; --accent: #5a7d00; }
+      @media (prefers-color-scheme: dark) { :root { --bg: #0b0d0e; --fg: #f2f2f2; --muted: #a1a1aa; --card: #16191b; --accent: #b8f23a; } }
+      body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 -apple-system, system-ui, sans-serif; }
+      main { max-width: 640px; margin: 0 auto; padding: 16px; }
+      h1 { font-size: 20px; margin: 8px 0 4px; }
+      h2 { font-size: 15px; margin: 20px 0 6px; }
+      p { color: var(--muted); margin: 4px 0; }
+      .card { background: var(--card); border-radius: 12px; padding: 12px; overflow-x: auto; }
+      pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: 12px/1.45 ui-monospace, Menlo, monospace; }
+      button { font: inherit; border: 0; border-radius: 10px; padding: 10px 14px; background: var(--accent); color: #0b0d0e; font-weight: 600; margin: 4px 8px 0 0; }
+      a { color: var(--accent); }
+    </style>
+    <script src="/diag.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <h1>Diagnóstico de Siena</h1>
+      <p>Esta página no abre tus datos. Muestra qué soporta este navegador y los últimos pasos que Siena registró aquí (sin montos ni nombres). Toma una captura y compártela con quien administra tu Siena.</p>
+      <h2>Navegador</h2>
+      <div class="card"><pre id="env">…</pre></div>
+      <h2>Almacenamiento</h2>
+      <div class="card"><pre id="opfs">…</pre></div>
+      <h2>Últimos pasos (más reciente arriba)</h2>
+      <div class="card"><pre id="log">…</pre></div>
+      <button id="clear" type="button">Borrar registro</button>
+      <button id="open" type="button">Abrir Siena</button>
+    </main>
+  </body>
+</html>

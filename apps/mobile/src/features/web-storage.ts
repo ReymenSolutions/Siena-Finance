@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
+import { diag } from './diag';
 
 /**
  * Web only: the local database lives in the browser's private files (OPFS),
@@ -9,8 +10,7 @@ import { Platform } from 'react-native';
  *   the one holding them releases the files and shows «Siena se abrió en
  *   otra pestaña» with «Usar aquí» (like WhatsApp Web).
  * - Coming back from another app, Siena checks that its database still
- *   answers; if the browser left it stuck, the page reloads instead of
- *   staying frozen or black.
+ *   answers and records it (diagnostics, /diag.html).
  *
  * Everything here is asynchronous on purpose: in WebKit (every iPhone
  * browser) the database worker needs the page's thread to open files, so it
@@ -76,6 +76,7 @@ export function requestStorage(timeoutMs = 4000): Promise<boolean> {
       }
     }
     ch.addEventListener('message', onMessage);
+    diag('pidiendo los datos a otra pestaña');
     ch.postMessage({ type: 'take', from: myId });
   });
 }
@@ -95,7 +96,9 @@ export function installStorageGuard(): void {
     channel = new BroadcastChannel('siena-storage');
     channel.addEventListener('message', (event: MessageEvent) => {
       if (event.data?.type !== 'take' || event.data.from === myId || released) return;
+      diag('otra pestaña pidió los datos');
       void release().then((ok) => {
+        diag(ok ? 'datos cedidos a otra pestaña' : 'no se pudieron ceder los datos');
         if (!ok) return;
         setReleased(true);
         channel?.postMessage({ type: 'released', to: event.data.from });
@@ -107,9 +110,11 @@ export function installStorageGuard(): void {
     if (document.visibilityState !== 'visible' || released) return;
     const c = control();
     if (!c) return;
+    const started = Date.now();
     const timeout = new Promise<'timeout'>((r) => setTimeout(() => r('timeout'), 8000));
     void Promise.race([c('sienaPing').then(() => 'ok' as const, () => 'ok' as const), timeout]).then((r) => {
-      if (r === 'timeout') window.location.reload();
+      // Recorded only: reloading here could interrupt a page that is simply busy.
+      diag(r === 'ok' ? `base responde (${Date.now() - started} ms)` : 'la base no responde');
     });
   });
 }
