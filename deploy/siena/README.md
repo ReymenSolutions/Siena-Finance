@@ -26,8 +26,8 @@ chmod 600 deploy/siena/.env
 
 Edita `deploy/siena/.env`:
 
-1. `SIENA_PUBLIC_ORIGIN=https://siena.reymen.mx`
-2. `SIENA_SECRET_KEY=` el resultado de `openssl rand -base64 32` (activa la verificación en dos pasos).
+1. `SIENA_PUBLIC_ORIGIN=https://siena.reymen.mx` (obligatorio para entrar con Face ID / llaves de acceso: su dominio es el de las passkeys).
+2. `SIENA_SECRET_KEY=` el resultado de `openssl rand -base64 32`. Cifra en reposo los datos de cada cuenta y las semillas de la verificación en dos pasos. **Guárdala también fuera del VPS**: sin ella, los datos guardados en el servidor no se pueden leer (docs/adr/0003).
 3. Correo (recomendado, para «¿Olvidaste tu contraseña?», invitaciones y avisos): `SIENA_SMTP_URL=smtps://usuario:contraseña@smtp.tu-proveedor.com:465` y `SIENA_MAIL_FROM="Siena <no-reply@tu-dominio>"`. Sirve cualquier proveedor con SMTP (el de tu dominio, Gmail con contraseña de aplicación, Brevo, Amazon SES…). Sin correo, el administrador genera y comparte los enlaces desde la app.
 4. Opcionales: `ANTHROPIC_API_KEY` (IA) y `SIENA_MARKET_FINNHUB_KEY` (precios en tiempo real).
 
@@ -271,6 +271,7 @@ El script hace `git pull` y `docker compose … up -d --build`, agrega `docker-c
 
 - **Tu contraseña:** en la app, **Mi cuenta → Contraseña** (se cierran tus demás sesiones). Si la olvidaste, «¿Olvidaste tu contraseña?» en la página de inicio de sesión, o pide a otro administrador un enlace desde **Usuarios**.
 - **Sin acceso de ningún administrador:** crea otro con `create-user … --admin` (paso 3).
-- **`SIENA_SECRET_KEY`:** no la cambies: las verificaciones en dos pasos activas dejarían de funcionar (cada persona tendría que desactivarla con un código de recuperación y volver a activarla).
+- **`SIENA_SECRET_KEY`:** no la cambies una vez que haya datos: las filas de cada cuenta guardadas en el servidor quedarían ilegibles y las verificaciones en dos pasos activas dejarían de funcionar (cada persona tendría que desactivarla con un código de recuperación y volver a activarla). Si se filtró, cámbiala **antes** de que se sincronicen datos o planea la migración (no hay rotación automática todavía).
+- **Otro proxy delante:** `/api/data/` recibe envíos de hasta 12 MB (el nginx de `siena-web` permite 13 MB); si tu proxy limita el cuerpo, súbelo para esa ruta.
 - **Claves de Anthropic o Finnhub:** rótalas en su consola, actualiza `.env` y reinicia.
 - **Token de un Atajo:** en la app, Integraciones → Regenerar token (el anterior deja de servir al instante).

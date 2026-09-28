@@ -6,12 +6,12 @@
 
 ### Arquitectura real (lo que hay que proteger)
 
-Siena es **local-first**: el libro contable completo vive en el dispositivo (SQLite en iPhone; en la web, SQLite sobre el almacenamiento privado del navegador). El servidor propio (`deploy/siena`) **no guarda el ledger en claro**. Contiene:
+Desde ADR 0003, **el servidor es la fuente de verdad de los datos de cada cuenta**: guarda las filas de su espacio personal, cifradas en reposo con la clave del servidor (`SIENA_SECRET_KEY`, AES-256-GCM). Cada dispositivo conserva una copia que funciona sin conexión (SQLite en iPhone; en la web, SQLite en memoria guardado en IndexedDB) y se sincroniza por fila. Los espacios compartidos siguen como sobres cifrados de extremo a extremo (ADR 0002). Contiene:
 
 | Componente | Qué guarda | Quién accede |
 | --- | --- | --- |
 | `siena-web` (nginx) | Solo el código de la app web (sin datos) | Quien inicie sesión |
-| `siena-relay` (Node) | Dispositivos y sesiones (hash), integraciones de Atajos (token en hash), buzón de compras pendientes (≤30 días), sobres cifrados de sincronización (el servidor no tiene la llave), auditoría sin datos financieros | Dispositivos emparejados, sesiones web, tokens de Atajos (solo `POST` de compras) |
+| `siena-relay` (Node) | Dispositivos y sesiones (hash), integraciones de Atajos (token en hash), buzón de compras pendientes (≤30 días), filas del espacio personal de cada cuenta (cifradas con la clave del servidor), llaves de acceso (solo la llave pública), sobres cifrados de espacios compartidos (el servidor no tiene la llave), auditoría sin datos financieros | Dispositivos emparejados, sesiones web, tokens de Atajos (solo `POST` de compras) |
 | Proveedores externos | Anthropic (IA, opcional), Finnhub/Yahoo Finance/Stooq/Frankfurter (precios) | Solo el relay, con claves del servidor |
 
 `infra/postgres` es el esquema preparado para un futuro servidor multiusuario; **no se despliega hoy**.
@@ -20,7 +20,8 @@ Siena es **local-first**: el libro contable completo vive en el dispositivo (SQL
 
 | Activo | Dónde vive | Impacto si se filtra |
 | --- | --- | --- |
-| Información financiera | Dispositivos; cifrada en el servidor | Alto (privacidad) |
+| Información financiera | Servidor (cifrada con `SIENA_SECRET_KEY`) y copia en cada dispositivo | Alto (privacidad) |
+| `SIENA_SECRET_KEY` | `.env` del VPS, solo en el relay | Crítico: descifra los datos de todas las cuentas y los TOTP |
 | Llaves de sincronización / secretos de espacios | Llavero del dispositivo | Alto: descifran los sobres |
 | Sesiones web y credenciales de dispositivo | Cookie HttpOnly / llavero; hash en el servidor | Alto: acceso a IA, sync, buzón |
 | Tokens de Atajos | Atajo del iPhone; hash en el servidor | Medio: solo pueden **crear** compras |
@@ -60,7 +61,8 @@ Siena es **local-first**: el libro contable completo vive en el dispositivo (SQL
 | Invitado a un espacio | Secreto de dispositivo limitado a ese espacio | Llavero / navegador; hash en el servidor | Hasta que lo quiten o salga |
 | Atajo de iOS | Token `sst_` (256 bits) | Dentro del Atajo; hash en el servidor | Hasta revocarlo o regenerarlo |
 
-- **Cuentas por persona.** Cada usuario inicia sesión con su correo y su contraseña; todo lo que el servidor guarda queda ligado a su cuenta: sus sesiones y teléfonos, su espacio personal cifrado (cada cuenta tiene el suyo), sus integraciones, sus alertas. En el navegador y en el teléfono, **cada cuenta abre su propia base de datos local y sus propias preferencias** (`siena-<cuenta>.db`, `siena-kv-<cuenta>`): dos personas en el mismo equipo no ven los datos de la otra. Un administrador invita, desactiva o elimina cuentas y genera enlaces de restablecimiento, pero **no puede leer las finanzas de nadie** (siguen cifradas de extremo a extremo con la frase de sincronización de cada quien).
+- **Cuentas por persona.** Cada usuario inicia sesión con su correo y su contraseña; todo lo que el servidor guarda queda ligado a su cuenta: sus sesiones y teléfonos, su espacio personal cifrado (cada cuenta tiene el suyo), sus integraciones, sus alertas. En el navegador y en el teléfono, **cada cuenta abre su propia base de datos local y sus propias preferencias** (`siena-<cuenta>.db`, `siena-kv-<cuenta>`): dos personas en el mismo equipo no ven los datos de la otra. Un administrador invita, desactiva o elimina cuentas y genera enlaces de restablecimiento; la app no le da ninguna forma de ver las finanzas de otra cuenta. Aun así, las filas guardadas en el servidor se cifran con la clave del servidor, **no de extremo a extremo**: quien controle el VPS y su `.env` podría leerlas (ADR 0003).
+- **Datos por cuenta en el servidor (`/api/data/v1`).** La cuenta sale siempre de la sesión autenticada, nunca de un id enviado por la app; las credenciales de invitados a espacios compartidos reciben 403. Cada fila se valida con Zod, con límites de cantidad y tamaño; el servidor solo acepta un cambio más reciente que el guardado.
 - **Contraseñas.** Solo su hash **scrypt** (N=2¹⁷, r=8, p=1, sal de 16 bytes), con verificación en tiempo constante y como máximo 4 en paralelo (una ráfaga no agota la memoria). Política según NIST SP 800-63B: al menos 12 caracteres, hasta 256, se aceptan frases y cualquier carácter; se rechazan contraseñas comunes o que contengan el correo o el nombre, y (opcional, activado por defecto) las que aparecen en filtraciones conocidas vía Have I Been Pwned con **k-anonimato** (solo salen 5 caracteres del SHA-1). Sin reglas de composición ni caducidad forzada.
 - **Sin enumeración de cuentas.** Correo inexistente, contraseña incorrecta, cuenta desactivada o bloqueada: la misma respuesta («Correo o contraseña incorrectos.») tras el mismo trabajo scrypt. «¿Olvidaste tu contraseña?» responde siempre lo mismo.
 - **Bloqueo por cuenta con retroceso:** 5 fallos (contraseña o código) → 15 min, y el doble en cada bloqueo siguiente hasta 24 h; se avisa por correo al titular. Se suma al bloqueo por IP (5 fallos → 15 min) y al freno global (30 fallos/hora → un intento cada 5 s). nginx limita a 10 por minuto por IP el inicio de sesión, el de teléfonos, los enlaces de restablecimiento y las invitaciones.
@@ -73,7 +75,8 @@ Siena es **local-first**: el libro contable completo vive en el dispositivo (SQL
 - **Sin fijación de sesión:** cada inicio de sesión crea un token nuevo; se ignora cualquier cookie previa.
 - Todo intento, bloqueo y cambio de cuenta queda en la auditoría (sin secretos) y aparece en las alertas de seguridad de su titular.
 - **Cierre de sesión** invalida en el servidor y borra la cookie. **Sesiones activas** (Configuración) lista teléfonos y navegadores y permite cerrar cualquiera al instante.
-- **En el dispositivo:** bloqueo con Face ID / huella en iPhone y Android, y en la web con **WebAuthn** (Face ID, Touch ID, huella o Windows Hello del propio equipo, con verificación de usuario obligatoria). Hasta el primer desbloqueo la app no se monta: los saldos no existen en la página, ni siquiera debajo de la pantalla de bloqueo. Modo privacidad sin cambios.
+- **Llaves de acceso (passkeys, WebAuthn):** en la misma pantalla que la contraseña, «Entrar con Face ID, huella o Windows Hello». El servidor emite un desafío de un solo uso (5 min), exige verificación de usuario y credencial *discoverable*, comprueba que el `userHandle` sea el dueño de la llave y el contador, y crea **la misma sesión** que la contraseña: Face ID desbloquea una credencial del servidor, no es una identidad aparte. Solo se guarda la llave pública. Registrar una llave exige sesión **y** la contraseña actual; se ven y se quitan en Mi cuenta. Mismo límite de intentos y mismo mensaje genérico que la contraseña; se audita y se avisa (`PASSKEY_ADDED`/`PASSKEY_REMOVED`). Relying party = dominio de `SIENA_PUBLIC_ORIGIN` (sin él, las rutas responden 503).
+- **En el dispositivo:** bloqueo con Face ID / huella en iPhone y Android (nativo). En la web se quitó el bloqueo local por WebAuthn: ahora Face ID se usa para iniciar sesión con passkey. Modo privacidad sin cambios.
 
 ## 3. Autorización (sin IDOR)
 
@@ -139,7 +142,7 @@ Siena es **local-first**: el libro contable completo vive en el dispositivo (SQL
 
 - Notificaciones push **discretas por defecto** («Tienes un gasto nuevo para revisar»), sin montos ni comercios; se pueden desactivar en Ajustes.
 - La IA recibe solo lo necesario (texto escrito, foto del recibo o un resumen) y nada se guarda.
-- **Eliminar mis datos** (Configuración): en el dispositivo borra todas las filas y hace `VACUUM`, más llaves y preferencias; con «También el servidor» borra copias cifradas, espacios creados, integraciones, buzón y todas las sesiones. La auditoría del servidor se conserva 1 año y no contiene datos financieros.
+- **Eliminar mis datos** (Configuración): en el dispositivo borra todas las filas y hace `VACUUM`, más llaves y preferencias; con «También el servidor» borra las filas de la cuenta (`account_rows`), copias cifradas, espacios creados, integraciones, buzón y todas las sesiones. La auditoría del servidor se conserva 1 año y no contiene datos financieros.
 - Retención del relay: compras pendientes 30 días, ids de eventos 400 días, auditoría 1 año.
 
 ## 12. Auditoría y alertas
@@ -158,7 +161,8 @@ El relay registra (sin secretos ni montos): inicios y cierres de sesión, intent
 
 ## 14. Riesgos residuales
 
-- **Web en dispositivo compartido:** el bloqueo web (WebAuthn) es, como el nativo, una verificación local: impide abrir Siena, pero los datos siguen en el almacenamiento del navegador y alguien con acceso a tu cuenta del sistema operativo y las herramientas de desarrollador podría leerlos. Usa la web solo en equipos propios.
+- **Cifrado en el servidor, no de extremo a extremo:** quien tenga el VPS y `SIENA_SECRET_KEY` puede leer los datos de todas las cuentas. Si esa clave se pierde o se cambia, las filas guardadas y los TOTP quedan ilegibles (los dispositivos conservan su copia y la vuelven a subir al volver a ligarse).
+- **Web en dispositivo compartido:** la copia local (IndexedDB) y las preferencias (localStorage) quedan en el perfil del navegador aunque se cierre sesión; alguien con ese perfil y las herramientas de desarrollador podría leerlas. Usa la web solo en equipos propios. Los archivos OPFS de la versión anterior tampoco se borran automáticamente.
 - **Secretos de espacios compartidos en la web:** para descifrar, la llave de sincronización y la credencial de cada espacio viven en el almacenamiento del navegador (la CSP reduce el riesgo de XSS, pero no lo elimina).
 - **Un miembro quitado de un espacio** conserva lo que ya descargó.
 - **Dependencias:** `pnpm audit` reporta 1 moderada: `decode-uri-component` 0.2 en `expo-router` (bloqueo del navegador con un enlace manipulado; la versión corregida es solo ESM y rompería `query-string`; se resolverá al actualizar Expo). Ya se corrigieron vitest (→ 4) y `uuid` dentro de `xcode` (override a 11.1.1, misma API `v4()`).
@@ -168,7 +172,7 @@ El relay registra (sin secretos ni montos): inicios y cierres de sesión, intent
 
 - [ ] DNS apunta al VPS y el proxy redirige HTTP → HTTPS con certificado válido.
 - [ ] El proxy sobrescribe `X-Forwarded-Proto: https` y `X-Real-IP`, acepta 30 MB y 130 s.
-- [ ] `.env` con `chmod 600`: `SIENA_PUBLIC_ORIGIN`, `SIENA_WEB_PASSWORD_HASH` (entre comillas simples), `SIENA_RELAY_PAIRING_CODE` de 24+ bytes aleatorios.
+- [ ] `.env` con `chmod 600`: `SIENA_SECRET_KEY` (32 bytes aleatorios, estable y respaldada fuera del VPS), `SIENA_PUBLIC_ORIGIN` (necesario para passkeys), `SIENA_WEB_PASSWORD_HASH` (entre comillas simples), `SIENA_RELAY_PAIRING_CODE` de 24+ bytes aleatorios.
 - [ ] `docker compose ps`: ambos contenedores *healthy*; `ss -tlnp` sin puertos en `0.0.0.0` salvo 22/80/443.
 - [ ] `ufw status`: solo OpenSSH, 80 y 443. SSH sin contraseña ni root.
 - [ ] `curl -I https://siena.reymen.mx/` → 302 a `/login/`; la página de login trae `Content-Security-Policy` y `Strict-Transport-Security`.
