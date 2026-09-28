@@ -25,11 +25,13 @@ const errors = [];
 // App warnings (errorMessage logs the real cause behind a generic message): shown when a flow fails.
 const warnings = [];
 // Each call is a separate browser profile: a second "device" with its own local data.
+const devices = [];
 const newDevice = async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, colorScheme: scheme, ...(httpCredentials ? { httpCredentials } : {}) });
   // SIENA_E2E_HEADERS='{"X-Forwarded-Proto":"https"}': what the VPS proxy would add (docker test stack).
   if (process.env.SIENA_E2E_HEADERS) await context.setExtraHTTPHeaders(JSON.parse(process.env.SIENA_E2E_HEADERS));
   const p = await context.newPage();
+  devices.push(p);
   p.on('pageerror', (e) => errors.push(e.message));
   // 4xx answers the app handles (e.g. a reused invitation) are logged by the browser, not app errors.
   p.on('console', (m) => m.type() === 'error' && !/status of 4\d\d/.test(m.text()) && errors.push(m.text()));
@@ -51,6 +53,8 @@ try {
   console.error('[flow]', e.message);
   if (warnings.length) console.error(warnings.join('\n'));
   await shot('failure');
+  // The other devices too (a flow can fail on any of them).
+  for (const [i, d] of devices.entries()) if (d !== page) await d.screenshot({ path: `${outDir}/failure-device${i + 1}.png` }).catch(() => undefined);
 }
 await browser.close();
 if (errors.length) console.error(errors.join('\n'));

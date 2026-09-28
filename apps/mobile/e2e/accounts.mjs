@@ -95,14 +95,16 @@ export default async function ({ page, shot, base, newDevice }) {
   await shot('ac3-ana-home', ana);
 
 
-  // 5. Same browser, another account: the admin signs in on Ana's computer and never sees her data.
+  // 5. Same browser, another account: the admin signs in on Ana's computer, gets his own
+  //    data from the server (docs/adr/0003) and never sees hers.
   await signOut(ana);
   await signIn(ana, ADMIN.email, ADMIN.password);
+  await ana.goto(`${base}/accounts`, { waitUntil: 'networkidle' });
+  await wait(ana, 2500);
   const adminThere = await text(ana);
-  if (adminThere.includes('Santander') || !adminThere.includes('admin@siena.test')) throw new Error(`otra cuenta en el mismo navegador debería empezar sin los datos de Ana: ${adminThere.slice(0, 300)}`);
+  if (adminThere.includes('Santander') || !adminThere.includes('BBVA')) throw new Error(`otra cuenta en el mismo navegador debería ver solo sus datos: ${adminThere.slice(0, 300)}`);
   await shot('ac5-other-account', ana);
-  await click(ana, 'No soy', { wait: 0 });
-  await ana.waitForURL((u) => u.pathname.startsWith('/login'), { timeout: 15000 });
+  await signOut(ana);
 
   // 6. Ana forgot her password: the emailed link sets a new one; the old one stops working.
   await ana.goto(`${base}/login/#forgot`, { waitUntil: 'networkidle' });

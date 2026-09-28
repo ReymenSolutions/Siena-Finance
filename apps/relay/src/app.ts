@@ -280,6 +280,8 @@ export function createRelay(options: RelayOptions) {
   // Passkeys: the relying party is this server's public address. Challenges live
   // a few minutes, in memory, and are used once.
   const rp = options.publicOrigin ? { origin: options.publicOrigin, id: new URL(options.publicOrigin).hostname } : null;
+  // Passkey challenges waiting for an answer (single use, 5 min), bounded.
+  const MAX_PENDING_CHALLENGES = 10_000;
   const challenges = new Map<string, { challenge: string; userId: string | null; expires: number }>();
   const PASSKEY_CHALLENGE_MS = 5 * 60_000;
   const takeChallenge = (key: string): { challenge: string; userId: string | null } | null => {
@@ -538,7 +540,14 @@ export function createRelay(options: RelayOptions) {
     if (path === `${AUTH}/passkeys/login/options` && method === 'POST') {
       checkCsrf(req);
       if (!rp) throw new HttpError(503, 'passkeys_unavailable', 'Este servidor no tiene configurada su dirección pública (SIENA_PUBLIC_ORIGIN)');
-      loginGuard(clientIp(req));
+      // Every visit to the sign-in page asks for these (Face ID autofill): not a sign-in
+      // attempt, so its own limit; a locked address still gets nothing.
+      const ip = clientIp(req);
+      if ((locks.get(ip) ?? 0) > now().getTime() || !limiter.allow(`passkey-options:${ip}`, 30, 60_000)) {
+        throw new HttpError(429, 'rate_limited', 'Demasiados intentos. Intenta en unos segundos.');
+      }
+      for (const [k, v] of challenges) if (v.expires < now().getTime()) challenges.delete(k);
+      if (challenges.size >= MAX_PENDING_CHALLENGES) throw new HttpError(429, 'rate_limited', 'Demasiados intentos. Intenta en unos segundos.');
       const optionsJson = await generateAuthenticationOptions({ rpID: rp.id, userVerification: 'required', timeout: 120_000 });
       const handle = newSecret('pkc');
       challenges.set(handle, { challenge: optionsJson.challenge, userId: null, expires: now().getTime() + PASSKEY_CHALLENGE_MS });

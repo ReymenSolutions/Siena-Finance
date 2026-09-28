@@ -169,6 +169,12 @@ describe('passkeys (server side)', () => {
     expect((await call('DELETE', `/api/auth/v1/passkeys/${'A'.repeat(22)}`, { cookie: b })).status).toBe(404);
   });
 
+  it('opening the sign-in page many times (Face ID autofill) does not block signing in', async () => {
+    const { call, admin } = await start();
+    for (let i = 0; i < 12; i++) expect((await call('POST', '/api/auth/v1/passkeys/login/options', { body: {} })).status).toBe(200);
+    expect(await admin()).toBeTruthy();
+  });
+
   it('without a public address the server says passkeys are unavailable', async () => {
     const store = new RelayStore(':memory:');
     const handle = createRelay({ store, allowHttp: true });
