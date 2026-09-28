@@ -1,4 +1,4 @@
-import Storage from 'expo-sqlite/kv-store';
+import { kv as Storage } from './kv';
 
 /**
  * Shared spaces where this device is a read-only member. Not a secret: the

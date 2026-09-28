@@ -1,30 +1,219 @@
-/* global document, window */
-// Siena web login. The session lives in an HttpOnly cookie set by the server:
-// this page never sees or stores it.
-document.getElementById('login').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const button = form.querySelector('button');
-  const message = document.getElementById('message');
+/* global document, window, history */
+// Siena web sign-in. The session lives in an HttpOnly cookie set by the server:
+// this page never sees or stores it. Links from emails carry their token in the
+// URL fragment (#reset=… / #invite=…), which never reaches server logs; it is
+// removed from the address bar as soon as it is read.
+
+const API = '/api/auth/v1';
+const $ = (selector, root = document) => root.querySelector(selector);
+
+async function post(path, body) {
+  const res = await fetch(`${API}${path}`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json', 'x-siena-request': '1' },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok, status: res.status, data };
+}
+
+function show(view) {
+  for (const form of document.querySelectorAll('form[data-view]')) form.hidden = form.dataset.view !== view;
+  const active = $(`form[data-view="${view}"]`);
+  const first = active && active.querySelector('input:not([hidden]):not([readonly])');
+  if (first) first.focus();
+}
+
+function say(form, text, kind = 'error') {
+  const box = $('.message', form);
+  box.textContent = text;
+  box.dataset.kind = kind;
+}
+
+async function busy(form, fn) {
+  const button = $('button[type="submit"]', form);
   button.disabled = true;
-  message.textContent = '';
+  say(form, '');
   try {
-    const res = await fetch('/api/auth/v1/login', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'content-type': 'application/json', 'x-siena-request': '1' },
-      body: JSON.stringify({ password: form.password.value }),
-    });
-    if (res.ok) {
-      form.reset();
-      window.location.replace('/');
-      return;
-    }
-    const body = await res.json().catch(() => ({}));
-    message.textContent = body.message || 'No se pudo iniciar sesión.';
+    await fn();
   } catch {
-    message.textContent = 'No se pudo conectar. Revisa tu conexión.';
+    say(form, 'No se pudo conectar. Revisa tu conexión.');
   } finally {
     button.disabled = false;
   }
+}
+
+// --- Show / hide password (the eye button next to each password field).
+for (const button of document.querySelectorAll('button.reveal')) {
+  button.addEventListener('click', () => {
+    const input = document.getElementById(button.getAttribute('aria-controls'));
+    const visible = input.type === 'password';
+    input.type = visible ? 'text' : 'password';
+    button.setAttribute('aria-pressed', String(visible));
+    button.setAttribute('aria-label', visible ? 'Ocultar contraseña' : 'Mostrar contraseña');
+    input.focus();
+  });
+}
+// Hidden again before submitting, so the browser's password manager treats it as a password.
+for (const form of document.querySelectorAll('form')) {
+  form.addEventListener('submit', () => {
+    for (const input of form.querySelectorAll('.password input')) input.type = 'password';
+    for (const b of form.querySelectorAll('button.reveal')) {
+      b.setAttribute('aria-pressed', 'false');
+      b.setAttribute('aria-label', 'Mostrar contraseña');
+    }
+  });
+}
+
+// --- Caps Lock warning.
+for (const input of document.querySelectorAll('input[type="password"]')) {
+  const warn = $('.caps', input.closest('form'));
+  const check = (e) => {
+    if (warn && e.getModifierState) warn.hidden = !e.getModifierState('CapsLock');
+  };
+  input.addEventListener('keydown', check);
+  input.addEventListener('keyup', check);
+  input.addEventListener('blur', () => warn && (warn.hidden = true));
+}
+
+// --- Strength meter (a guide; the server enforces the real rules).
+function strength(pw) {
+  if (pw.length < 12) return pw.length === 0 ? 0 : 1;
+  let score = 2;
+  if (pw.length >= 16) score++;
+  if (/\s/.test(pw) || (/[a-z]/i.test(pw) && /\d/.test(pw) && /[^a-z0-9\s]/i.test(pw))) score++;
+  if (new Set(pw).size < 6) score = 1;
+  return Math.min(4, score);
+}
+for (const meter of document.querySelectorAll('meter.strength')) {
+  const input = $('.password input', meter.closest('form'));
+  input.addEventListener('input', () => (meter.value = strength(input.value)));
+}
+
+function checkNewPassword(form) {
+  const pw = form.password.value;
+  if (pw.length < 12) return 'Usa al menos 12 caracteres.';
+  if (pw !== form.confirm.value) return 'Las contraseñas no coinciden.';
+  return null;
+}
+
+// --- Sign in (with a second step when the account has it).
+const login = $('#login');
+login.addEventListener('submit', (event) => {
+  event.preventDefault();
+  busy(login, async () => {
+    const codeStep = $('#code-step');
+    const body = { email: login.email.value.trim(), password: login.password.value };
+    if (!codeStep.hidden) body.code = login.code.value.trim();
+    if (!body.email || !body.password) return say(login, 'Escribe tu correo y tu contraseña.');
+    const r = await post('/login', body);
+    if (r.ok && r.data.ok) {
+      login.reset();
+      window.location.replace('/');
+      return;
+    }
+    if (r.ok && r.data.twoFactor) {
+      codeStep.hidden = false;
+      login.code.value = '';
+      login.code.focus();
+      say(login, r.data.message || 'Escribe tu código de verificación.', 'info');
+      return;
+    }
+    if (r.status === 401 && !codeStep.hidden && r.data.error === 'invalid_code') {
+      login.code.value = '';
+      login.code.focus();
+    } else if (r.status === 401) {
+      codeStep.hidden = true;
+      login.password.value = '';
+      login.password.focus();
+    }
+    say(login, r.data.message || 'No se pudo iniciar sesión.');
+  });
 });
+
+// --- Forgot password.
+const forgot = $('#forgot');
+forgot.addEventListener('submit', (event) => {
+  event.preventDefault();
+  busy(forgot, async () => {
+    const email = forgot.email.value.trim();
+    if (!email) return say(forgot, 'Escribe tu correo.');
+    const r = await post('/password/forgot', { email });
+    say(forgot, r.data.message || 'No se pudo enviar. Intenta más tarde.', r.ok ? 'info' : 'error');
+  });
+});
+
+// --- Reset (from the emailed link).
+const reset = $('#reset');
+let resetToken = '';
+reset.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const problem = checkNewPassword(reset);
+  if (problem) return say(reset, problem);
+  busy(reset, async () => {
+    const r = await post('/password/reset', { token: resetToken, password: reset.password.value });
+    if (r.ok) {
+      reset.reset();
+      show('login');
+      say(login, r.data.message || 'Contraseña actualizada. Ya puedes entrar.', 'info');
+      return;
+    }
+    say(reset, r.data.message || 'No se pudo guardar.');
+  });
+});
+
+// --- Invitation.
+const invite = $('#invite');
+let inviteToken = '';
+invite.addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (!invite.name.value.trim()) return say(invite, 'Escribe tu nombre.');
+  const problem = checkNewPassword(invite);
+  if (problem) return say(invite, problem);
+  busy(invite, async () => {
+    const r = await post('/invites/accept', { token: inviteToken, name: invite.name.value.trim(), password: invite.password.value });
+    if (r.ok) {
+      invite.reset();
+      window.location.replace('/');
+      return;
+    }
+    say(invite, r.data.message || 'No se pudo crear tu cuenta.');
+  });
+});
+
+// --- Routing by fragment.
+async function route() {
+  const hash = window.location.hash.slice(1);
+  const token = /^(reset|invite)=((?:spr|sui)_[A-Za-z0-9_-]{43})$/.exec(hash);
+  if (token) {
+    // Out of the address bar and history at once.
+    history.replaceState(null, '', window.location.pathname);
+    if (token[1] === 'reset') {
+      resetToken = token[2];
+      show('reset');
+      const r = await post('/password/reset/check', { token: resetToken }).catch(() => ({ ok: false, data: {} }));
+      if (r.ok) {
+        $('#reset-lead').textContent = `Crea una contraseña nueva para ${r.data.email}.`;
+      } else {
+        show('forgot');
+        say(forgot, r.data.message || 'El enlace ya no es válido. Pide uno nuevo.');
+      }
+    } else {
+      inviteToken = token[2];
+      show('invite');
+      const r = await post('/invites/check', { token: inviteToken }).catch(() => ({ ok: false, data: {} }));
+      if (r.ok) {
+        invite.email.value = r.data.email;
+        invite.name.focus();
+      } else {
+        show('login');
+        say(login, r.data.message || 'La invitación ya no es válida. Pide una nueva.');
+      }
+    }
+    return;
+  }
+  show(hash === 'forgot' ? 'forgot' : 'login');
+}
+window.addEventListener('hashchange', () => void route());
+void route();

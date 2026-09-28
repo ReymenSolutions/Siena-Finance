@@ -2,20 +2,28 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { errorMessage } from '../data/errors';
 import { formatTimeAgo } from '../data/format';
-import { useData } from '../data/session';
+import { useData, useSession } from '../data/session';
 import { aiCloudEnabled, setAiCloud } from '../features/ai';
 import { lastMarketRefresh, marketAutoEnabled, setMarketAuto, useMarketRefresh } from '../features/market';
-import { defaultRelayUrl, deviceName, forgetDevice, pairDevice, pairedRelayUrl } from '../features/shortcuts-relay';
+import { defaultRelayUrl, deviceName, forgetDevice, pairDevice, pairedRelayUrl, signInDevice } from '../features/shortcuts-relay';
+import { PasswordInput } from '../ui/PasswordInput';
 import { ConfirmSheet, useToast } from '../ui/feedback';
 import { Banner, Button, Card, Field, Input, Loading, Row, Screen, SectionTitle, Text, Toggle } from '../ui/primitives';
 
 /**
- * «Servidor Siena»: your own server (deploy/siena). One pairing enables
+ * «Servidor Siena»: your own server (deploy/siena). Signing in with your
+ * account (or the legacy pairing code) enables
  * automatic prices and exchange rates (Alpha 0.4) and the Apple Pay relay.
  */
 export default function Server() {
   const toast = useToast();
+  const session = useSession();
   const [version, setVersion] = useState(0);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [otp, setOtp] = useState('');
+  const [needsCode, setNeedsCode] = useState(false);
+  const [legacy, setLegacy] = useState(false);
   const { data: url } = useData(() => pairedRelayUrl(), [version]);
   const [input, setInput] = useState(defaultRelayUrl());
   const [code, setCode] = useState('');
@@ -28,6 +36,36 @@ export default function Server() {
   const last = refresh.result?.at ?? lastMarketRefresh();
 
   if (url === undefined) return <Screen back title="Servidor Siena"><Loading /></Screen>;
+
+  /** Sign in with the account: this phone then opens that account's own data. */
+  const signIn = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await signInDevice(input, { email, password, ...(needsCode ? { code: otp } : {}) }, deviceName());
+      if ('twoFactor' in r) {
+        setNeedsCode(true);
+        setOtp('');
+        return;
+      }
+      setPassword('');
+      setOtp('');
+      toast({ message: `Sesión iniciada como ${r.account.name}` });
+      // Another account than the data open now: reopen with that account's own data.
+      if ((r.account.key ?? null) !== (session.account?.key ?? null)) {
+        session.restart();
+        return;
+      }
+      setVersion((v) => v + 1);
+      await refresh.run();
+    } catch (e) {
+      setError(errorMessage(e));
+      if (needsCode) setOtp('');
+      else setPassword('');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const connect = async () => {
     setBusy(true);
@@ -52,6 +90,7 @@ export default function Server() {
           <Card>
             <Text variant="label" tone="muted">Conectado</Text>
             <Text>{url}</Text>
+            {session.account ? <Text variant="caption" tone="muted">Cuenta: {session.account.name} · {session.account.email}</Text> : null}
             <Text variant="caption" tone="muted">Este teléfono guarda su credencial en el llavero. Tus datos financieros siguen en el teléfono.</Text>
           </Card>
           <SectionTitle title="Precios y tipos de cambio" />
@@ -92,17 +131,36 @@ export default function Server() {
           <Field label="Dirección del servidor">
             <Input value={input} onChangeText={setInput} placeholder="https://siena.tu-dominio" autoCapitalize="none" autoCorrect={false} keyboardType="url" accessibilityLabel="Dirección del servidor" />
           </Field>
-          <Field label="Código de emparejamiento" hint="Lo definiste al instalar el servidor (SIENA_RELAY_PAIRING_CODE). Solo se pide una vez.">
-            <Input value={code} onChangeText={setCode} placeholder="Código" autoCapitalize="none" autoCorrect={false} secureTextEntry accessibilityLabel="Código de emparejamiento" />
+          <Field label="Correo">
+            <Input value={email} onChangeText={setEmail} placeholder="tu@correo.com" autoCapitalize="none" autoCorrect={false} keyboardType="email-address" autoComplete="username" textContentType="username" accessibilityLabel="Correo" />
           </Field>
+          <Field label="Contraseña">
+            <PasswordInput value={password} onChangeText={setPassword} label="Contraseña" onSubmitEditing={() => void signIn()} />
+          </Field>
+          {needsCode ? (
+            <Field label="Código de verificación" hint="El código de 6 dígitos de tu app de autenticación, o uno de tus códigos de recuperación.">
+              <Input value={otp} onChangeText={setOtp} placeholder="123456" keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode" accessibilityLabel="Código de verificación" autoFocus />
+            </Field>
+          ) : null}
           {error ? <Banner tone="negative">{error}</Banner> : null}
-          <Button label="Conectar" busy={busy} disabled={!input || !code} onPress={() => void connect()} />
+          <Button label="Iniciar sesión" busy={busy} disabled={!input || !email || !password || (needsCode && !otp)} onPress={() => void signIn()} />
+          <Text variant="caption" tone="muted">¿Olvidaste tu contraseña? Ábrela en {input || 'tu servidor'} desde el navegador y toca «¿Olvidaste tu contraseña?».</Text>
+          {legacy ? (
+            <>
+              <Field label="Código de emparejamiento" hint="Solo para servidores que aún usan SIENA_RELAY_PAIRING_CODE (el teléfono queda con la cuenta del administrador).">
+                <Input value={code} onChangeText={setCode} placeholder="Código" autoCapitalize="none" autoCorrect={false} secureTextEntry accessibilityLabel="Código de emparejamiento" />
+              </Field>
+              <Button kind="secondary" label="Conectar con código" busy={busy} disabled={!input || !code} onPress={() => void connect()} />
+            </>
+          ) : (
+            <Button kind="ghost" label="Usar código de emparejamiento" onPress={() => setLegacy(true)} />
+          )}
         </>
       )}
       <ConfirmSheet
         visible={confirm}
         title="¿Desconectar este teléfono?"
-        message="Dejarán de actualizarse los precios y de llegar compras de Apple Pay. Tus datos no se borran. Para volver a conectar necesitarás el código de emparejamiento."
+        message="Dejarán de actualizarse los precios y de llegar compras de Apple Pay. Tus datos no se borran. Para volver a conectar inicia sesión con tu correo y contraseña."
         confirmLabel="Desconectar"
         onClose={() => setConfirm(false)}
         onConfirm={() => {

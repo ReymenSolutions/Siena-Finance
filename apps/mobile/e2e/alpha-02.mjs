@@ -14,8 +14,9 @@ export default async function ({ page, shot, base }) {
   await go('/receipt');
   if (!(await body()).includes('Activa Siena IA')) throw new Error('el recibo debería pedir activar la IA');
   await go('/server');
+  await page.getByRole('button', { name: 'Usar código de emparejamiento' }).click();
   await page.getByLabel('Código de emparejamiento').fill(pairing);
-  await click('Conectar', { exact: true, wait: 2500 });
+  await click('Conectar con código', { exact: true, wait: 2500 });
   await page.getByLabel('IA en la nube').click();
   await page.waitForTimeout(300);
   await shot('ai1-server');

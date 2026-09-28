@@ -17,8 +17,9 @@ export default async function ({ page, shot, base }) {
 
   // Not connected yet: Inversiones invites to connect.
   await go('/server');
+  await page.getByRole('button', { name: 'Usar código de emparejamiento' }).click();
   await page.getByLabel('Código de emparejamiento').fill(pairing);
-  await click('Conectar', { exact: true, wait: 2500 });
+  await click('Conectar con código', { exact: true, wait: 2500 });
   let t = await body();
   if (!t.includes('Conectado') || !t.includes('Última actualización')) throw new Error(`no se conectó: ${t.slice(0, 300)}`);
   await shot('m1-server');

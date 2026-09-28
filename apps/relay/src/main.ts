@@ -1,5 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
+import { emailField, parseSecretKey, passwordProblem } from './accounts';
 import { createRelay } from './app';
+import { parseSmtpUrl, smtpMailer } from './mailer';
 import { ClaudeAi } from './ai';
 import { marketFromEnv } from './market';
 import { RelayStore } from './store';
@@ -20,6 +23,33 @@ if (process.argv[2] === 'hash-password') {
   }
 }
 
+// `node relay.mjs create-user correo@dominio "Nombre" [--admin]`: creates an account; the password comes
+// from stdin (never argv). The first account of a new server should be an administrator.
+if (process.argv[2] === 'create-user') {
+  const [, , , rawEmail = '', name = '', flag] = process.argv;
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
+  const password = Buffer.concat(chunks).toString('utf8').replace(/\r?\n$/, '');
+  const email = emailField.safeParse(rawEmail);
+  const fail = (m: string) => {
+    process.stderr.write(`${m}\n`);
+    process.exit(1);
+  };
+  if (!email.success) fail('Correo inválido. Uso: node relay.mjs create-user correo@dominio "Nombre" [--admin]');
+  if (!name.trim()) fail('Falta el nombre. Uso: node relay.mjs create-user correo@dominio "Nombre" [--admin]');
+  const problem = passwordProblem(password, { email: email.data ?? null, name });
+  if (problem) fail(problem);
+  const users = new RelayStore(process.env.SIENA_RELAY_DB ?? '/data/relay.db');
+  if (users.userByEmail(email.data!)) fail('Ya existe una cuenta con ese correo.');
+  const id = randomUUID();
+  const at = new Date().toISOString();
+  users.insertUser({ id, email: email.data!, name: name.trim().slice(0, 60), passwordHash: await hashPassword(password), role: flag === '--admin' || users.userCount() === 0 ? 'ADMIN' : 'MEMBER', personalSpace: id, at });
+  users.audit('USER_CREATED', at, { userId: id });
+  users.close();
+  process.stdout.write(`Cuenta creada: ${email.data}\n`);
+  process.exit(0);
+}
+
 const production = process.env.NODE_ENV === 'production';
 const allowHttp = process.env.SIENA_RELAY_ALLOW_HTTP === '1';
 if (production && allowHttp) {
@@ -31,19 +61,47 @@ if (webPasswordHash && !isPasswordHash(webPasswordHash)) {
   console.error('SIENA_WEB_PASSWORD_HASH no tiene el formato esperado. Genéralo con: node relay.mjs hash-password');
   process.exit(1);
 }
-if (!webPasswordHash) console.warn('SIENA_WEB_PASSWORD_HASH no está definido: el inicio de sesión web queda desactivado.');
+const adminLogin = process.env.SIENA_ADMIN_EMAIL?.trim().toLowerCase() || 'admin';
 const publicOrigin = process.env.SIENA_PUBLIC_ORIGIN ?? '';
 if (publicOrigin && !(production ? /^https:\/\/[^/\s]+$/ : /^https?:\/\/[^/\s]+$/).test(publicOrigin)) {
   console.error('SIENA_PUBLIC_ORIGIN debe ser https://tu-dominio (sin / al final).');
   process.exit(1);
 }
 
+// Legacy: pairing phones with a shared code (they belong to the first administrator). Optional now that
+// phones sign in with an account; leave it empty to turn it off.
 const pairingCode = process.env.SIENA_RELAY_PAIRING_CODE ?? '';
-if (pairingCode.length < 20) {
-  console.error('SIENA_RELAY_PAIRING_CODE es obligatorio (mínimo 20 caracteres; genera uno con: openssl rand -base64 24).');
+if (pairingCode && pairingCode.length < 20) {
+  console.error('SIENA_RELAY_PAIRING_CODE debe tener al menos 20 caracteres (openssl rand -base64 24), o déjalo vacío para desactivarlo.');
+  process.exit(1);
+}
+let secretKey: Buffer | null = null;
+try {
+  secretKey = parseSecretKey(process.env.SIENA_SECRET_KEY);
+} catch (e) {
+  console.error(e instanceof Error ? e.message : String(e));
+  process.exit(1);
+}
+if (!secretKey) console.warn('SIENA_SECRET_KEY no está definido: la verificación en dos pasos queda desactivada.');
+let sendMail;
+if (process.env.SIENA_SMTP_URL) {
+  try {
+    sendMail = smtpMailer(parseSmtpUrl(process.env.SIENA_SMTP_URL, process.env.SIENA_MAIL_FROM ?? ''));
+  } catch (e) {
+    console.error(e instanceof Error ? e.message : String(e));
+    process.exit(1);
+  }
+} else {
+  console.warn('SIENA_SMTP_URL no está definido: sin correos; los administradores comparten los enlaces de invitación y de restablecimiento.');
+}
+if (production && !publicOrigin) {
+  console.error('SIENA_PUBLIC_ORIGIN es obligatorio en producción (los enlaces de los correos lo usan).');
   process.exit(1);
 }
 const store = new RelayStore(process.env.SIENA_RELAY_DB ?? '/data/relay.db');
+if (store.userCount() === 0 && !webPasswordHash) {
+  console.warn('Aún no hay cuentas. Crea la primera con: node relay.mjs create-user correo@dominio "Tu nombre" --admin');
+}
 const port = Number(process.env.PORT ?? 8787);
 
 /** Expo push service. Only used when the phone registered a push token (development build or installed app). */
@@ -65,7 +123,10 @@ const handle = createRelay({
   sendPush,
   ...(market ? { market } : {}),
   ...(ai ? { ai } : {}),
-  ...(webPasswordHash ? { webPasswordHash } : {}),
+  ...(webPasswordHash ? { webPasswordHash, adminLogin } : {}),
+  ...(sendMail ? { sendMail } : {}),
+  secretKey,
+  breachCheck: process.env.SIENA_PASSWORD_BREACH_CHECK !== '0',
   ...(publicOrigin ? { publicOrigin } : {}),
   allowHttp,
 });

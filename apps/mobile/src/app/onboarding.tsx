@@ -6,6 +6,7 @@ import { errorMessage } from '../data/errors';
 import type { LockMethod } from '../features/lock';
 import { lockMethod } from '../features/lock';
 import { pickTextFile } from '../features/pick-file';
+import { forgetDevice } from '../features/shortcuts-relay';
 import { useSession } from '../data/session';
 import { MoneyInput } from '../ui/money';
 import { Banner, Button, Chip, ChipGroup, Field, Input, Row, Screen, Text, Toggle } from '../ui/primitives';
@@ -85,12 +86,19 @@ export default function Onboarding() {
           <Text tone="muted" variant="heading" style={{ fontWeight: '400' }}>
             Controla gastos, presupuestos, inversiones y cuánto puedes gastar realmente.
           </Text>
-          <Text tone="faint" variant="caption">Tus datos se guardan solo en este dispositivo.</Text>
+          <Text tone="faint" variant="caption">
+            {session.account
+              ? `Sesión de ${session.account.email}. Tus datos son solo tuyos: si ya usas Siena en otro dispositivo, después de empezar actívala en Sincronización con tu frase secreta.`
+              : 'Tus datos se guardan solo en este dispositivo.'}
+          </Text>
         </View>
         <View style={{ paddingBottom: space.xxl, gap: space.sm }}>
           {error ? <Banner tone="negative">{error}</Banner> : null}
           <Button label="Continuar" onPress={() => setStep(1)} />
           <Button kind="ghost" label="Restaurar desde un backup" busy={busy} onPress={() => void restoreFromBackup()} />
+          {session.account && Platform.OS === 'web' ? (
+            <Button kind="ghost" label={`No soy ${session.account.name} · Cerrar sesión`} onPress={() => void forgetDevice().then(() => window.location.replace('/login/'))} />
+          ) : null}
         </View>
       </Screen>
     );

@@ -3,7 +3,7 @@ import { base64ToBytes, bytesToBase64, deriveVaultKey, openVault, parseBackup, s
 import { sha256 } from '@noble/hashes/sha2.js';
 import { utf8ToBytes } from '@noble/hashes/utils.js';
 import * as SecureStore from 'expo-secure-store';
-import Storage from 'expo-sqlite/kv-store';
+import { kv as Storage } from '../data/kv';
 import { useCallback, useEffect, useRef } from 'react';
 import { AppState, Platform } from 'react-native';
 import { useSession } from '../data/session';

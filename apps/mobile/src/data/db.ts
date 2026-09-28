@@ -1,7 +1,7 @@
 import type { SqlDriver, SqlValue } from '@siena/storage-sqlite';
 import { migrate, migrateAsync, SqliteStore } from '@siena/storage-sqlite';
 import { openDatabaseAsync, openDatabaseSync } from 'expo-sqlite';
-import Storage from 'expo-sqlite/kv-store';
+import { kv as Storage } from './kv';
 import { Platform } from 'react-native';
 
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);

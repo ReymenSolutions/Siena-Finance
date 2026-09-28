@@ -22,8 +22,9 @@ export default async function ({ page, shot, base, newDevice }) {
   // Reynol: pairs his server and creates the space.
   const a = await onboard(page, 'Reynol', 'BBVA', '20000');
   await a.go('/server');
+  await page.getByRole('button', { name: 'Usar código de emparejamiento' }).click();
   await page.getByLabel('Código de emparejamiento').fill(pairing);
-  await a.click('Conectar', { exact: true, wait: 2500 });
+  await a.click('Conectar con código', { exact: true, wait: 2500 });
   await a.go('/spaces/new');
   await page.getByLabel('Nombre del espacio').fill('Casa');
   await shot('e1-new-space');

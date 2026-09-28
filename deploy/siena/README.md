@@ -3,7 +3,7 @@
 Siena web es la misma app de `apps/mobile` compilada para navegador. En el teléfono se abre en Safari o Chrome y se instala en la pantalla de inicio (PWA). Junto a ella corre `siena-relay`, la API para tus teléfonos y navegadores (sesiones, Atajos de iOS, sincronización cifrada, precios e IA).
 
 - **Privacidad:** tus datos financieros viven en cada dispositivo. El servidor guarda solo lo necesario (sesiones y tokens en hash, compras pendientes de Atajos, copias **cifradas** de sincronización que no puede leer). Ver [docs/security.md](../../docs/security.md).
-- **Acceso:** página de inicio de sesión con contraseña; la sesión vive en una cookie `HttpOnly` que expira. La contraseña nunca se guarda: solo su hash scrypt en `.env`.
+- **Acceso:** cada persona tiene su **propia cuenta** (correo y contraseña) y sus propios datos: nadie más en el servidor, ni el administrador, puede verlos. Página de inicio de sesión con mostrar/ocultar contraseña, «¿Olvidaste tu contraseña?», verificación en dos pasos opcional y bloqueo ante intentos fallidos. La sesión vive en una cookie `HttpOnly` que expira; las contraseñas solo se guardan como hash scrypt.
 - **HTTPS obligatorio:** el relay rechaza HTTP plano y la app necesita un sitio seguro para su base de datos local. El HTTPS lo pone el proxy del VPS.
 
 ## 1. DNS
@@ -27,16 +27,11 @@ chmod 600 deploy/siena/.env
 Edita `deploy/siena/.env`:
 
 1. `SIENA_PUBLIC_ORIGIN=https://siena.reymen.mx`
-2. `SIENA_RELAY_PAIRING_CODE=` el resultado de `openssl rand -base64 24`.
-3. `SIENA_WEB_PASSWORD_HASH`: construye primero el relay y genera el hash (la contraseña se escribe sin eco y no queda en el historial):
-
-   ```sh
-   docker compose -f deploy/siena/docker-compose.yml build relay
-   read -rs P && printf "%s" "$P" | docker compose -f deploy/siena/docker-compose.yml run --rm -T relay node relay.mjs hash-password; unset P
-   ```
-
-   Pega el resultado **entre comillas simples**: `SIENA_WEB_PASSWORD_HASH='scrypt$131072$8$1$…'`. Usa una contraseña larga (una frase de 4 o más palabras) que no uses en otro sitio.
+2. `SIENA_SECRET_KEY=` el resultado de `openssl rand -base64 32` (activa la verificación en dos pasos).
+3. Correo (recomendado, para «¿Olvidaste tu contraseña?», invitaciones y avisos): `SIENA_SMTP_URL=smtps://usuario:contraseña@smtp.tu-proveedor.com:465` y `SIENA_MAIL_FROM="Siena <no-reply@tu-dominio>"`. Sirve cualquier proveedor con SMTP (el de tu dominio, Gmail con contraseña de aplicación, Brevo, Amazon SES…). Sin correo, el administrador genera y comparte los enlaces desde la app.
 4. Opcionales: `ANTHROPIC_API_KEY` (IA) y `SIENA_MARKET_FINNHUB_KEY` (precios en tiempo real).
+
+**¿Ya tenías Siena con una sola contraseña?** Deja `SIENA_WEB_PASSWORD_HASH` como estaba y agrega `SIENA_ADMIN_EMAIL=tu@correo.com`. Al arrancar, esa contraseña pasa a ser la de tu cuenta de administrador (usuario: tu correo), con tus datos, tu copia cifrada y tus teléfonos de siempre. `SIENA_RELAY_PAIRING_CODE` ya no es necesario (los teléfonos inician sesión con correo); puedes dejarlo vacío.
 
 El `.env` nunca entra a git (`.gitignore`) ni a las imágenes Docker (`.dockerignore`). El contenedor web no recibe ningún secreto; el relay recibe solo sus variables.
 
@@ -48,6 +43,14 @@ Requiere Docker con el plugin Compose.
 docker compose -f deploy/siena/docker-compose.yml up -d --build
 curl -s http://127.0.0.1:8090/healthz          # debe responder: ok
 ```
+
+**Servidor nuevo: crea tu cuenta de administrador** (la contraseña se escribe sin eco y no queda en el historial; mínimo 12 caracteres):
+
+```sh
+read -rs P && printf "%s" "$P" | docker compose -f deploy/siena/docker-compose.yml run --rm -T relay node relay.mjs create-user tu@correo.com "Tu nombre" --admin; unset P
+```
+
+Después, en la app: **Configuración → Mi cuenta → Usuarios → Invitar a alguien**. Cada persona recibe un enlace (por correo o el que tú compartas) para elegir su nombre y contraseña.
 
 Solo `siena-web` publica un puerto, y solo en `127.0.0.1:8090`: nada queda expuesto por sí mismo. Los contenedores corren sin root, con el sistema de archivos de solo lectura, sin capacidades de Linux y con `no-new-privileges`.
 
@@ -204,7 +207,8 @@ Tus datos financieros viven en tus dispositivos: respáldalos también desde la 
 
 1. Abre `https://siena.reymen.mx` e inicia sesión.
 2. **iPhone:** en Safari toca Compartir → «Agregar a pantalla de inicio». **Android:** en Chrome toca el menú ⋮ → «Instalar app».
-3. En la app de iPhone: **Configuración → Servidor Siena**, escribe `https://siena.reymen.mx` y el código de emparejamiento.
+3. En la app de iPhone: **Configuración → Servidor Siena**, escribe `https://siena.reymen.mx`, tu correo y tu contraseña.
+4. Recomendado: **Configuración → Mi cuenta → Verificación en dos pasos**.
 
 ## Rutas del relay
 
@@ -227,7 +231,8 @@ Actualiza siempre **web y relay juntos** (el formato de la sincronización cifra
 
 ## Cambiar la contraseña o rotar secretos
 
-- **Contraseña web:** genera un hash nuevo (paso 2.3), reemplázalo en `.env` y `docker compose -f deploy/siena/docker-compose.yml up -d`. Después cierra las demás sesiones en **Configuración → Sesiones activas**.
-- **Código de emparejamiento:** reemplázalo en `.env` y reinicia. Los teléfonos ya emparejados siguen funcionando; revoca los que no reconozcas en Sesiones activas.
+- **Tu contraseña:** en la app, **Mi cuenta → Contraseña** (se cierran tus demás sesiones). Si la olvidaste, «¿Olvidaste tu contraseña?» en la página de inicio de sesión, o pide a otro administrador un enlace desde **Usuarios**.
+- **Sin acceso de ningún administrador:** crea otro con `create-user … --admin` (paso 3).
+- **`SIENA_SECRET_KEY`:** no la cambies: las verificaciones en dos pasos activas dejarían de funcionar (cada persona tendría que desactivarla con un código de recuperación y volver a activarla).
 - **Claves de Anthropic o Finnhub:** rótalas en su consola, actualiza `.env` y reinicia.
 - **Token de un Atajo:** en la app, Integraciones → Regenerar token (el anterior deja de servir al instante).

@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="no-referrer" />
     <meta name="theme-color" content="#F7F5F0" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0B0D0E" media="(prefers-color-scheme: dark)" />
     <title>Siena · Iniciar sesión</title>
@@ -15,13 +16,83 @@
     <main>
       <img src="/icons/icon-192.png" alt="" width="64" height="64" />
       <h1>Siena</h1>
-      <p class="muted">Tus finanzas, privadas.</p>
-      <form id="login" autocomplete="on">
-        <input type="text" name="username" value="siena" autocomplete="username" hidden />
-        <label for="password">Contraseña</label>
-        <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="256" autofocus />
+      <p class="muted" id="subtitle">Tus finanzas, privadas.</p>
+
+      <!-- Sign in -->
+      <form id="login" data-view="login" autocomplete="on" novalidate>
+        <label for="login-email">Correo</label>
+        <input id="login-email" name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" required maxlength="254" />
+        <label for="login-password">Contraseña</label>
+        <div class="password">
+          <input id="login-password" name="password" type="password" autocomplete="current-password" required maxlength="256" />
+          <button type="button" class="reveal" aria-controls="login-password" aria-pressed="false" aria-label="Mostrar contraseña"></button>
+        </div>
+        <p class="hint caps" hidden>Bloq Mayús está activado.</p>
+        <div id="code-step" hidden>
+          <label for="login-code">Código de verificación</label>
+          <input id="login-code" name="code" type="text" autocomplete="one-time-code" inputmode="numeric" maxlength="14" placeholder="123456" />
+          <p class="hint">El código de 6 dígitos de tu app de autenticación, o uno de tus códigos de recuperación.</p>
+        </div>
         <button type="submit">Entrar</button>
-        <p id="message" role="alert" aria-live="polite"></p>
+        <p class="message" role="alert" aria-live="polite"></p>
+        <a href="#forgot" class="link">¿Olvidaste tu contraseña?</a>
+      </form>
+
+      <!-- Forgot password -->
+      <form id="forgot" data-view="forgot" hidden novalidate>
+        <p class="lead">Escribe el correo de tu cuenta y te enviaremos un enlace para crear una contraseña nueva.</p>
+        <label for="forgot-email">Correo</label>
+        <input id="forgot-email" name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" required maxlength="254" />
+        <button type="submit">Enviar enlace</button>
+        <p class="message" role="alert" aria-live="polite"></p>
+        <p class="hint">¿No te llega? Revisa el spam o pide a quien administra tu servidor Siena un enlace para restablecerla.</p>
+        <a href="#" class="link">Volver a iniciar sesión</a>
+      </form>
+
+      <!-- Reset password (from the emailed link) -->
+      <form id="reset" data-view="reset" hidden novalidate>
+        <p class="lead" id="reset-lead">Crea una contraseña nueva.</p>
+        <input type="email" name="email" autocomplete="username" hidden />
+        <label for="reset-password">Contraseña nueva</label>
+        <div class="password">
+          <input id="reset-password" name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="256" aria-describedby="reset-strength" />
+          <button type="button" class="reveal" aria-controls="reset-password" aria-pressed="false" aria-label="Mostrar contraseña"></button>
+        </div>
+        <meter class="strength" min="0" max="4" low="2" high="3" optimum="4" value="0" aria-hidden="true"></meter>
+        <p class="hint" id="reset-strength">Al menos 12 caracteres. Una frase de varias palabras es segura y fácil de recordar.</p>
+        <label for="reset-confirm">Repite la contraseña</label>
+        <div class="password">
+          <input id="reset-confirm" name="confirm" type="password" autocomplete="new-password" required maxlength="256" />
+          <button type="button" class="reveal" aria-controls="reset-confirm" aria-pressed="false" aria-label="Mostrar contraseña"></button>
+        </div>
+        <p class="hint caps" hidden>Bloq Mayús está activado.</p>
+        <button type="submit">Guardar contraseña</button>
+        <p class="message" role="alert" aria-live="polite"></p>
+        <a href="#" class="link">Volver a iniciar sesión</a>
+      </form>
+
+      <!-- Accept an invitation -->
+      <form id="invite" data-view="invite" hidden novalidate>
+        <p class="lead">Te invitaron a Siena. Crea tu cuenta: tus datos serán solo tuyos.</p>
+        <label for="invite-email">Correo</label>
+        <input id="invite-email" name="email" type="email" autocomplete="username" readonly />
+        <label for="invite-name">Tu nombre</label>
+        <input id="invite-name" name="name" type="text" autocomplete="name" required maxlength="60" />
+        <label for="invite-password">Contraseña</label>
+        <div class="password">
+          <input id="invite-password" name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="256" aria-describedby="invite-strength" />
+          <button type="button" class="reveal" aria-controls="invite-password" aria-pressed="false" aria-label="Mostrar contraseña"></button>
+        </div>
+        <meter class="strength" min="0" max="4" low="2" high="3" optimum="4" value="0" aria-hidden="true"></meter>
+        <p class="hint" id="invite-strength">Al menos 12 caracteres. Una frase de varias palabras es segura y fácil de recordar.</p>
+        <label for="invite-confirm">Repite la contraseña</label>
+        <div class="password">
+          <input id="invite-confirm" name="confirm" type="password" autocomplete="new-password" required maxlength="256" />
+          <button type="button" class="reveal" aria-controls="invite-confirm" aria-pressed="false" aria-label="Mostrar contraseña"></button>
+        </div>
+        <p class="hint caps" hidden>Bloq Mayús está activado.</p>
+        <button type="submit">Crear mi cuenta</button>
+        <p class="message" role="alert" aria-live="polite"></p>
       </form>
     </main>
   </body>

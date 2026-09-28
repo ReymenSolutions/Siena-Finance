@@ -1,7 +1,7 @@
 import type { AccessContext, ImportResult, ShortcutIntegration, SienaServices } from '@siena/domain';
 import { isDomainError } from '@siena/domain';
 import * as SecureStore from 'expo-secure-store';
-import Storage from 'expo-sqlite/kv-store';
+import { kv as Storage } from '../data/kv';
 import { Platform } from 'react-native';
 
 /**
@@ -21,7 +21,31 @@ export interface DeviceCredentials {
   readonly relayUrl: string;
   readonly deviceId: string;
   readonly deviceSecret: string;
+  /** The account this phone signed in with (absent: paired with the legacy code). */
+  readonly account?: AccountRef;
 }
+
+/** Which account's local data to open: `key` null keeps the original local database (owner from before accounts). */
+export interface AccountRef {
+  readonly id: string;
+  readonly key: string | null;
+  readonly email: string;
+  readonly name: string;
+}
+
+export interface RemoteUser {
+  readonly id: string;
+  readonly email: string;
+  readonly name: string;
+  readonly role: 'ADMIN' | 'MEMBER';
+  readonly legacy: boolean;
+  readonly twoFactor: boolean;
+  readonly createdAt: string;
+  readonly lastLoginAt: string | null;
+  readonly disabled: boolean;
+}
+
+export const accountRef = (u: RemoteUser): AccountRef => ({ id: u.id, key: u.legacy ? null : u.id, email: u.email, name: u.name });
 
 export class RelayError extends Error {
   constructor(
@@ -161,7 +185,7 @@ export async function joinSpaceRequest(relayUrl: string, code: string, name: str
 }
 
 /** Sessions and security alerts (the owner's phones and browsers). */
-export async function authCall<T>(path: string, init: { method?: 'GET' | 'POST' | 'DELETE'; body?: unknown } = {}): Promise<T> {
+export async function authCall<T>(path: string, init: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown } = {}): Promise<T> {
   const creds = await readCredentials();
   if (!creds) throw new RelayError(401, 'Este dispositivo aún no está conectado al servidor de Siena');
   return request<T>(`${creds.relayUrl}/api/auth/v1${path}`, {
@@ -218,6 +242,28 @@ export async function pairDevice(relayUrl: string, pairingCode: string, name: st
     body: JSON.stringify({ name }),
   });
   await writeCredentials(web ? null : { relayUrl: url, deviceId: res.deviceId, deviceSecret: res.deviceSecret ?? '' });
+}
+
+/**
+ * A phone signs in with its owner's account (email, password and, when
+ * enabled, the 6-digit code). Returns `twoFactor` when the code is missing.
+ */
+export async function signInDevice(relayUrl: string, input: { email: string; password: string; code?: string }, name: string): Promise<{ twoFactor: true } | { account: AccountRef }> {
+  const url = normalizeRelayUrl(relayUrl);
+  const res = await request<{ ok: boolean; twoFactor?: boolean; deviceId?: string; deviceSecret?: string; user?: RemoteUser }>(`${url}/api/auth/v1/devices/login`, {
+    method: 'POST',
+    body: JSON.stringify({ email: input.email.trim(), password: input.password, ...(input.code ? { code: input.code.trim() } : {}), name }),
+  });
+  if (!res.ok || !res.deviceId || !res.deviceSecret || !res.user) return { twoFactor: true };
+  const account = accountRef(res.user);
+  await writeCredentials({ relayUrl: url, deviceId: res.deviceId, deviceSecret: res.deviceSecret, account });
+  return { account };
+}
+
+/** Who is signed in on this device (null: not connected, or paired without an account). */
+export async function remoteMe(): Promise<{ user: RemoteUser | null; twoFactorAvailable: boolean; mail: boolean } | null> {
+  if (!(await readCredentials())) return null;
+  return authCall('/me');
 }
 
 export async function forgetDevice(): Promise<void> {

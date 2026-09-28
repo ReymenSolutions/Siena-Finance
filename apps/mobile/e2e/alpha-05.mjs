@@ -19,8 +19,9 @@ export default async function ({ page, shot, base, newDevice }) {
     await p.getByLabel('Monto').first().fill(amount);
     await d.click('Empezar', { wait: 1500 });
     await d.go('/server');
+    await p.getByRole('button', { name: 'Usar código de emparejamiento' }).click();
     await p.getByLabel('Código de emparejamiento').fill(pairing);
-    await d.click('Conectar', { exact: true, wait: 2500 });
+    await d.click('Conectar con código', { exact: true, wait: 2500 });
     return d;
   };
 

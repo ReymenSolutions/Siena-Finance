@@ -1,4 +1,4 @@
-import Storage from 'expo-sqlite/kv-store';
+import { kv as Storage } from './kv';
 
 /**
  * Device-level preferences (not synced, not financial data). The local user
@@ -36,13 +36,26 @@ const KEYS = {
 } as const;
 
 export function readPrefs(): DevicePrefs {
-  const get = (k: string) => {
+  return fromValues((k) => {
     try {
       return Storage.getItemSync(k);
     } catch {
       return null;
     }
-  };
+  });
+}
+
+/**
+ * Same, through the async API: at startup on the web, the account's store may
+ * have just been opened and a first synchronous read can come back empty.
+ */
+export async function readPrefsAsync(): Promise<DevicePrefs> {
+  const entries = await Promise.all(Object.values(KEYS).map(async (k) => [k, await Storage.getItemAsync(k).catch(() => null)] as const));
+  const values = new Map<string, string | null>(entries);
+  return fromValues((k) => values.get(k) ?? null);
+}
+
+function fromValues(get: (key: string) => string | null): DevicePrefs {
   return {
     userId: get(KEYS.userId),
     workspaceId: get(KEYS.workspaceId),

@@ -40,9 +40,19 @@ services:
     # Only the variables the relay uses (never the whole .env).
     environment:
       NODE_ENV: production
-      SIENA_RELAY_PAIRING_CODE: ${SIENA_RELAY_PAIRING_CODE:?define SIENA_RELAY_PAIRING_CODE en .env}
-      # scrypt hash of the web password (node relay.mjs hash-password). Without it web login is disabled.
+      # Opcional (antes de las cuentas): código para emparejar teléfonos con la cuenta del administrador. Vacío: desactivado.
+      SIENA_RELAY_PAIRING_CODE: ${SIENA_RELAY_PAIRING_CODE:-}
+      # Servidores de antes de las cuentas: el hash de la única contraseña pasa a ser la del primer administrador,
+      # cuyo usuario es SIENA_ADMIN_EMAIL. Servidores nuevos: node relay.mjs create-user … --admin
       SIENA_WEB_PASSWORD_HASH: ${SIENA_WEB_PASSWORD_HASH:-}
+      SIENA_ADMIN_EMAIL: ${SIENA_ADMIN_EMAIL:-}
+      # 32 bytes (openssl rand -base64 32): cifra las claves de la verificación en dos pasos. Sin ella, no hay 2FA.
+      SIENA_SECRET_KEY: ${SIENA_SECRET_KEY:-}
+      # Correo de la cuenta (enlaces para restablecer contraseña, invitaciones, avisos de seguridad). Opcional.
+      SIENA_SMTP_URL: ${SIENA_SMTP_URL:-}
+      SIENA_MAIL_FROM: ${SIENA_MAIL_FROM:-}
+      # 0 desactiva la revisión de contraseñas filtradas (Have I Been Pwned, sin enviar la contraseña).
+      SIENA_PASSWORD_BREACH_CHECK: ${SIENA_PASSWORD_BREACH_CHECK:-1}
       # https://tu-dominio — browsers' Origin must match it.
       SIENA_PUBLIC_ORIGIN: ${SIENA_PUBLIC_ORIGIN:?define SIENA_PUBLIC_ORIGIN en .env (https://tu-dominio)}
       # Opcional: precios en tiempo real y búsqueda de acciones. Sin clave se usa el cierre diario de EE. UU.

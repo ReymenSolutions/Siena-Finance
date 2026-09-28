@@ -1,5 +1,5 @@
 import type { AccessContext, FxQuote, MarketDataProvider, MarketQuote, SienaServices, SymbolMatch } from '@siena/domain';
-import Storage from 'expo-sqlite/kv-store';
+import { kv as Storage } from '../data/kv';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSession } from '../data/session';

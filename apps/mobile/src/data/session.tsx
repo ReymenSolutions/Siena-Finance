@@ -2,11 +2,13 @@ import type { AccessContext, SienaServices, User, UserId, Workspace, WorkspaceId
 import { authorize, createServices, PURE_SERVICE_METHODS, serializeCalls, systemClock, uuidv7Generator } from '@siena/domain';
 import type { ReactNode } from 'react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import Storage from 'expo-sqlite/kv-store';
+import { kv as Storage } from './kv';
 import { openStore } from './db';
 import type { DevicePrefs } from './prefs';
-import { DEFAULT_PREFS, readPrefs, writePref } from './prefs';
+import { DEFAULT_PREFS, readPrefsAsync, writePref } from './prefs';
 import { readOnlySpaces } from './space-roles';
+import type { AccountRef } from '../features/shortcuts-relay';
+import { resolveLocalAccount } from './account';
 
 type Status = 'loading' | 'onboarding' | 'ready' | 'error';
 
@@ -22,7 +24,11 @@ export interface Session {
   /** Bumped after every write so screens re-read derived data. */
   readonly version: number;
   readonly prefs: DevicePrefs;
+  /** The server account whose data this device has open (null: local only, or the owner from before accounts paired with the code). */
+  readonly account: AccountRef | null;
   refresh(): void;
+  /** Opens again from scratch (after this phone signed in with another account). */
+  restart(): void;
   setPref<K extends keyof DevicePrefs>(key: K, value: DevicePrefs[K]): void;
   /** Creates the local owner + personal workspace, runs `setup` with its access context, then enters. */
   onboard(input: { displayName: string; baseCurrency: string }, setup: (ctx: AccessContext) => Promise<void>): Promise<void>;
@@ -54,6 +60,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [version, setVersion] = useState(0);
+  const [account, setAccount] = useState<AccountRef | null>(null);
+  const [boot, setBoot] = useState(0);
 
   const enter = useCallback(
     async (userId: string, workspaceId: string) => {
@@ -72,11 +80,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     (async () => {
-      const store = await openStore();
+      // First: whose data this is (each account has its own local database and settings).
+      const { account: localAccount, dbName } = await resolveLocalAccount();
+      setAccount(localAccount);
+      const store = await openStore(dbName);
       storeRef.current = store;
       // One operation at a time: a background sync can never interleave with a save (docs/security.md §34).
       setServices(serializeCalls(createServices({ store, identity: store, ids: uuidv7Generator, clock: systemClock }), PURE_SERVICE_METHODS));
-      const loaded = readPrefs();
+      const loaded = await readPrefsAsync();
       setPrefs(loaded);
       if (!loaded.userId || !loaded.workspaceId) {
         setStatus('onboarding');
@@ -87,7 +98,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setError(e instanceof Error ? e.message : String(e));
       setStatus('error');
     });
-  }, [enter]);
+  }, [enter, boot]);
 
   const setPref = useCallback(<K extends keyof DevicePrefs>(key: K, value: DevicePrefs[K]) => {
     writePref(key, value);
@@ -176,7 +187,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       user,
       version,
       prefs,
+      account,
       refresh: () => setVersion((v) => v + 1),
+      restart: () => {
+        setStatus('loading');
+        setServices(null);
+        setCtx(null);
+        setSyncCtx(null);
+        setUser(null);
+        setWorkspace(null);
+        setBoot((b) => b + 1);
+      },
       setPref,
       onboard,
       listWorkspaces,
@@ -187,7 +208,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       reenter,
       eraseDevice,
     }),
-    [status, error, services, ctx, syncCtx, workspace, user, version, prefs, setPref, onboard, listWorkspaces, createSharedWorkspace, switchWorkspace, leaveWorkspace, authorName, reenter, eraseDevice],
+    [status, error, services, ctx, syncCtx, workspace, user, version, prefs, account, setPref, onboard, listWorkspaces, createSharedWorkspace, switchWorkspace, leaveWorkspace, authorName, reenter, eraseDevice],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

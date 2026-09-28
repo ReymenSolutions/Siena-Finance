@@ -13,7 +13,7 @@ import {
   addMonths,
   endOfMonth,
 } from '@siena/domain';
-import Storage from 'expo-sqlite/kv-store';
+import { kv as Storage } from '../data/kv';
 import { useEffect, useState } from 'react';
 import { aiCall, isPaired } from './shortcuts-relay';
 

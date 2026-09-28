@@ -1,5 +1,5 @@
 import type { AccessContext, SienaServices } from '@siena/domain';
-import Storage from 'expo-sqlite/kv-store';
+import { kv as Storage } from '../data/kv';
 import { authCall, isPaired } from './shortcuts-relay';
 
 export interface ActiveSession {

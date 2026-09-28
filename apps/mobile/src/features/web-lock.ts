@@ -1,4 +1,4 @@
-import Storage from 'expo-sqlite/kv-store';
+import { kv as Storage } from '../data/kv';
 
 /**
  * Face ID / Touch ID / Windows Hello for the web build, through WebAuthn with

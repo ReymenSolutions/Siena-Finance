@@ -1,5 +1,5 @@
 import type { FrequentTemplate } from '@siena/domain';
-import Storage from 'expo-sqlite/kv-store';
+import { kv as Storage } from './kv';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 

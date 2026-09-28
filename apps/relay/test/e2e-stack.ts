@@ -11,8 +11,11 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import type { MarketDataProvider } from '@siena/domain';
 import type { AiEngine } from '../src/ai';
+import { randomBytes } from 'node:crypto';
 import { createRelay } from '../src/app';
+import type { Mail } from '../src/mailer';
 import { RelayStore } from '../src/store';
+import { hashPassword } from '../src/web-auth';
 
 const [root = 'dist-web', portArg = '8090', pairingCode = 'codigo-de-prueba-e2e'] = process.argv.slice(2);
 const PRICES: Record<string, { price: string; name: string; currency: string }> = {
@@ -57,7 +60,22 @@ const ai: AiEngine = {
     return { answer: `Este mes llevas $${month?.gastos ?? '0'} en gastos.` };
   },
 };
-const relay = createRelay({ store: new RelayStore(':memory:'), pairingCode, market, ai, allowHttp: true });
+// SIENA_E2E_ADMIN_PASSWORD: accounts mode, like production: login page, session check before the app
+// (nginx auth_request) and an admin «admin@siena.test». Emails are kept in memory at /__e2e/mails.
+const adminPassword = process.env.SIENA_E2E_ADMIN_PASSWORD;
+const mails: Mail[] = [];
+const origin = `http://localhost:${portArg}`;
+const relay = createRelay({
+  store: new RelayStore(':memory:'),
+  pairingCode,
+  market,
+  ai,
+  allowHttp: true,
+  ...(adminPassword
+    ? { webPasswordHash: await hashPassword(adminPassword), adminLogin: 'admin@siena.test', publicOrigin: origin, secretKey: randomBytes(32), sendMail: async (m: Mail) => void mails.push(m) }
+    : {}),
+});
+const loginRoot = process.env.SIENA_LOGIN_ROOT ?? '../../deploy/siena/login';
 // Plain HTTP here, so the HTTPS upgrade directive is dropped.
 const CSP = (() => {
   try {
@@ -76,11 +94,32 @@ createServer((req, res) => void serve(req, res)).listen(Number(portArg), () => p
 async function serve(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const pathname = new URL(req.url ?? '/', 'http://x').pathname;
   if (pathname.startsWith('/api/')) return relay(req, res);
-  let path = join(root, decodeURIComponent(pathname));
+  let base = root;
+  let rel = decodeURIComponent(pathname);
+  if (adminPassword) {
+    if (pathname === '/__e2e/mails') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(mails));
+      return;
+    }
+    if (pathname.startsWith('/login/')) {
+      base = loginRoot;
+      rel = rel.slice('/login'.length) || '/';
+    } else if (!/^\/(_expo|assets|icons)\/|^\/(manifest\.webmanifest|sw\.js|favicon\.ico)$/.test(pathname)) {
+      // What nginx's auth_request does: no valid session, no app.
+      const check = await fetch(`http://127.0.0.1:${portArg}/api/auth/v1/check`, { headers: { cookie: String(req.headers.cookie ?? '') } });
+      if (check.status !== 204) {
+        res.writeHead(302, { location: '/login/' });
+        res.end();
+        return;
+      }
+    }
+  }
+  let path = join(base, rel);
   try {
     if ((await stat(path)).isDirectory()) path = join(path, 'index.html');
   } catch {
-    path = join(root, 'index.html');
+    path = join(base, 'index.html');
   }
   try {
     const body = await readFile(path);

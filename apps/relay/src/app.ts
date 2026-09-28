@@ -6,13 +6,18 @@ import type { AiEngine } from './ai';
 import { AiRefusal } from './ai';
 import { RateLimiter } from './rate-limit';
 import { hashSecret, newId, newSecret, sameHash } from './security';
-import { clearSessionCookie, describeUserAgent, DUMMY_HASH, readCookie, serializeSessionCookie, sessionCookieName, verifyPassword } from './web-auth';
-import type { DeviceRow, IntegrationRow, RelayStore } from './store';
+import { AccountError, createAccounts, parseCredentials, publicUser } from './account-routes';
+import type { SendMail } from './mailer';
+import { clearSessionCookie, describeUserAgent, readCookie, serializeSessionCookie, sessionCookieName } from './web-auth';
+import type { DeviceRow, IntegrationRow, RelayStore, UserRow } from './store';
 
 export interface RelayOptions {
   readonly store: RelayStore;
-  /** Set by whoever runs the server; the phone needs it once to pair. */
-  readonly pairingCode: string;
+  /**
+   * Legacy pairing for the owner from before accounts (''/absent: disabled).
+   * Phones paired with it belong to that owner.
+   */
+  readonly pairingCode?: string;
   readonly now?: () => Date;
   /** Only for local development and tests: accept plain HTTP. */
   readonly allowHttp?: boolean;
@@ -22,8 +27,19 @@ export interface RelayOptions {
   readonly limits?: Partial<typeof DEFAULT_LIMITS>;
   /** Market data (Alpha 0.4), for paired phones only. */
   readonly market?: MarketDataProvider;
-  /** scrypt hash of the web password (`node relay.mjs hash-password`). Without it, web login is disabled. */
+  /**
+   * scrypt hash of the single web password from before accounts. On a server
+   * without users it becomes the first administrator's password (login name
+   * `adminLogin`, «admin» by default); afterwards it is ignored.
+   */
   readonly webPasswordHash?: string;
+  readonly adminLogin?: string;
+  /** Account emails (reset links, invitations, security notices). Without it, admins hand out links. */
+  readonly sendMail?: SendMail | undefined;
+  /** 32-byte key that encrypts two-step verification seeds. Without it, 2FA cannot be turned on. */
+  readonly secretKey?: Buffer | null;
+  /** Check new passwords against Have I Been Pwned (k-anonymity: the password never leaves the server). */
+  readonly breachCheck?: boolean;
   /** `https://siena.tu-dominio`: browsers' Origin must match it for cookie-authenticated calls. */
   readonly publicOrigin?: string;
   /** Siena AI (Alpha 0.2), for paired phones only. */
@@ -62,7 +78,19 @@ export const SESSION_POLICY = {
   rotateGraceMs: 60_000,
   lockMs: 15 * 60_000,
 };
-const SECURITY_EVENTS = ['DEVICE_PAIRED', 'LOGIN_SUCCEEDED', 'LOGIN_LOCKED', 'SHORTCUT_TOKEN_CREATED', 'DEVICE_REVOKED', 'DEVICE_SECRET_ROTATED'] as const;
+const SECURITY_EVENTS = [
+  'DEVICE_PAIRED',
+  'LOGIN_SUCCEEDED',
+  'LOGIN_LOCKED',
+  'ACCOUNT_LOCKED',
+  'SHORTCUT_TOKEN_CREATED',
+  'DEVICE_REVOKED',
+  'DEVICE_SECRET_ROTATED',
+  'PASSWORD_CHANGED',
+  'PASSWORD_RESET',
+  'TOTP_ENABLED',
+  'TOTP_DISABLED',
+] as const;
 
 const MAX_BODY = 4 * 1024;
 const PREFIX = '/api/shortcuts/v1';
@@ -70,7 +98,6 @@ const MARKET = '/api/market/v1';
 const AI = '/api/ai/v1';
 const SYNC = '/api/sync/v1';
 const AUTH = '/api/auth/v1';
-const loginBody = z.object({ password: z.string().min(1).max(256) });
 const eraseBody = z.object({ confirm: z.literal('ELIMINAR') });
 const VAULT_MAX = 25 * 1024 * 1024;
 const vaultBody = z.object({ baseVersion: z.number().int().min(1).nullable(), envelope: vaultEnvelopeSchema });
@@ -195,7 +222,25 @@ export function createRelay(options: RelayOptions) {
   const secureCookies = !options.allowHttp;
   const cookieName = sessionCookieName(secureCookies);
   const locks = new Map<string, number>();
-  let verifying = 0;
+
+  // A server that had a single web password: its owner becomes the first administrator,
+  // keeping their encrypted copy (personal space '') and their paired phones.
+  if (store.userCount() === 0 && options.webPasswordHash) {
+    const id = newId();
+    const at = now().toISOString();
+    store.insertUser({ id, email: (options.adminLogin ?? 'admin').trim().toLowerCase(), name: 'Administrador', passwordHash: options.webPasswordHash, role: 'ADMIN', personalSpace: '', legacy: true, at });
+    store.adoptLegacyDevices(id);
+    store.audit('USER_CREATED', at, { userId: id });
+  }
+  const accounts = createAccounts({
+    store,
+    limiter,
+    now,
+    publicOrigin: options.publicOrigin,
+    sendMail: options.sendMail,
+    secretKey: options.secretKey ?? null,
+    breachCheck: !!options.breachCheck,
+  });
 
   const secretMatches = (device: DeviceRow, secret: string): boolean => {
     const h = hashSecret(secret);
@@ -217,11 +262,11 @@ export function createRelay(options: RelayOptions) {
     res.setHeader('set-cookie', serializeSessionCookie(`${deviceId}.${secret}`, { secure: secureCookies, maxAgeSeconds: maxAge }));
   };
 
-  const newWebSession = (req: IncomingMessage, res: ServerResponse, name: string, at: string) => {
+  const newWebSession = (req: IncomingMessage, res: ServerResponse, name: string, at: string, userId: string | null) => {
     const id = newId();
     const secret = newSecret('sws');
     const expiresAt = new Date(now().getTime() + SESSION_POLICY.webMaxMs).toISOString();
-    store.insertDevice({ id, name, secretHash: hashSecret(secret), at, kind: 'web', label: describeUserAgent(req.headers['user-agent']), expiresAt });
+    store.insertDevice({ id, name, secretHash: hashSecret(secret), at, kind: 'web', label: describeUserAgent(req.headers['user-agent']), expiresAt, userId });
     setSession(res, id, secret, expiresAt);
     return id;
   };
@@ -250,7 +295,8 @@ export function createRelay(options: RelayOptions) {
     const nowIso = now().toISOString();
     const lastSeen = Date.parse(device.last_seen_at ?? device.created_at);
     const idle = device.kind === 'web' ? SESSION_POLICY.webIdleMs : SESSION_POLICY.appIdleMs;
-    if (device.revoked_at || (device.expires_at && device.expires_at <= nowIso) || now().getTime() - lastSeen > idle) {
+    const owner = device.user_id ? store.user(device.user_id) : undefined;
+    if (device.revoked_at || (device.expires_at && device.expires_at <= nowIso) || now().getTime() - lastSeen > idle || (device.user_id && (!owner || owner.disabled_at))) {
       if (viaCookie) res.setHeader('set-cookie', clearSessionCookie(secureCookies));
       return authFailed(req);
     }
@@ -361,16 +407,18 @@ export function createRelay(options: RelayOptions) {
       const code = String(req.headers['x-siena-pairing-code'] ?? '');
       if (!options.pairingCode || !sameHash(hashSecret(code), hashSecret(options.pairingCode))) return authFailed(req);
       const { name } = parse(deviceBody, await readJson(req));
+      // The code belongs to the owner from before accounts.
+      const legacyOwner = store.legacyOwner()?.id ?? null;
       if (req.headers['x-siena-web'] === '1') {
         // A browser: the credential goes into an HttpOnly cookie, never to JavaScript.
         checkCsrf(req);
-        const id = newWebSession(req, res, name, at);
+        const id = newWebSession(req, res, name, at, legacyOwner);
         store.audit('DEVICE_PAIRED', at, { deviceId: id });
         return send(res, 201, { deviceId: id, cookie: true });
       }
       const id = newId();
       const secret = newSecret('sdk');
-      store.insertDevice({ id, name, secretHash: hashSecret(secret), at });
+      store.insertDevice({ id, name, secretHash: hashSecret(secret), at, userId: legacyOwner });
       store.audit('DEVICE_PAIRED', at, { deviceId: id });
       // The secret is shown once; the phone keeps it in its keychain.
       return send(res, 201, { deviceId: id, deviceSecret: secret });
@@ -393,43 +441,93 @@ export function createRelay(options: RelayOptions) {
       return send(res, 201, { spaceId, role, deviceId: id, deviceSecret: secret });
     }
 
-    // --- Web login (one owner, no user names: nothing to enumerate).
-    if (path === `${AUTH}/login` && method === 'POST') {
-      checkCsrf(req);
-      const ip = clientIp(req);
+    // --- Sign-in with an account (browser → session cookie; phone → device secret).
+    const loginGuard = (ip: string) => {
       if ((locks.get(ip) ?? 0) > now().getTime()) {
         res.setHeader('retry-after', String(Math.ceil(((locks.get(ip) ?? 0) - now().getTime()) / 1000)));
         throw new HttpError(429, 'rate_limited', 'Demasiados intentos. Intenta más tarde.');
       }
-      // Many failures overall (a distributed attack): slow everyone down instead of locking the owner out.
+      // Many failures overall (a distributed attack): slow everyone down instead of locking people out.
       if ((locks.get('*') ?? 0) > now().getTime() && !limiter.allow('login:slow', 1, 5_000)) throw new HttpError(429, 'rate_limited', 'Demasiados intentos. Intenta en unos segundos.');
-      if (!limiter.allow(`login:${ip}`, 10, 60_000) || verifying >= 2) throw new HttpError(429, 'rate_limited', 'Demasiados intentos. Intenta en unos segundos.');
-      const { password } = parse(loginBody, await readJson(req));
-      verifying++;
-      let ok: boolean;
+      if (!limiter.allow(`login:${ip}`, 10, 60_000)) throw new HttpError(429, 'rate_limited', 'Demasiados intentos. Intenta en unos segundos.');
+    };
+    const loginFailed = (ip: string) => {
+      // The Nth failure from one address locks it (allow() refuses the call after `max`).
+      if (!limiter.allow(`login-fail:${ip}`, limits.loginFailuresPerIp - 1, SESSION_POLICY.lockMs)) {
+        locks.set(ip, now().getTime() + SESSION_POLICY.lockMs);
+        store.audit('LOGIN_LOCKED', at);
+      }
+      if (!limiter.allow('login-fail:*', limits.loginFailuresGlobalHour, 3_600_000) && (locks.get('*') ?? 0) <= now().getTime()) {
+        locks.set('*', now().getTime() + SESSION_POLICY.lockMs);
+        store.audit('LOGIN_LOCKED', at);
+      }
+    };
+    const signIn = async (body: unknown): Promise<UserRow | null> => {
+      const ip = clientIp(req);
+      loginGuard(ip);
       try {
-        // Same work whether or not login is configured, so timing reveals nothing.
-        ok = (await verifyPassword(password, options.webPasswordHash || DUMMY_HASH)) && !!options.webPasswordHash;
-      } finally {
-        verifying--;
+        const r = await accounts.authenticate(parseCredentials(body), at);
+        return 'needsCode' in r ? null : r;
+      } catch (error) {
+        if (error instanceof AccountError && error.status === 401) loginFailed(ip);
+        throw error;
       }
-      if (!ok) {
-        store.audit('LOGIN_FAILED', at);
-        // The Nth failure locks (allow() refuses the call after `max`).
-        if (!limiter.allow(`login-fail:${ip}`, limits.loginFailuresPerIp - 1, SESSION_POLICY.lockMs)) {
-          locks.set(ip, now().getTime() + SESSION_POLICY.lockMs);
-          store.audit('LOGIN_LOCKED', at);
-        }
-        if (!limiter.allow('login-fail:*', limits.loginFailuresGlobalHour, 3_600_000) && (locks.get('*') ?? 0) <= now().getTime()) {
-          locks.set('*', now().getTime() + SESSION_POLICY.lockMs);
-          store.audit('LOGIN_LOCKED', at);
-        }
-        throw new HttpError(401, 'unauthorized', 'Credenciales incorrectas');
-      }
+    };
+    if (path === `${AUTH}/login` && method === 'POST') {
+      checkCsrf(req);
+      const user = await signIn(await readJson(req));
+      if (!user) return send(res, 200, { ok: false, twoFactor: true, message: 'Escribe el código de tu app de autenticación.' });
+      const label = describeUserAgent(req.headers['user-agent']);
+      const previous = store.devicesOf(user.id);
       // Always a brand-new session (no fixation): any cookie sent is ignored.
-      const id = newWebSession(req, res, 'Web', at);
+      const id = newWebSession(req, res, 'Web', at, user.id);
       store.audit('LOGIN_SUCCEEDED', at, { deviceId: id });
-      return send(res, 200, { ok: true });
+      accounts.noticeNewSession(user, label, previous);
+      return send(res, 200, { ok: true, user: publicUser(user) });
+    }
+    // A phone signs in with its owner's account and gets its own device secret.
+    if (path === `${AUTH}/devices/login` && method === 'POST') {
+      const raw = await readJson(req);
+      const user = await signIn(raw);
+      if (!user) return send(res, 200, { ok: false, twoFactor: true, message: 'Escribe el código de tu app de autenticación.' });
+      const { name } = parse(deviceBody, { name: (raw as { name?: unknown }).name });
+      const previous = store.devicesOf(user.id);
+      const id = newId();
+      const secret = newSecret('sdk');
+      store.insertDevice({ id, name, secretHash: hashSecret(secret), at, userId: user.id, label: name });
+      store.audit('DEVICE_PAIRED', at, { deviceId: id });
+      accounts.noticeNewSession(user, name, previous);
+      return send(res, 201, { ok: true, deviceId: id, deviceSecret: secret, user: publicUser(user) });
+    }
+    // Forgotten password, reset links and invitations: no session needed, same answer for every email.
+    if (path === `${AUTH}/password/forgot` && method === 'POST') {
+      checkCsrf(req);
+      accounts.forgot(await readJson(req), clientIp(req), at);
+      return send(res, 200, { ok: true, message: 'Si hay una cuenta con ese correo, te enviamos un enlace para restablecer tu contraseña. Revisa tu bandeja (y el spam).' });
+    }
+    if (path === `${AUTH}/password/reset/check` && method === 'POST') {
+      checkCsrf(req);
+      if (!limiter.allow(`link:${clientIp(req)}`, 30, 3_600_000)) throw new HttpError(429, 'rate_limited', 'Demasiados intentos');
+      return send(res, 200, { ok: true, ...accounts.checkReset(await readJson(req), at) });
+    }
+    if (path === `${AUTH}/password/reset` && method === 'POST') {
+      checkCsrf(req);
+      if (!limiter.allow(`link:${clientIp(req)}`, 30, 3_600_000)) throw new HttpError(429, 'rate_limited', 'Demasiados intentos');
+      await accounts.reset(await readJson(req), at);
+      return send(res, 200, { ok: true, message: 'Listo. Ya puedes entrar con tu nueva contraseña.' });
+    }
+    if (path === `${AUTH}/invites/check` && method === 'POST') {
+      checkCsrf(req);
+      if (!limiter.allow(`link:${clientIp(req)}`, 30, 3_600_000)) throw new HttpError(429, 'rate_limited', 'Demasiados intentos');
+      return send(res, 200, { ok: true, ...accounts.checkInvite(await readJson(req), at) });
+    }
+    if (path === `${AUTH}/invites/accept` && method === 'POST') {
+      checkCsrf(req);
+      if (!limiter.allow(`link:${clientIp(req)}`, 30, 3_600_000)) throw new HttpError(429, 'rate_limited', 'Demasiados intentos');
+      const user = await accounts.acceptInvite(await readJson(req), at);
+      const id = newWebSession(req, res, 'Web', at, user.id);
+      store.audit('LOGIN_SUCCEEDED', at, { deviceId: id });
+      return send(res, 201, { ok: true, user: publicUser(user) });
     }
 
     // Used by nginx (auth_request) before serving the web app: no body, no CSRF header.
@@ -462,10 +560,56 @@ export function createRelay(options: RelayOptions) {
     // Invited devices reach nothing but their shared space.
     if (device.space_id && !path.startsWith(`${SYNC}/spaces/${device.space_id}/`)) throw new HttpError(403, 'forbidden', 'Este dispositivo solo tiene acceso a su espacio compartido');
 
+    // --- The signed-in account.
+    const me = device.user_id ? store.user(device.user_id) : undefined;
+    if (path === `${AUTH}/me` && method === 'GET') {
+      return send(res, 200, { user: me ? publicUser(me) : null, accounts: store.userCount() > 0, twoFactorAvailable: !!options.secretKey, mail: !!options.sendMail });
+    }
+    if (path.startsWith(`${AUTH}/account`) || path.startsWith(`${AUTH}/users`)) {
+      if (!me) throw new HttpError(403, 'forbidden', 'Este dispositivo no está asociado a una cuenta. Inicia sesión con tu correo.');
+      if (path === `${AUTH}/account/password` && method === 'POST') {
+        await accounts.changePassword(me, await readJson(req), at, device.id);
+        return send(res, 200, { ok: true, message: 'Contraseña actualizada. Cerramos tus demás sesiones.' });
+      }
+      if (path === `${AUTH}/account` && method === 'PATCH') {
+        const b = z.object({ name: z.string().trim().min(1).max(60) }).safeParse(await readJson(req));
+        if (!b.success) throw new HttpError(400, 'invalid_payload', 'Escribe tu nombre');
+        store.updateUser(me.id, { name: b.data.name });
+        return send(res, 200, { ok: true, user: publicUser(store.user(me.id)!) });
+      }
+      if (path === `${AUTH}/account/2fa/setup` && method === 'POST') return send(res, 200, { ok: true, ...accounts.totpSetup(me) });
+      if (path === `${AUTH}/account/2fa/enable` && method === 'POST') return send(res, 200, { ok: true, ...(await accounts.totpEnable(me, await readJson(req), at, device.id)) });
+      if (path === `${AUTH}/account/2fa/disable` && method === 'POST') {
+        await accounts.totpDisable(me, await readJson(req), at, device.id);
+        return send(res, 200, { ok: true });
+      }
+      // --- Administration: only admins, and never across the data itself (it stays encrypted per user).
+      if (me.role !== 'ADMIN') throw new HttpError(403, 'forbidden', 'Solo un administrador puede hacer esto');
+      if (path === `${AUTH}/users` && method === 'GET') return send(res, 200, accounts.listUsers(at));
+      if (path === `${AUTH}/users/invites` && method === 'POST') return send(res, 201, { ok: true, ...accounts.invite(me, await readJson(req), at) });
+      if (path === `${AUTH}/users/invites/cancel` && method === 'POST') {
+        const b = z.object({ email: z.string().max(254) }).safeParse(await readJson(req));
+        if (!b.success || !accounts.cancelInvite(b.data.email, at)) throw new HttpError(404, 'not_found', 'Invitación no encontrada');
+        return send(res, 200, { ok: true });
+      }
+      const um = new RegExp(`^${AUTH}/users/([0-9a-f-]{36})(/reset-link)?$`).exec(path);
+      if (um && !um[2] && method === 'PATCH') {
+        accounts.updateUser(me, um[1]!, await readJson(req), at);
+        return send(res, 200, { ok: true });
+      }
+      if (um && um[2] && method === 'POST') return send(res, 200, { ok: true, ...accounts.adminResetLink(me, um[1]!, at) });
+      if (um && !um[2] && method === 'DELETE') {
+        accounts.deleteUser(me, um[1]!, at);
+        return send(res, 200, { ok: true });
+      }
+      throw new HttpError(404, 'not_found', 'No encontrado');
+    }
+
+
     // --- Active sessions: the owner's phones and browsers; close any of them.
     if (path === `${AUTH}/sessions` && method === 'GET') {
       return send(res, 200, {
-        sessions: store.ownerDevices().map((d) => ({
+        sessions: store.devicesOf(device.user_id).map((d) => ({
           id: d.id,
           kind: d.kind,
           name: d.kind === 'web' ? (d.label ?? 'Navegador') : d.name,
@@ -478,7 +622,7 @@ export function createRelay(options: RelayOptions) {
     const sess = new RegExp(`^${AUTH}/sessions/([0-9a-f-]{36})$`).exec(path);
     if (sess && method === 'DELETE') {
       const target = store.device(sess[1]!);
-      if (!target || target.space_id || target.revoked_at) throw new HttpError(404, 'not_found', 'Sesión no encontrada');
+      if (!target || target.space_id || target.revoked_at || target.user_id !== device.user_id) throw new HttpError(404, 'not_found', 'Sesión no encontrada');
       store.revokeDevice(target.id, at);
       store.audit('DEVICE_REVOKED', at, { deviceId: target.id });
       if (target.id === device.id && device.viaCookie) res.setHeader('set-cookie', clearSessionCookie(secureCookies));
@@ -495,7 +639,7 @@ export function createRelay(options: RelayOptions) {
     // Delete all the owner's data on this server (asked twice in the app).
     if (path === `${AUTH}/erase` && method === 'POST') {
       parse(eraseBody, await readJson(req));
-      const summary = store.eraseOwnerData(at);
+      const summary = store.eraseUserData(device.user_id, at);
       store.audit('VAULT_DELETED', at, { deviceId: device.id });
       if (device.viaCookie) res.setHeader('set-cookie', clearSessionCookie(secureCookies));
       return send(res, 200, { ok: true, ...summary });
@@ -505,7 +649,7 @@ export function createRelay(options: RelayOptions) {
       const raw = url.searchParams.get('after');
       const after = raw === null || raw === '' ? NaN : Number(raw);
       if (!Number.isInteger(after) || after < 0) return send(res, 200, { events: [], cursor: store.lastAuditId() });
-      const events = store.securityEvents(after, SECURITY_EVENTS);
+      const events = store.securityEvents(device.user_id, after, SECURITY_EVENTS);
       return send(res, 200, {
         events: events.map((e) => ({ id: e.id, at: e.at, action: e.action, device: e.device_label ?? e.device_name ?? null, you: e.device_id === device.id })),
         cursor: events.at(-1)?.id ?? after,
@@ -523,7 +667,8 @@ export function createRelay(options: RelayOptions) {
         return send(res, 201, { spaceId: id });
       }
       const sm = new RegExp(`^${SYNC}/spaces/([0-9a-f-]{36})(/.*)$`).exec(path);
-      let space = '';
+      // Each account has its own personal space; the owner from before accounts keeps ''.
+      let space = device.user_id ? (store.user(device.user_id)?.personal_space ?? device.user_id) : '';
       let rest = path.slice(SYNC.length);
       // The personal space belongs to the owner's own devices: full access.
       let role: 'OWNER' | 'EDITOR' | 'VIEWER' = 'OWNER';
@@ -712,7 +857,7 @@ export function createRelay(options: RelayOptions) {
     try {
       await route(req, res);
     } catch (error) {
-      if (error instanceof HttpError) return send(res, error.status, { ok: false, error: error.code, message: error.message });
+      if (error instanceof HttpError || error instanceof AccountError) return send(res, error.status, { ok: false, error: error.code, message: error.message });
       // Sanitised: no stack traces, no payload echoes.
       return send(res, 500, { ok: false, error: 'internal', message: 'Error interno' });
     }

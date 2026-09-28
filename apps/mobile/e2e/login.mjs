@@ -1,17 +1,19 @@
 // Web login against the real deploy (nginx + relay in Docker): the app is only served
 // with a session; the session lives in an HttpOnly cookie; logout ends it.
-// SIENA_URL=http://localhost:8099 SIENA_WEB_PASSWORD=… SIENA_E2E_HEADERS='{"X-Forwarded-Proto":"https","X-Real-IP":"203.0.113.9"}'
+// SIENA_URL=http://localhost:8099 SIENA_WEB_EMAIL=… (SIENA_ADMIN_EMAIL, «admin» por defecto) SIENA_WEB_PASSWORD=… SIENA_E2E_HEADERS='{"X-Forwarded-Proto":"https","X-Real-IP":"203.0.113.9"}'
 export default async function ({ page, shot, base }) {
   const password = process.env.SIENA_WEB_PASSWORD;
   if (!password) throw new Error('Falta SIENA_WEB_PASSWORD');
   const body = () => page.locator('body').innerText();
   await page.goto(`${base}/`, { waitUntil: 'networkidle' });
   if (!page.url().endsWith('/login/')) throw new Error(`sin sesión debería ir al login: ${page.url()}`);
-  await page.getByLabel('Contraseña').fill('equivocada');
+  const email = process.env.SIENA_WEB_EMAIL ?? 'admin';
+  await page.locator('#login-email').fill(email);
+  await page.locator('#login-password').fill('equivocada');
   await page.getByRole('button', { name: 'Entrar' }).click();
-  await page.getByText('Credenciales incorrectas').waitFor({ timeout: 10_000 });
+  await page.getByText('Correo o contraseña incorrectos.').waitFor({ timeout: 10_000 });
   await shot('l1-login-error');
-  await page.getByLabel('Contraseña').fill(password);
+  await page.locator('#login-password').fill(password);
   await page.getByRole('button', { name: 'Entrar' }).click();
   await page.waitForURL(`${base}/**`, { timeout: 15_000 });
   await page.getByRole('button', { name: 'Continuar' }).first().waitFor({ timeout: 20_000 });

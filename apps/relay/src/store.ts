@@ -7,8 +7,47 @@ import { DatabaseSync } from 'node:sqlite';
  * trail without payloads or secrets.
  */
 const SCHEMA = `
+-- People with an account on this server. Passwords: scrypt hashes only.
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  -- Login name: an email address (lower case). The owner migrated from the single-password setup may have «admin».
+  email TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'MEMBER' CHECK (role IN ('ADMIN', 'MEMBER')),
+  -- Vault space of the user's personal data: '' for the owner from before accounts, the user id otherwise.
+  personal_space TEXT NOT NULL UNIQUE,
+  -- 1 for the owner migrated from the single-password setup (keeps the browser's existing local data).
+  legacy INTEGER NOT NULL DEFAULT 0,
+  failed_logins INTEGER NOT NULL DEFAULT 0,
+  locked_until TEXT,
+  -- Two-step verification (TOTP): secret encrypted with the server key; recovery codes hashed.
+  totp_secret TEXT,
+  totp_enabled_at TEXT,
+  totp_last_step INTEGER,
+  recovery_codes TEXT,
+  password_changed_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  last_login_at TEXT,
+  disabled_at TEXT
+);
+-- Single-use links: password reset and invitations. Only hashes are stored.
+CREATE TABLE IF NOT EXISTS user_tokens (
+  token_hash TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('RESET', 'INVITE')),
+  user_id TEXT REFERENCES users (id),
+  email TEXT,
+  role TEXT CHECK (role IS NULL OR role IN ('ADMIN', 'MEMBER')),
+  created_by TEXT,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  used_at TEXT
+);
+CREATE INDEX IF NOT EXISTS user_tokens_user ON user_tokens (user_id, kind);
 CREATE TABLE IF NOT EXISTS devices (
   id TEXT PRIMARY KEY,
+  -- Owner of the device or browser session; NULL for guests of a shared space and for setups without accounts.
+  user_id TEXT REFERENCES users (id),
   name TEXT NOT NULL,
   secret_hash TEXT NOT NULL,
   push_token TEXT,
@@ -92,12 +131,14 @@ CREATE TABLE IF NOT EXISTS audit (
   at TEXT NOT NULL,
   action TEXT NOT NULL,
   device_id TEXT,
-  integration_id TEXT
+  integration_id TEXT,
+  user_id TEXT
 );
 `;
 
 export interface DeviceRow {
   id: string;
+  user_id: string | null;
   name: string;
   secret_hash: string;
   push_token: string | null;
@@ -147,7 +188,52 @@ export type RelayAuditAction =
   | 'DEVICE_REVOKED'
   | 'DEVICE_SECRET_ROTATED'
   | 'VAULT_DELETED'
-  | 'SPACE_DELETED';
+  | 'SPACE_DELETED'
+  | 'USER_CREATED'
+  | 'USER_INVITED'
+  | 'USER_DISABLED'
+  | 'USER_ENABLED'
+  | 'USER_DELETED'
+  | 'PASSWORD_CHANGED'
+  | 'PASSWORD_RESET_REQUESTED'
+  | 'PASSWORD_RESET'
+  | 'TOTP_ENABLED'
+  | 'TOTP_DISABLED'
+  | 'ACCOUNT_LOCKED';
+
+export type UserRole = 'ADMIN' | 'MEMBER';
+
+export interface UserRow {
+  id: string;
+  email: string;
+  name: string;
+  password_hash: string;
+  role: UserRole;
+  personal_space: string;
+  legacy: number;
+  failed_logins: number;
+  locked_until: string | null;
+  totp_secret: string | null;
+  totp_enabled_at: string | null;
+  totp_last_step: number | null;
+  recovery_codes: string | null;
+  password_changed_at: string;
+  created_at: string;
+  last_login_at: string | null;
+  disabled_at: string | null;
+}
+
+export interface UserTokenRow {
+  token_hash: string;
+  kind: 'RESET' | 'INVITE';
+  user_id: string | null;
+  email: string | null;
+  role: UserRole | null;
+  created_by: string | null;
+  created_at: string;
+  expires_at: string;
+  used_at: string | null;
+}
 
 export type SpaceRole = 'EDITOR' | 'VIEWER';
 
@@ -178,6 +264,8 @@ export class RelayStore {
         ALTER TABLE devices ADD COLUMN label TEXT; ALTER TABLE devices ADD COLUMN expires_at TEXT; ALTER TABLE devices ADD COLUMN rotated_at TEXT;
         ALTER TABLE devices ADD COLUMN prev_secret_hash TEXT; ALTER TABLE devices ADD COLUMN prev_valid_until TEXT;`);
     }
+    if (columns('devices').length > 0 && !columns('devices').includes('user_id')) this.db.exec('ALTER TABLE devices ADD COLUMN user_id TEXT REFERENCES users (id)');
+    if (columns('audit').length > 0 && !columns('audit').includes('user_id')) this.db.exec('ALTER TABLE audit ADD COLUMN user_id TEXT');
     if (columns('devices').length > 0 && !columns('devices').includes('push_discreet')) this.db.exec('ALTER TABLE devices ADD COLUMN push_discreet INTEGER NOT NULL DEFAULT 1');
     if (columns('space_members').length > 0 && !columns('space_members').includes('role')) {
       this.db.exec("ALTER TABLE space_members ADD COLUMN role TEXT NOT NULL DEFAULT 'EDITOR' CHECK (role IN ('EDITOR', 'VIEWER'))");
@@ -194,18 +282,20 @@ export class RelayStore {
     this.db.close();
   }
 
-  audit(action: RelayAuditAction, at: string, ids: { deviceId?: string | null; integrationId?: string | null } = {}): void {
-    this.db.prepare('INSERT INTO audit (at, action, device_id, integration_id) VALUES (?, ?, ?, ?)').run(at, action, ids.deviceId ?? null, ids.integrationId ?? null);
+  audit(action: RelayAuditAction, at: string, ids: { deviceId?: string | null; integrationId?: string | null; userId?: string | null } = {}): void {
+    // The user is the device's owner unless given (a failed login names the account it targeted).
+    const userId = ids.userId ?? (ids.deviceId ? (this.device(ids.deviceId)?.user_id ?? null) : null);
+    this.db.prepare('INSERT INTO audit (at, action, device_id, integration_id, user_id) VALUES (?, ?, ?, ?, ?)').run(at, action, ids.deviceId ?? null, ids.integrationId ?? null, userId);
   }
 
   auditTrail(): { action: string; device_id: string | null; integration_id: string | null }[] {
     return this.db.prepare('SELECT action, device_id, integration_id FROM audit ORDER BY id').all() as never;
   }
 
-  insertDevice(d: { id: string; name: string; secretHash: string; at: string; spaceId?: string; kind?: 'app' | 'web'; label?: string; expiresAt?: string }): void {
+  insertDevice(d: { id: string; name: string; secretHash: string; at: string; spaceId?: string; kind?: 'app' | 'web'; label?: string; expiresAt?: string; userId?: string | null }): void {
     this.db
-      .prepare('INSERT INTO devices (id, name, secret_hash, space_id, kind, label, expires_at, rotated_at, last_seen_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(d.id, d.name, d.secretHash, d.spaceId ?? null, d.kind ?? 'app', d.label ?? null, d.expiresAt ?? null, d.at, d.at, d.at);
+      .prepare('INSERT INTO devices (id, user_id, name, secret_hash, space_id, kind, label, expires_at, rotated_at, last_seen_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(d.id, d.userId ?? null, d.name, d.secretHash, d.spaceId ?? null, d.kind ?? 'app', d.label ?? null, d.expiresAt ?? null, d.at, d.at, d.at);
   }
 
   /** New secret; the old one keeps working until `prevValidUntil` (requests already in flight). */
@@ -217,22 +307,158 @@ export class RelayStore {
     return Number(this.db.prepare('UPDATE devices SET revoked_at = ?, push_token = NULL WHERE id = ? AND revoked_at IS NULL').run(at, id).changes) > 0;
   }
 
-  /** The owner's own devices and browser sessions (not guests of shared spaces). */
-  ownerDevices(): DeviceRow[] {
-    return this.db.prepare('SELECT * FROM devices WHERE space_id IS NULL AND revoked_at IS NULL ORDER BY COALESCE(last_seen_at, created_at) DESC').all() as unknown as DeviceRow[];
+  /** A user's own devices and browser sessions (not guests of shared spaces). `null`: the setup without accounts. */
+  devicesOf(userId: string | null): DeviceRow[] {
+    return this.db
+      .prepare('SELECT * FROM devices WHERE space_id IS NULL AND revoked_at IS NULL AND user_id IS ? ORDER BY COALESCE(last_seen_at, created_at) DESC')
+      .all(userId) as unknown as DeviceRow[];
+  }
+
+  /** Closes every session and phone of a user (password reset, account disabled). Returns how many. */
+  revokeUserDevices(userId: string, at: string, exceptDeviceId: string | null = null): number {
+    return Number(
+      this.db.prepare('UPDATE devices SET revoked_at = ?, push_token = NULL WHERE user_id = ? AND revoked_at IS NULL AND id IS NOT ?').run(at, userId, exceptDeviceId).changes,
+    );
+  }
+
+  // --- Users.
+
+  userCount(): number {
+    return (this.db.prepare('SELECT COUNT(*) AS n FROM users').get() as { n: number }).n;
+  }
+
+  insertUser(u: { id: string; email: string; name: string; passwordHash: string; role: UserRole; personalSpace: string; legacy?: boolean; at: string }): void {
+    this.db
+      .prepare('INSERT INTO users (id, email, name, password_hash, role, personal_space, legacy, password_changed_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(u.id, u.email, u.name, u.passwordHash, u.role, u.personalSpace, u.legacy ? 1 : 0, u.at, u.at);
+  }
+
+  user(id: string): UserRow | undefined {
+    return this.db.prepare('SELECT * FROM users WHERE id = ?').get(id) as UserRow | undefined;
+  }
+
+  userByEmail(email: string): UserRow | undefined {
+    return this.db.prepare('SELECT * FROM users WHERE email = ?').get(email) as UserRow | undefined;
+  }
+
+  users(): UserRow[] {
+    return this.db.prepare('SELECT * FROM users ORDER BY created_at').all() as unknown as UserRow[];
+  }
+
+  /** The owner from before accounts: devices without a user (paired with the code) belong to them. */
+  legacyOwner(): UserRow | undefined {
+    return this.db.prepare("SELECT * FROM users WHERE personal_space = '' LIMIT 1").get() as UserRow | undefined;
+  }
+
+  /** Existing phones and browser sessions of the single-owner setup become the owner's. */
+  adoptLegacyDevices(userId: string): void {
+    this.db.prepare('UPDATE devices SET user_id = ? WHERE user_id IS NULL AND space_id IS NULL').run(userId);
+    this.db.prepare('UPDATE audit SET user_id = ? WHERE user_id IS NULL').run(userId);
+  }
+
+  updateUser(
+    id: string,
+    patch: Partial<{
+      email: string;
+      name: string;
+      passwordHash: string;
+      passwordChangedAt: string;
+      role: UserRole;
+      failedLogins: number;
+      lockedUntil: string | null;
+      totpSecret: string | null;
+      totpEnabledAt: string | null;
+      totpLastStep: number | null;
+      recoveryCodes: string | null;
+      lastLoginAt: string;
+      disabledAt: string | null;
+    }>,
+  ): void {
+    const map: Record<string, string> = {
+      email: 'email',
+      name: 'name',
+      passwordHash: 'password_hash',
+      passwordChangedAt: 'password_changed_at',
+      role: 'role',
+      failedLogins: 'failed_logins',
+      lockedUntil: 'locked_until',
+      totpSecret: 'totp_secret',
+      totpEnabledAt: 'totp_enabled_at',
+      totpLastStep: 'totp_last_step',
+      recoveryCodes: 'recovery_codes',
+      lastLoginAt: 'last_login_at',
+      disabledAt: 'disabled_at',
+    };
+    const entries = Object.entries(patch).filter(([, v]) => v !== undefined);
+    if (entries.length === 0) return;
+    this.db.prepare(`UPDATE users SET ${entries.map(([k]) => `${map[k]} = ?`).join(', ')} WHERE id = ?`).run(...entries.map(([, v]) => v as string | number | null), id);
+  }
+
+  /** Counts a wrong password; returns the new count. */
+  recordLoginFailure(id: string): number {
+    this.db.prepare('UPDATE users SET failed_logins = failed_logins + 1 WHERE id = ?').run(id);
+    return this.user(id)?.failed_logins ?? 0;
+  }
+
+  /** Deletes an account: its sessions, phones, links and its personal encrypted copy. Shared spaces it created go too. */
+  deleteUser(id: string, at: string): void {
+    const user = this.user(id);
+    if (!user) return;
+    this.eraseUserData(id, at);
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.db.prepare('DELETE FROM user_tokens WHERE user_id = ?').run(id);
+      this.db.prepare('UPDATE devices SET user_id = NULL WHERE user_id = ?').run(id);
+      this.db.prepare('UPDATE audit SET user_id = NULL WHERE user_id = ?').run(id);
+      this.db.prepare('DELETE FROM users WHERE id = ?').run(id);
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  insertUserToken(t: { tokenHash: string; kind: 'RESET' | 'INVITE'; userId?: string | null; email?: string | null; role?: UserRole | null; createdBy?: string | null; at: string; expiresAt: string }): void {
+    // A new link replaces the pending ones of the same kind (only the latest works).
+    if (t.userId) this.db.prepare('UPDATE user_tokens SET used_at = ? WHERE user_id = ? AND kind = ? AND used_at IS NULL').run(t.at, t.userId, t.kind);
+    if (t.kind === 'INVITE' && t.email) this.db.prepare("UPDATE user_tokens SET used_at = ? WHERE email = ? AND kind = 'INVITE' AND used_at IS NULL").run(t.at, t.email);
+    this.db
+      .prepare('INSERT INTO user_tokens (token_hash, kind, user_id, email, role, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(t.tokenHash, t.kind, t.userId ?? null, t.email ?? null, t.role ?? null, t.createdBy ?? null, t.at, t.expiresAt);
+  }
+
+  /** A valid (unused, unexpired) link, without consuming it. */
+  userToken(tokenHash: string, kind: 'RESET' | 'INVITE', at: string): UserTokenRow | undefined {
+    const row = this.db.prepare('SELECT * FROM user_tokens WHERE token_hash = ? AND kind = ?').get(tokenHash, kind) as UserTokenRow | undefined;
+    return row && !row.used_at && row.expires_at > at ? row : undefined;
+  }
+
+  /** Consumes a link atomically; false when it was already used or expired. */
+  useUserToken(tokenHash: string, at: string): boolean {
+    return Number(this.db.prepare('UPDATE user_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?').run(at, tokenHash, at).changes) > 0;
+  }
+
+  pendingInvites(at: string): UserTokenRow[] {
+    return this.db.prepare("SELECT * FROM user_tokens WHERE kind = 'INVITE' AND used_at IS NULL AND expires_at > ? ORDER BY created_at DESC").all(at) as unknown as UserTokenRow[];
+  }
+
+  cancelInvite(email: string, at: string): boolean {
+    return Number(this.db.prepare("UPDATE user_tokens SET used_at = ? WHERE kind = 'INVITE' AND email = ? AND used_at IS NULL").run(at, email).changes) > 0;
   }
 
   /**
-   * «Delete all my data» for the owner: every encrypted copy, every shared
-   * space the owner created (with its invitations and guest devices), every
-   * Shortcut integration and pending purchase, and every session. The audit
-   * trail stays (it holds no financial data) as a record of the erasure.
+   * «Delete all my data» for one user (`null`: the setup without accounts):
+   * their personal encrypted copies, every shared space they created (with
+   * its invitations and guest devices), their Shortcut integrations and
+   * pending purchases, and every session. The audit trail stays (it holds no
+   * financial data) as a record of the erasure.
    */
-  eraseOwnerData(at: string): { vaults: number; spaces: number; devices: number } {
+  eraseUserData(userId: string | null, at: string): { vaults: number; spaces: number; devices: number } {
+    const personal = userId === null ? '' : (this.user(userId)?.personal_space ?? null);
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      const owned = (this.db.prepare(`SELECT s.id FROM spaces s JOIN devices d ON d.id = s.created_by WHERE d.space_id IS NULL`).all() as { id: string }[]).map((r) => r.id);
-      let vaults = Number(this.db.prepare("DELETE FROM vaults WHERE space_id = ''").run().changes);
+      const owned = (this.db.prepare('SELECT s.id FROM spaces s JOIN devices d ON d.id = s.created_by WHERE d.space_id IS NULL AND d.user_id IS ?').all(userId) as { id: string }[]).map((r) => r.id);
+      let vaults = personal === null ? 0 : Number(this.db.prepare('DELETE FROM vaults WHERE space_id = ?').run(personal).changes);
       for (const id of owned) {
         vaults += Number(this.db.prepare('DELETE FROM vaults WHERE space_id = ?').run(id).changes);
         this.db.prepare('DELETE FROM space_invites WHERE space_id = ?').run(id);
@@ -240,9 +466,10 @@ export class RelayStore {
         this.db.prepare('UPDATE devices SET revoked_at = COALESCE(revoked_at, ?), push_token = NULL WHERE space_id = ?').run(at, id);
         this.db.prepare('DELETE FROM spaces WHERE id = ?').run(id);
       }
-      this.db.prepare('DELETE FROM inbox WHERE integration_id IN (SELECT i.id FROM integrations i JOIN devices d ON d.id = i.device_id WHERE d.space_id IS NULL)').run();
-      this.db.prepare('UPDATE integrations SET revoked_at = COALESCE(revoked_at, ?) WHERE device_id IN (SELECT id FROM devices WHERE space_id IS NULL)').run(at);
-      const devices = Number(this.db.prepare('UPDATE devices SET revoked_at = ?, push_token = NULL WHERE space_id IS NULL AND revoked_at IS NULL').run(at).changes);
+      const mine = 'SELECT id FROM devices WHERE space_id IS NULL AND user_id IS ?';
+      this.db.prepare(`DELETE FROM inbox WHERE integration_id IN (SELECT id FROM integrations WHERE device_id IN (${mine}))`).run(userId);
+      this.db.prepare(`UPDATE integrations SET revoked_at = COALESCE(revoked_at, ?) WHERE device_id IN (${mine})`).run(at, userId);
+      const devices = Number(this.db.prepare('UPDATE devices SET revoked_at = ?, push_token = NULL WHERE space_id IS NULL AND user_id IS ? AND revoked_at IS NULL').run(at, userId).changes);
       this.db.exec('COMMIT');
       return { vaults, spaces: owned.length, devices };
     } catch (error) {
@@ -252,13 +479,18 @@ export class RelayStore {
   }
 
   /** Security-relevant events after `afterId` (no payloads, no secrets). */
-  securityEvents(afterId: number, actions: readonly string[], limit = 50): { id: number; at: string; action: string; device_id: string | null; device_name: string | null; device_label: string | null }[] {
+  securityEvents(
+    userId: string | null,
+    afterId: number,
+    actions: readonly string[],
+    limit = 50,
+  ): { id: number; at: string; action: string; device_id: string | null; device_name: string | null; device_label: string | null }[] {
     return this.db
       .prepare(
         `SELECT a.id, a.at, a.action, a.device_id, d.name AS device_name, d.label AS device_label FROM audit a LEFT JOIN devices d ON d.id = a.device_id
-         WHERE a.id > ? AND a.action IN (${actions.map(() => '?').join(', ')}) ORDER BY a.id LIMIT ?`,
+         WHERE a.id > ? AND a.user_id IS ? AND a.action IN (${actions.map(() => '?').join(', ')}) ORDER BY a.id LIMIT ?`,
       )
-      .all(afterId, ...actions, limit) as never;
+      .all(afterId, userId, ...actions, limit) as never;
   }
 
   lastAuditId(): number {
@@ -463,6 +695,7 @@ export class RelayStore {
     this.db.prepare('DELETE FROM inbox WHERE received_at < ?').run(ago(30 * 86_400_000));
     this.db.prepare('DELETE FROM seen_events WHERE seen_at < ?').run(ago(400 * 86_400_000));
     this.db.prepare('DELETE FROM audit WHERE at < ?').run(ago(365 * 86_400_000));
+    this.db.prepare('DELETE FROM user_tokens WHERE expires_at < ?').run(ago(30 * 86_400_000));
     this.db
       .prepare(
         `UPDATE devices SET revoked_at = ?, push_token = NULL WHERE revoked_at IS NULL AND (

@@ -47,7 +47,7 @@ async function start(options: Partial<RelayOptions> = {}) {
     return { status: res.status, body: (text ? JSON.parse(text) : {}) as Record<string, unknown>, text, setCookie: res.headers.get('set-cookie') };
   };
   const login = async (password = PASSWORD, ip?: string) => {
-    const r = await call('POST', '/api/auth/v1/login', { body: { password }, browser: true, ...(ip ? { ip } : {}) });
+    const r = await call('POST', '/api/auth/v1/login', { body: { email: 'admin', password }, browser: true, ...(ip ? { ip } : {}) });
     return { ...r, cookie: r.setCookie ? r.setCookie.split(';')[0]! : null };
   };
   const pair = async (name = 'iPhone') => {
@@ -73,7 +73,7 @@ describe('web login and sessions', () => {
     const { login, call } = await start();
     const bad = await login('equivocada');
     expect(bad.status).toBe(401);
-    expect(bad.body.message).toBe('Credenciales incorrectas');
+    expect(bad.body.message).toBe('Correo o contraseña incorrectos.');
     expect(bad.setCookie).toBeNull();
     const ok = await login();
     expect(ok.status).toBe(200);
@@ -88,12 +88,15 @@ describe('web login and sessions', () => {
     expect((await login()).status).toBe(401);
   });
 
-  it('locks an IP after repeated failures, without affecting other IPs', async () => {
+  it('locks the IP and the account after repeated failures; both unlock after 15 minutes', async () => {
     const { login, advance } = await start();
     for (let i = 0; i < 5; i++) expect((await login('mala', '198.51.100.1')).status).toBe(401);
     const locked = await login(PASSWORD, '198.51.100.1');
     expect(locked.status).toBe(429);
-    expect((await login(PASSWORD, '198.51.100.2')).status).toBe(200);
+    // The account is locked too: even the right password from elsewhere gets the generic answer.
+    const elsewhere = await login(PASSWORD, '198.51.100.2');
+    expect(elsewhere.status).toBe(401);
+    expect(elsewhere.body.message).toBe('Correo o contraseña incorrectos.');
     advance(16 * 60_000);
     expect((await login(PASSWORD, '198.51.100.1')).status).toBe(200);
   });
@@ -116,7 +119,7 @@ describe('web login and sessions', () => {
   it('a new login never reuses a cookie the browser sent (no session fixation)', async () => {
     const { login, call } = await start();
     const first = (await login()).cookie!;
-    const r = await call('POST', '/api/auth/v1/login', { cookie: first, body: { password: PASSWORD } });
+    const r = await call('POST', '/api/auth/v1/login', { cookie: first, body: { email: 'admin', password: PASSWORD } });
     expect(r.setCookie!.split(';')[0]).not.toBe(first);
   });
 
@@ -155,7 +158,7 @@ describe('CSRF', () => {
     expect((await call('POST', '/api/auth/v1/logout', { cookie, headers: { 'sec-fetch-site': 'cross-site' } })).status).toBe(403);
     expect((await call('POST', '/api/auth/v1/logout', { cookie, headers: { origin: 'https://evil.example' } })).status).toBe(403);
     // A cross-site login attempt (login CSRF) is refused too.
-    expect((await call('POST', '/api/auth/v1/login', { body: { password: PASSWORD }, browser: true, headers: { 'sec-fetch-site': 'cross-site' } })).status).toBe(403);
+    expect((await call('POST', '/api/auth/v1/login', { body: { email: 'admin', password: PASSWORD }, browser: true, headers: { 'sec-fetch-site': 'cross-site' } })).status).toBe(403);
   });
 });
 
@@ -250,7 +253,7 @@ describe('security alerts', () => {
     const later = await call('GET', `/api/auth/v1/events?after=${cursor}`, { auth: phone.auth });
     const actions = (later.body.events as { action: string }[]).map((e) => e.action);
     expect(actions).toContain('LOGIN_SUCCEEDED');
-    expect(actions).toContain('LOGIN_LOCKED');
+    expect(actions).toContain('ACCOUNT_LOCKED');
     expect(later.text).not.toMatch(/sws_|sdk_|password/);
   });
 });

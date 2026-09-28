@@ -56,6 +56,15 @@ export default function Settings() {
 
       <ListItem title="Menú +" subtitle="Elegir y ordenar las acciones de registro" onPress={() => router.push('/add-menu-settings')} />
 
+      <SectionTitle title="Tu cuenta" />
+      <Card>
+        <ListItem
+          title={session.account ? session.account.name : 'Mi cuenta'}
+          subtitle={session.account ? `${session.account.email} · contraseña, verificación en dos pasos, cerrar sesión` : 'Inicia sesión en tu servidor para tener tu propia cuenta'}
+          onPress={() => router.push(session.account ? '/account' : '/server')}
+        />
+      </Card>
+
       <SectionTitle title="Privacidad y seguridad" />
       <Card>
         <Text variant="label" tone="muted">Modo privacidad</Text>
