@@ -206,7 +206,14 @@ export interface PriceQuote {
   readonly source: 'MANUAL' | 'PROVIDER' | 'LAST_TRADE';
 }
 
-/** Most recent known price: a snapshot, or the last trade price if that is newer. Never invented. */
+/**
+ * Most recent known price: a snapshot, or the last trade price if that is newer. Never invented.
+ *
+ * A market quote from the same day as the trade (or later) wins even when its
+ * time is earlier: quotes carry the time of the exchange's last trade (the
+ * close, after hours), and a position registered today is often entered at its
+ * average cost, which is not today's price (bug: every holding showed 0%).
+ */
 export function currentPrice(position: PositionState, snapshots: readonly PriceSnapshot[]): PriceQuote | null {
   let best: PriceQuote | null = null;
   for (const s of snapshots) {
@@ -214,7 +221,8 @@ export function currentPrice(position: PositionState, snapshots: readonly PriceS
     if (!best || s.asOf > best.asOf) best = { unitPrice: s.unitPrice, asOf: s.asOf, source: s.source };
   }
   if (position.lastTradePrice !== null && position.lastTradeAt !== null && (!best || position.lastTradeAt > best.asOf)) {
-    best = { unitPrice: position.lastTradePrice, asOf: position.lastTradeAt, source: 'LAST_TRADE' };
+    const marketSameDay = best?.source === 'PROVIDER' && best.asOf.slice(0, 10) >= position.lastTradeAt.slice(0, 10);
+    if (!marketSameDay) best = { unitPrice: position.lastTradePrice, asOf: position.lastTradeAt, source: 'LAST_TRADE' };
   }
   return best;
 }

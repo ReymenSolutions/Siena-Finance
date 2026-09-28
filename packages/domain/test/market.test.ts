@@ -57,6 +57,29 @@ describe('market data (Alpha 0.4)', () => {
     expect(snaps).toHaveLength(1);
   });
 
+  it('a position registered today at its average cost is valued at the market price of the day', async () => {
+    // GBM shows META bought long ago at an average of 593.35; it is registered today after the close.
+    const e = await createTestEnv({ now: '2026-09-28T21:35:00.000Z' });
+    const gbm = await e.services.accounts.createAccount(e.ctx, { name: 'GBM', type: 'BROKERAGE', currency: 'USD', openingBalance: '1000' });
+    await e.services.investments.recordBuy(e.ctx, { accountId: gbm.id, symbol: 'META', quantity: '1.0341', unitPrice: '593.35' });
+    // The day's quote carries the time of the last trade on the exchange (the close), earlier than the registration.
+    const close = fakeProvider({ getQuotes: async () => [{ symbol: 'META', price: '715.63', currency: 'USD', asOf: '2026-09-28T20:00:00Z', source: 'fake' }] });
+    await e.services.market.refreshQuotes(e.ctx, close);
+    const snap = await e.services.finance.snapshot(e.ctx);
+    const meta = e.services.finance.investments(snap, e.services.finance.valuations(snap)).portfolios[0]!.holdings.find((h) => h.asset.symbol === 'META')!;
+    expect(meta.valuation.price).toMatchObject({ source: 'PROVIDER' });
+    expect(meta.valuation.marketValueMinor).toBe(74_003n); // 1.0341 × 715.63 = 740.03
+
+    // A quote from an earlier day never beats a newer trade.
+    const e2 = await createTestEnv({ now: '2026-09-28T21:35:00.000Z' });
+    const gbm2 = await e2.services.accounts.createAccount(e2.ctx, { name: 'GBM', type: 'BROKERAGE', currency: 'USD', openingBalance: '1000' });
+    await e2.services.investments.recordBuy(e2.ctx, { accountId: gbm2.id, symbol: 'META', quantity: '1', unitPrice: '700' });
+    await e2.services.market.refreshQuotes(e2.ctx, fakeProvider({ getQuotes: async () => [{ symbol: 'META', price: '650', currency: 'USD', asOf: '2026-09-25T20:00:00Z', source: 'fake' }] }));
+    const snap2 = await e2.services.finance.snapshot(e2.ctx);
+    const meta2 = e2.services.finance.investments(snap2, e2.services.finance.valuations(snap2)).portfolios[0]!.holdings[0]!;
+    expect(meta2.valuation.price).toMatchObject({ source: 'LAST_TRADE' });
+  });
+
   it('saves automatic exchange rates for the currencies in use', async () => {
     const e = await env();
     const r = await e.services.market.refreshRates(e.ctx, fakeProvider());
