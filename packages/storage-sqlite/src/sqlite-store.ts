@@ -42,8 +42,9 @@ import type { SqlDriver, SqlRow, SqlValue } from './driver';
  *  bool   — boolean stored as 0/1
  *  json   — arrays stored as JSON text
  *  day    — number 1–31 or the string 'LAST'
+ *  tiers  — yield tiers, JSON with the limits as strings ([{"upToMinor":"2500000","rateBps":1300}]); NULL when not tracked
  */
-type Kind = 'text' | 'int' | 'real' | 'money' | 'fixed8' | 'bool' | 'json' | 'object' | 'day';
+type Kind = 'text' | 'int' | 'real' | 'money' | 'fixed8' | 'bool' | 'json' | 'object' | 'day' | 'tiers';
 type Field<T> = readonly [keyof T & string, string, Kind];
 
 interface TableSpec<T> {
@@ -109,6 +110,8 @@ const ACCOUNTS = spec<Account>('accounts', [
   ['interestRateBps', 'interest_rate_bps', 'int'],
   ['interestVat', 'interest_vat', 'bool'],
   ['interestVatBps', 'interest_vat_bps', 'int'],
+  ['yieldTiers', 'yield_tiers', 'tiers'],
+  ['yieldRatesOn', 'yield_rates_on', 'text'],
 ]);
 const CATEGORIES = spec<Category>('categories', [
   ...OWNED,
@@ -303,6 +306,11 @@ function decode(kind: Kind, value: SqlValue | undefined): unknown {
       return JSON.parse(String(value));
     case 'day':
       return value === 'LAST' ? 'LAST' : Number(value);
+    case 'tiers':
+      return (JSON.parse(String(value)) as { upToMinor: string | null; rateBps: number }[]).map((t) => ({
+        upToMinor: t.upToMinor === null ? null : BigInt(t.upToMinor),
+        rateBps: Number(t.rateBps),
+      }));
     case 'text':
       return String(value);
   }
@@ -320,6 +328,8 @@ function encode(kind: Kind, value: unknown): SqlValue {
       return (value as bigint).toString();
     case 'day':
       return String(value);
+    case 'tiers':
+      return JSON.stringify((value as { upToMinor: bigint | null; rateBps: number }[]).map((t) => ({ upToMinor: t.upToMinor === null ? null : t.upToMinor.toString(), rateBps: t.rateBps })));
     default:
       return value as SqlValue;
   }

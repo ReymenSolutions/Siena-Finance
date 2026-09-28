@@ -8,6 +8,7 @@ export const ACCOUNT_TYPES = [
   'DEBIT',
   'BANK',
   'SAVINGS',
+  'HIGH_YIELD',
   'CREDIT_CARD',
   'BROKERAGE',
   'INVESTMENT',
@@ -21,6 +22,7 @@ export const ACCOUNT_TYPE_LABELS: Readonly<Record<AccountType, string>> = {
   DEBIT: 'Débito',
   BANK: 'Banco',
   SAVINGS: 'Ahorro',
+  HIGH_YIELD: 'SOFIPO / rendimiento',
   CREDIT_CARD: 'Tarjeta de crédito',
   BROKERAGE: 'Brokerage',
   INVESTMENT: 'Inversión',
@@ -45,6 +47,22 @@ export type AccountPurpose = (typeof ACCOUNT_PURPOSES)[number];
 /** Whether money in an account of this type counts as everyday liquidity by default. */
 export function isLiquidByDefault(type: AccountType): boolean {
   return type === 'CASH' || type === 'DEBIT' || type === 'BANK' || type === 'DIGITAL_WALLET';
+}
+
+/**
+ * One tier of what an account pays: the balance up to `upToMinor` earns
+ * `rateBps` a year (13% → 1300); the next tier starts where this one ends.
+ * `upToMinor` null: no upper limit (the last tier). Example (Nu): up to
+ * $25,000 at 13%, the rest at 6.8% → [{ 2500000n, 1300 }, { null, 680 }].
+ */
+export interface YieldTier {
+  readonly upToMinor: bigint | null;
+  readonly rateBps: number;
+}
+
+/** Account types that can pay interest on their balance. */
+export function canEarnYield(type: AccountType, purpose: AccountPurpose | null): boolean {
+  return type !== 'CREDIT_CARD' && purpose !== 'LOAN' && purpose !== 'RECEIVABLE';
 }
 
 export interface Account extends SyncMetadata, WorkspaceOwned {
@@ -83,6 +101,10 @@ export interface Account extends SyncMetadata, WorkspaceOwned {
    * is often less: IVA $116.47 on interest $1,116 → 1044 (10.44%). Null: 16%.
    */
   readonly interestVatBps: number | null;
+  /** Annual yield by balance tiers (SOFIPOs, Nu, savings). Null: not tracked. */
+  readonly yieldTiers: readonly YieldTier[] | null;
+  /** When those rates were last set: they change often, so the app shows how current they are. */
+  readonly yieldRatesOn: LocalDate | null;
 }
 
 export interface Category extends SyncMetadata, WorkspaceOwned {

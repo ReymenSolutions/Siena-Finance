@@ -1,6 +1,9 @@
 import type { Account, AccountType } from '@siena/domain';
-import { ACCOUNT_TYPE_LABELS, ACCOUNT_TYPES, formatMinor, isLiquidByDefault } from '@siena/domain';
+import { ACCOUNT_TYPE_LABELS, ACCOUNT_TYPES, canEarnYield, formatMinor, isLiquidByDefault } from '@siena/domain';
+import { InstitutionPicker } from './institutions';
 import { goBack } from './navigation';
+import type { TierDraft } from './yield-tiers';
+import { draftsFrom, tiersInput, YieldTiersEditor } from './yield-tiers';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { errorMessage } from '../data/errors';
@@ -28,9 +31,11 @@ export function AccountForm({ existing, initialType }: { existing?: Account; ini
   const [dueDay, setDueDay] = useState(existing?.paymentDueDay ? String(existing.paymentDueDay) : '');
   const [liquid, setLiquid] = useState(existing?.includeInLiquidity ?? isLiquidByDefault(type));
   const [liquidTouched, setLiquidTouched] = useState(!!existing);
+  const [tiers, setTiers] = useState<TierDraft[]>(() => draftsFrom(existing));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isCard = type === 'CREDIT_CARD';
+  const earns = canEarnYield(type, existing?.purpose ?? null);
 
   const save = async () => {
     setBusy(true);
@@ -44,6 +49,7 @@ export function AccountForm({ existing, initialType }: { existing?: Account; ini
       creditLimit: isCard && limit ? limit : null,
       statementDay: isCard ? day(statementDay) : null,
       paymentDueDay: isCard ? day(dueDay) : null,
+      ...(earns ? { yieldTiers: tiersInput(tiers) } : {}),
     };
     try {
       if (existing) {
@@ -75,6 +81,8 @@ export function AccountForm({ existing, initialType }: { existing?: Account; ini
                 onPress={() => {
                   setType(t);
                   if (!liquidTouched) setLiquid(isLiquidByDefault(t));
+                  // SOFIPOs and digital savings: start with a tier to fill in.
+                  if (t === 'HIGH_YIELD' && tiers.length === 0) setTiers([{ upTo: '', rate: '' }]);
                 }}
               />
             ))}
@@ -82,7 +90,7 @@ export function AccountForm({ existing, initialType }: { existing?: Account; ini
         </Field>
       ) : null}
       <Field label="Nombre">
-        <Input value={name} onChangeText={setName} autoFocus={!existing} placeholder={isCard ? 'American Express' : type === 'BROKERAGE' ? 'Interactive Brokers' : 'BBVA Débito'} />
+        <Input value={name} onChangeText={setName} autoFocus={!existing} placeholder={isCard ? 'American Express' : type === 'BROKERAGE' ? 'Interactive Brokers' : type === 'HIGH_YIELD' ? 'Nu Cajita' : 'BBVA Débito'} />
       </Field>
       {!existing ? (
         <>
@@ -96,9 +104,7 @@ export function AccountForm({ existing, initialType }: { existing?: Account; ini
           </Field>
         </>
       ) : null}
-      <Field label="Banco o institución" hint="Opcional">
-        <Input value={institution} onChangeText={setInstitution} placeholder="BBVA, GBM…" />
-      </Field>
+      <InstitutionPicker type={type} value={institution} onChange={setInstitution} />
       {/* Minimization: new accounts no longer ask for card digits; an older value can be cleared. */}
       {existing?.last4 ? (
         <Field label="Últimos 4 dígitos" hint="Siena no los necesita: puedes borrarlos. Nunca pedimos el número completo, CVV ni NIP.">
@@ -128,6 +134,9 @@ export function AccountForm({ existing, initialType }: { existing?: Account; ini
           </View>
           <Toggle value={liquid} onValueChange={(v) => (setLiquid(v), setLiquidTouched(true))} accessibilityLabel="Cuenta líquida" />
         </Row>
+      ) : null}
+      {earns && (type === 'HIGH_YIELD' || type === 'SAVINGS' || type === 'DEBIT' || type === 'BANK' || type === 'DIGITAL_WALLET' || tiers.length > 0) ? (
+        <YieldTiersEditor drafts={tiers} onChange={setTiers} currency={existing?.currency ?? currency} />
       ) : null}
       {error ? <Banner tone="negative">{error}</Banner> : null}
     </Screen>

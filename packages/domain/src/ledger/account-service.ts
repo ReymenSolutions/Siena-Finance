@@ -12,8 +12,9 @@ import { parseInput } from '../shared/validation';
 import type { LedgerServiceDeps } from './deps';
 import type { Patch } from './deps';
 import { recordAudit, touch } from './deps';
-import type { Account } from './model';
-import { ACCOUNT_PURPOSES, ACCOUNT_TYPES, isLiquidByDefault } from './model';
+import type { Account, YieldTier } from './model';
+import { ACCOUNT_PURPOSES, ACCOUNT_TYPES, canEarnYield, isLiquidByDefault } from './model';
+import { toLocalDate } from '../shared/dates';
 
 const dayField = z.number().int().min(1).max(31).optional().nullable();
 
@@ -50,6 +51,24 @@ const accountFields = {
     .refine((v) => Number(v) <= 16, 'El IVA no puede pasar de 16%')
     .optional()
     .nullable(),
+  /**
+   * What the account pays, by tiers (SOFIPOs, Nu…): [{ upTo: '25000', rate: '13' }, { upTo: null, rate: '6.8' }].
+   * Null or empty: not tracked.
+   */
+  yieldTiers: z
+    .array(
+      z.object({
+        upTo: amountField.nullable(),
+        rate: z
+          .string()
+          .trim()
+          .regex(/^\d{1,3}(\.\d{1,2})?$/, 'Tasa inválida: escribe algo como 13 o 6.8')
+          .refine((v) => Number(v) <= 100, 'La tasa no puede pasar de 100%'),
+      }),
+    )
+    .max(5, 'Máximo 5 tramos')
+    .optional()
+    .nullable(),
 };
 
 /** "15.49" → 1549. */
@@ -65,6 +84,22 @@ const createAccountInput = z.object({
 });
 
 const updateAccountInput = z.object({ ...accountFields }).partial();
+
+/** Validated tiers in minor units, or null (not tracked). Limits go up; only the last can be open-ended. */
+function parseYieldTiers(input: readonly { upTo: string | number | null; rate: string }[] | null | undefined, currency: string): YieldTier[] | null {
+  if (!input || input.length === 0) return null;
+  const tiers: YieldTier[] = [];
+  let previous = 0n;
+  input.forEach((t, i) => {
+    const last = i === input.length - 1;
+    const upTo = t.upTo === null || t.upTo === '' ? null : parseMoney(t.upTo, currency).amountMinor;
+    if (upTo === null && !last) throw new DomainError('VALIDATION_FAILED', 'Solo el último tramo puede ir sin límite');
+    if (upTo !== null && upTo <= previous) throw new DomainError('VALIDATION_FAILED', 'Cada tramo debe llegar a un monto mayor que el anterior');
+    tiers.push({ upToMinor: upTo, rateBps: Math.round(Number(t.rate) * 100) });
+    if (upTo !== null) previous = upTo;
+  });
+  return tiers;
+}
 
 /** Parses a possibly negative decimal ("-12,300.50") into signed minor units. */
 export function parseSignedMoney(value: string | number, currency: string): bigint {
@@ -92,6 +127,8 @@ export class AccountService {
     // A credit card or loan balance entered as a positive "owed" amount is a liability.
     if ((data.type === 'CREDIT_CARD' || purpose === 'LOAN') && opening > 0n) opening = -opening;
     if (purpose === 'RECEIVABLE' && opening < 0n) throw new DomainError('VALIDATION_FAILED', 'Lo que te deben no puede ser negativo');
+    const yieldTiers = parseYieldTiers(data.yieldTiers, data.currency);
+    if (yieldTiers && !canEarnYield(data.type, purpose)) throw new DomainError('VALIDATION_FAILED', 'Este tipo de cuenta no genera rendimientos');
     const account: Account = {
       id: this.deps.ids.next() as AccountId,
       workspaceId: ctx.workspaceId,
@@ -116,6 +153,8 @@ export class AccountService {
       interestRateBps: purpose === 'LOAN' ? rateBps(data.interestRate) : null,
       interestVat: purpose === 'LOAN' ? data.interestVat ?? false : false,
       interestVatBps: purpose === 'LOAN' && data.interestVat ? rateBps(data.interestVatRate) : null,
+      yieldTiers,
+      yieldRatesOn: yieldTiers ? toLocalDate(this.deps.clock.now()) : null,
       ...newSyncMetadata(this.deps.clock),
     };
     const repos = this.deps.store.forWorkspace(ctx);
@@ -146,6 +185,14 @@ export class AccountService {
     if (data.interestRate !== undefined && account.purpose === 'LOAN') patch.interestRateBps = rateBps(data.interestRate);
     if (data.interestVat !== undefined && account.purpose === 'LOAN') patch.interestVat = data.interestVat;
     if (data.interestVatRate !== undefined && account.purpose === 'LOAN') patch.interestVatBps = rateBps(data.interestVatRate);
+    if (data.yieldTiers !== undefined) {
+      const tiers = parseYieldTiers(data.yieldTiers, account.currency);
+      if (tiers && !canEarnYield(account.type, account.purpose)) throw new DomainError('VALIDATION_FAILED', 'Este tipo de cuenta no genera rendimientos');
+      if (JSON.stringify(tiers, (_k, v: unknown) => (typeof v === 'bigint' ? v.toString() : v)) !== JSON.stringify(account.yieldTiers, (_k, v: unknown) => (typeof v === 'bigint' ? v.toString() : v))) {
+        patch.yieldTiers = tiers;
+        patch.yieldRatesOn = tiers ? toLocalDate(this.deps.clock.now()) : null;
+      }
+    }
     if (account.purpose && patch.includeInLiquidity) throw new DomainError('VALIDATION_FAILED', 'Una deuda o meta no cuenta como dinero disponible');
     const updated = touch(account, this.deps.clock, patch);
     await repos.accounts.save(updated);

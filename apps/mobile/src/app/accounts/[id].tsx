@@ -11,6 +11,7 @@ import { AccountForm } from '../../features/account-form';
 import { buildLookups, today } from '../../features/lookups';
 import { routeForAccount } from '../../features/obligations';
 import { TransactionRow } from '../../features/rows';
+import { YieldCard } from '../../features/yield-tiers';
 import { ConfirmSheet, Sheet, useToast } from '../../ui/feedback';
 import { Amount, MoneyInput } from '../../ui/money';
 import { Banner, Button, Card, Divider, Loading, ProgressBar, Row, Screen, SectionTitle, Text } from '../../ui/primitives';
@@ -95,6 +96,7 @@ export default function AccountDetail() {
         {!account.includeInLiquidity && !isCard ? <Text variant="caption" tone="faint">No cuenta para Seguro para gastar.</Text> : null}
       </Card>
       {data.statement ? <CardStatementCard statement={data.statement} /> : null}
+      <YieldCard account={account} balanceMinor={data.balance} onEdit={() => setEditing(true)} />
       {isCard && !account.statementDay ? <Banner>Agrega tu día de corte y de pago (Editar) para ver cuánto pagar para no generar intereses y recibir avisos.</Banner> : null}
       <Row gap={space.sm}>
         {isCard ? (

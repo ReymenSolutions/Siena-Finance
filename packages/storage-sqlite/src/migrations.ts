@@ -20,7 +20,16 @@ export interface Migration {
   readonly version: number;
   readonly name: string;
   readonly sql: string;
+  /**
+   * Rebuilds a table other tables reference: foreign keys are turned off for it
+   * (they cannot change inside a transaction) and every reference is checked
+   * before committing, as sqlite.org prescribes for schema changes.
+   */
+  readonly foreignKeysOff?: boolean;
 }
+
+const brokenReferences = (rows: readonly unknown[]): Error =>
+  new Error(`La actualización de la base dejaría ${rows.length} referencia(s) rotas; no se aplicó`);
 
 export const MIGRATIONS: readonly Migration[] = [
   {
@@ -466,6 +475,59 @@ ALTER TABLE accounts ADD COLUMN interest_vat INTEGER NOT NULL DEFAULT 0 CHECK (i
 ALTER TABLE accounts ADD COLUMN interest_vat_bps INTEGER CHECK (interest_vat_bps IS NULL OR interest_vat_bps BETWEEN 0 AND 1600);
 `,
   },
+  {
+    version: 9,
+    name: 'account_yield',
+    // SQLite cannot change a CHECK in place: the table is rebuilt (sqlite.org/lang_altertable.html,
+    // «other kinds of table schema changes»). Other tables reference accounts, so foreign keys are
+    // off while it runs and checked before committing.
+    foreignKeysOff: true,
+    sql: `
+-- New type HIGH_YIELD (SOFIPOs, Nu…) and yield by tiers: [{"upToMinor":"2500000","rateBps":1300}, …].
+CREATE TABLE accounts_v9 (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces (id),
+  created_by TEXT NOT NULL,
+  name TEXT NOT NULL,
+  type TEXT NOT NULL CHECK (type IN ('CASH','DEBIT','BANK','SAVINGS','HIGH_YIELD','CREDIT_CARD','BROKERAGE','INVESTMENT','DIGITAL_WALLET','OTHER')),
+  currency TEXT NOT NULL,
+  opening_balance_minor INTEGER NOT NULL,
+  archived_at TEXT,
+  ${SYNC_COLUMNS},
+  include_in_liquidity INTEGER NOT NULL DEFAULT 0,
+  institution TEXT,
+  last4 TEXT CHECK (last4 IS NULL OR (length(last4) = 4 AND last4 NOT GLOB '*[^0-9]*')),
+  credit_limit_minor INTEGER,
+  statement_day INTEGER CHECK (statement_day BETWEEN 1 AND 31),
+  payment_due_day INTEGER CHECK (payment_due_day BETWEEN 1 AND 31),
+  notes TEXT,
+  purpose TEXT CHECK (purpose IS NULL OR purpose IN ('RECEIVABLE', 'LOAN', 'GOAL')),
+  target_minor INTEGER CHECK (target_minor IS NULL OR target_minor > 0),
+  due_on TEXT,
+  installment_minor INTEGER CHECK (installment_minor IS NULL OR installment_minor > 0),
+  interest_rate_bps INTEGER CHECK (interest_rate_bps IS NULL OR interest_rate_bps BETWEEN 0 AND 20000),
+  interest_vat INTEGER NOT NULL DEFAULT 0 CHECK (interest_vat IN (0, 1)),
+  interest_vat_bps INTEGER CHECK (interest_vat_bps IS NULL OR interest_vat_bps BETWEEN 0 AND 1600),
+  yield_tiers TEXT,
+  yield_rates_on TEXT,
+  UNIQUE (workspace_id, id)
+);
+INSERT INTO accounts_v9 (
+  id, workspace_id, created_by, name, type, currency, opening_balance_minor, archived_at,
+  created_at, updated_at, version, deleted_at, origin_device_id,
+  include_in_liquidity, institution, last4, credit_limit_minor, statement_day, payment_due_day, notes,
+  purpose, target_minor, due_on, installment_minor, interest_rate_bps, interest_vat, interest_vat_bps
+)
+SELECT
+  id, workspace_id, created_by, name, type, currency, opening_balance_minor, archived_at,
+  created_at, updated_at, version, deleted_at, origin_device_id,
+  include_in_liquidity, institution, last4, credit_limit_minor, statement_day, payment_due_day, notes,
+  purpose, target_minor, due_on, installment_minor, interest_rate_bps, interest_vat, interest_vat_bps
+FROM accounts;
+DROP TABLE accounts;
+ALTER TABLE accounts_v9 RENAME TO accounts;
+`,
+  },
 ];
 
 export function migrate(db: SqlDriver, migrations: readonly Migration[] = MIGRATIONS): number[] {
@@ -474,14 +536,24 @@ export function migrate(db: SqlDriver, migrations: readonly Migration[] = MIGRAT
   const ran: number[] = [];
   for (const m of [...migrations].sort((a, b) => a.version - b.version)) {
     if (applied.has(m.version)) continue;
-    db.transaction(() => {
-      db.exec(m.sql);
-      db.run('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)', [
-        m.version,
-        m.name,
-        new Date().toISOString(),
-      ]);
-    });
+    const fkWasOn = m.foreignKeysOff ? Number(Object.values(db.get('PRAGMA foreign_keys') ?? {})[0] ?? 0) === 1 : false;
+    if (m.foreignKeysOff) db.exec('PRAGMA foreign_keys = OFF');
+    try {
+      db.transaction(() => {
+        db.exec(m.sql);
+        if (m.foreignKeysOff) {
+          const broken = db.all('PRAGMA foreign_key_check');
+          if (broken.length > 0) throw brokenReferences(broken);
+        }
+        db.run('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)', [
+          m.version,
+          m.name,
+          new Date().toISOString(),
+        ]);
+      });
+    } finally {
+      if (fkWasOn) db.exec('PRAGMA foreign_keys = ON');
+    }
     ran.push(m.version);
   }
   return ran;
@@ -504,14 +576,22 @@ export async function migrateAsync(db: AsyncSqlDriver, migrations: readonly Migr
   const ran: number[] = [];
   for (const m of [...migrations].sort((a, b) => a.version - b.version)) {
     if (applied.has(m.version)) continue;
+    const fkWasOn = m.foreignKeysOff ? Number(Object.values((await db.all('PRAGMA foreign_keys'))[0] ?? {})[0] ?? 0) === 1 : false;
+    if (m.foreignKeysOff) await db.exec('PRAGMA foreign_keys = OFF');
     await db.exec('BEGIN');
     try {
       await db.exec(m.sql);
+      if (m.foreignKeysOff) {
+        const broken = await db.all('PRAGMA foreign_key_check');
+        if (broken.length > 0) throw brokenReferences(broken);
+      }
       await db.run('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)', [m.version, m.name, new Date().toISOString()]);
       await db.exec('COMMIT');
     } catch (error) {
       await db.exec('ROLLBACK');
       throw error;
+    } finally {
+      if (fkWasOn) await db.exec('PRAGMA foreign_keys = ON');
     }
     ran.push(m.version);
   }

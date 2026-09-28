@@ -56,7 +56,7 @@ export function groupFor(valuation: AccountValuation): NetWorthGroup {
   if (account.purpose === 'GOAL') return 'SAVINGS';
   if (account.type === 'BROKERAGE' || account.type === 'INVESTMENT') return 'INVESTMENTS';
   if (account.includeInLiquidity) return 'LIQUIDITY';
-  if (account.type === 'SAVINGS') return 'SAVINGS';
+  if (account.type === 'SAVINGS' || account.type === 'HIGH_YIELD') return 'SAVINGS';
   return 'OTHER';
 }
 

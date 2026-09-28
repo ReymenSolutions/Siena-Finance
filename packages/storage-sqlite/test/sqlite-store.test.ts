@@ -13,7 +13,7 @@ runLedgerStoreContract('SqliteStore', async () => {
 describe('SQLite schema', () => {
   it('applies migrations once', () => {
     const db = openNodeSqlite();
-    expect(migrate(db)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(migrate(db)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
     expect(migrate(db)).toEqual([]);
   });
 
@@ -52,13 +52,77 @@ describe('SQLite schema', () => {
     }
     db.run(`INSERT INTO transactions (id, workspace_id, created_by, type, amount_minor, currency, account_id, destination_account_id, occurred_at, source, created_at, updated_at)
             VALUES ('t1', 'w', 'u', 'TRANSFER', 250, 'MXN', 'a1', 'a2', ?, 'MANUAL', ?, ?)`, [now, now, now]);
-    expect(migrate(db)).toEqual([2, 3, 4, 5, 6, 7, 8]);
+    expect(migrate(db)).toEqual([2, 3, 4, 5, 6, 7, 8, 9]);
     const tx = db.get('SELECT occurred_on, destination_amount_minor FROM transactions WHERE id = ?', ['t1'])!;
     expect(tx.occurred_on).toBe('2026-09-15');
     expect(Number(tx.destination_amount_minor)).toBe(250);
     const liquidity = db.all('SELECT id, include_in_liquidity FROM accounts ORDER BY id').map((r) => Number(r.include_in_liquidity));
     expect(liquidity).toEqual([1, 0]);
     expect(Number(db.get('PRAGMA foreign_key_check')?.length ?? 0)).toBe(0);
+  });
+
+  it('v9 rebuilds accounts without losing a column, a row or a reference', async () => {
+    for (const path of ['sync', 'async'] as const) {
+      const db = openNodeSqlite();
+      migrate(db, MIGRATIONS.filter((m) => m.version <= 8));
+      const now = '2026-09-15T23:30:00.000Z';
+      db.run(`INSERT INTO workspaces (id, kind, name, base_currency, created_by, created_at, updated_at) VALUES ('w', 'PERSONAL', 'P', 'MXN', 'u', ?, ?)`, [now, now]);
+      db.run(
+        `INSERT INTO accounts (id, workspace_id, created_by, name, type, currency, opening_balance_minor, created_at, updated_at, version, include_in_liquidity,
+           institution, last4, credit_limit_minor, statement_day, payment_due_day, notes, archived_at)
+         VALUES ('card', 'w', 'u', 'Tarjeta', 'CREDIT_CARD', 'MXN', -5000, ?, ?, 3, 0, 'BBVA', '1234', 5000000, 5, 25, 'nota', NULL)`,
+        [now, now],
+      );
+      db.run(
+        `INSERT INTO accounts (id, workspace_id, created_by, name, type, currency, opening_balance_minor, created_at, updated_at, purpose, target_minor, due_on,
+           installment_minor, interest_rate_bps, interest_vat, interest_vat_bps)
+         VALUES ('loan', 'w', 'u', 'Auto', 'OTHER', 'MXN', -30000000, ?, ?, 'LOAN', 40000000, '2029-01-15', 900000, 1549, 1, 1044)`,
+        [now, now],
+      );
+      db.run(`INSERT INTO accounts (id, workspace_id, created_by, name, type, currency, opening_balance_minor, created_at, updated_at, include_in_liquidity)
+              VALUES ('deb', 'w', 'u', 'Débito', 'DEBIT', 'MXN', 100000, ?, ?, 1)`, [now, now]);
+      db.run(`INSERT INTO transactions (id, workspace_id, created_by, type, amount_minor, currency, account_id, destination_account_id, destination_amount_minor, occurred_at, occurred_on, source, created_at, updated_at)
+              VALUES ('t1', 'w', 'u', 'TRANSFER', 900000, 'MXN', 'deb', 'loan', 900000, ?, '2026-09-15', 'MANUAL', ?, ?)`, [now, now, now]);
+      const before = db.all('SELECT * FROM accounts ORDER BY id');
+
+      if (path === 'sync') expect(migrate(db)).toEqual([9]);
+      else {
+        const asyncDb = {
+          exec: async (sql: string) => db.exec(sql),
+          all: async (sql: string) => db.all(sql),
+          run: async (sql: string, params: readonly (string | number)[]) => void db.run(sql, params),
+        };
+        expect(await migrateAsync(asyncDb)).toEqual([9]);
+      }
+
+      const after = db.all('SELECT * FROM accounts ORDER BY id');
+      expect(after.map((r) => ({ ...r, yield_tiers: undefined, yield_rates_on: undefined }))).toEqual(before.map((r) => ({ ...r, yield_tiers: undefined, yield_rates_on: undefined })));
+      expect(after.every((r) => r.yield_tiers === null && r.yield_rates_on === null)).toBe(true);
+      expect(db.all('PRAGMA foreign_key_check')).toEqual([]);
+      // References to accounts still hold, and foreign keys are enforced again.
+      expect(Number(db.get('PRAGMA foreign_keys')?.foreign_keys)).toBe(1);
+      expect(() =>
+        db.run(`INSERT INTO transactions (id, workspace_id, created_by, type, amount_minor, currency, account_id, occurred_at, occurred_on, source, created_at, updated_at)
+                VALUES ('t2', 'w', 'u', 'EXPENSE', 100, 'MXN', 'nope', ?, '2026-09-15', 'MANUAL', ?, ?)`, [now, now, now]),
+      ).toThrow(/FOREIGN KEY/);
+      // The new type is accepted.
+      db.run(`INSERT INTO accounts (id, workspace_id, created_by, name, type, currency, opening_balance_minor, created_at, updated_at) VALUES ('nu', 'w', 'u', 'Nu', 'HIGH_YIELD', 'MXN', 0, ?, ?)`, [now, now]);
+    }
+  });
+
+  it('a rebuild that would break references is not applied', () => {
+    const db = openNodeSqlite();
+    migrate(db, MIGRATIONS.filter((m) => m.version <= 8));
+    const now = '2026-09-15T23:30:00.000Z';
+    db.run(`INSERT INTO workspaces (id, kind, name, base_currency, created_by, created_at, updated_at) VALUES ('w', 'PERSONAL', 'P', 'MXN', 'u', ?, ?)`, [now, now]);
+    db.run(`INSERT INTO accounts (id, workspace_id, created_by, name, type, currency, opening_balance_minor, created_at, updated_at) VALUES ('a', 'w', 'u', 'A', 'DEBIT', 'MXN', 0, ?, ?)`, [now, now]);
+    db.run(`INSERT INTO transactions (id, workspace_id, created_by, type, amount_minor, currency, account_id, occurred_at, occurred_on, source, created_at, updated_at)
+            VALUES ('t', 'w', 'u', 'EXPENSE', 100, 'MXN', 'a', ?, '2026-09-15', 'MANUAL', ?, ?)`, [now, now, now]);
+    const bad = { version: 99, name: 'drops_rows', foreignKeysOff: true, sql: `DELETE FROM accounts;` };
+    expect(() => migrate(db, [...MIGRATIONS, bad])).toThrow(/referencia/);
+    expect(db.all('SELECT id FROM accounts').length).toBe(1);
+    expect(db.all('SELECT version FROM schema_migrations WHERE version = 99')).toEqual([]);
+    expect(Number(db.get('PRAGMA foreign_keys')?.foreign_keys)).toBe(1);
   });
 
   it('migrates identically through the async path', async () => {
@@ -68,7 +132,7 @@ describe('SQLite schema', () => {
       all: async (sql: string) => db.all(sql),
       run: async (sql: string, params: readonly (string | number)[]) => void db.run(sql, params),
     };
-    expect(await migrateAsync(asyncDb)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(await migrateAsync(asyncDb)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
     expect(await migrateAsync(asyncDb)).toEqual([]);
     expect(migrate(db)).toEqual([]);
   });

@@ -18,7 +18,7 @@
 
 | Tabla | Campos clave |
 | --- | --- |
-| `accounts` | tipo (efectivo, débito, banco, ahorro, tarjeta, brokerage, inversión, wallet, otro), moneda, `opening_balance_minor` (con signo), `include_in_liquidity`, institución, `last4`, límite, día de corte, día de pago; `purpose` (RECEIVABLE «Me deben», LOAN «Debo», GOAL «Meta»), `target_minor`, `due_on`, `installment_minor` (Alpha 0.3, ver [alpha-0.3.md](alpha-0.3.md)) |
+| `accounts` | tipo (efectivo, débito, banco, ahorro, SOFIPO / rendimiento, tarjeta, brokerage, inversión, wallet, otro), moneda, `opening_balance_minor` (con signo), `include_in_liquidity`, institución, `last4`, límite, día de corte, día de pago; `purpose` (RECEIVABLE «Me deben», LOAN «Debo», GOAL «Meta»), `target_minor`, `due_on`, `installment_minor` (Alpha 0.3, ver [alpha-0.3.md](alpha-0.3.md)); `yield_tiers` (rendimiento por tramos: `[{"upToMinor":"2500000","rateBps":1300},{"upToMinor":null,"rateBps":680}]` = 13% hasta $25,000 y 6.8% sobre el resto) y `yield_rates_on` (cuándo se capturaron las tasas) |
 | `categories` | EXPENSE / INCOME, `parent_id` (un nivel), icono, color, orden |
 | `tags` + `transaction_tags` | etiquetas independientes, relación N:M con FKs compuestas |
 | `transactions` | EXPENSE, INCOME, TRANSFER, REFUND, ADJUSTMENT; `amount_minor > 0` en la moneda de la cuenta; `destination_amount_minor` (transferencias, incluso entre monedas); `adjustment_direction`; comercio; nota; `source`; `exchange_rate` y `base_amount_minor` congelados; `recurring_rule_id` + `recurrence_on` (único por ocurrencia) |
@@ -53,7 +53,7 @@ Los lotes (`InvestmentLot`, §75) **no se guardan**: se reconstruyen reproducien
 
 ## Migraciones
 
-- SQLite: `packages/storage-sqlite/src/migrations.ts`. Versionadas, append-only y registradas en `schema_migrations`. La migración 2 reconstruye `transactions` y conserva los datos (hay un test que actualiza de v1 a v2).
+- SQLite: `packages/storage-sqlite/src/migrations.ts`. Versionadas, append-only y registradas en `schema_migrations`. La migración 2 reconstruye `transactions` y conserva los datos (hay un test que actualiza de v1 a v2). La migración 9 reconstruye `accounts` (SQLite no permite cambiar un CHECK) con las llaves foráneas apagadas solo durante esa migración y `PRAGMA foreign_key_check` antes de confirmar: si quedara una referencia rota, no se aplica nada (pruebas de v8 a v9 por los dos caminos, síncrono y asíncrono).
 - Postgres: `infra/postgres/migrations/0001…`, `0002…` con RLS. Se verifican con `verify-isolation.sql`.
 
 ## Notificaciones

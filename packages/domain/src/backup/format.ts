@@ -102,6 +102,14 @@ const accountSchema = z.object({
   interestRateBps: z.number().int().min(0).max(20000).nullable().default(null),
   interestVat: z.boolean().default(false),
   interestVatBps: z.number().int().min(0).max(1600).nullable().default(null),
+  // Yield by tiers; absent in older backups.
+  yieldTiers: z
+    .array(z.object({ upToMinor: big.nullable(), rateBps: z.number().int().min(0).max(10000) }))
+    .min(1)
+    .max(5)
+    .nullable()
+    .default(null),
+  yieldRatesOn: localDate.nullable().default(null),
 });
 const categorySchema = z.object({
   ...owned,

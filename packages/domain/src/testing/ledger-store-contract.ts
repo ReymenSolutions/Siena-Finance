@@ -92,6 +92,21 @@ export function runLedgerStoreContract(name: string, makeHarness: () => Promise<
       expect((await s.accounts.getBalance(a.ctx, card.id)).amountMinor).toBe(0n);
     });
 
+    it('keeps the yield tiers of a SOFIPO account exactly', async () => {
+      const s = setup(await makeHarness());
+      const a = await s.newOwner('Ana');
+      const nu = await s.accounts.createAccount(a.ctx, {
+        name: 'Cajita', type: 'HIGH_YIELD', currency: 'MXN', institution: 'Nu', openingBalance: '40000',
+        yieldTiers: [{ upTo: '25000', rate: '13' }, { upTo: null, rate: '6.8' }],
+      });
+      const [read] = (await s.accounts.listAccounts(a.ctx)).filter((x) => x.id === nu.id);
+      expect(read?.type).toBe('HIGH_YIELD');
+      expect(read?.yieldTiers).toEqual([{ upToMinor: 2500000n, rateBps: 1300 }, { upToMinor: null, rateBps: 680 }]);
+      expect(read?.yieldRatesOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      await s.accounts.updateAccount(a.ctx, nu.id, { yieldTiers: null });
+      expect((await s.accounts.listAccounts(a.ctx)).find((x) => x.id === nu.id)?.yieldTiers).toBeNull();
+    });
+
     it('stamps workspace and author from the access context, and soft-deletes', async () => {
       const s = setup(await makeHarness());
       const a = await s.newOwner('Ana');

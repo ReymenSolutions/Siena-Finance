@@ -46,6 +46,7 @@ export * from './engine/finance-service';
 export * from './engine/period-overview';
 export * from './engine/obligations';
 export * from './engine/calendar';
+export * from './engine/yield';
 export * from './engine/credit-cards';
 export * from './quick-entry/ai-provider';
 export * from './quick-entry/local-parser';
