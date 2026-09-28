@@ -262,11 +262,10 @@ Tus datos financieros viven en tus dispositivos: respáldalos también desde la 
 ## Actualizar
 
 ```sh
-cd /opt/siena && git pull
-docker compose -f deploy/siena/docker-compose.yml up -d --build
+cd /opt/siena && ./deploy/siena/update.sh
 ```
 
-Actualiza siempre **web y relay juntos** (el formato de la sincronización cifrada cambia entre versiones).
+El script hace `git pull` y `docker compose … up -d --build`, agrega `docker-compose.nginx-proxy.yml` si tu `.env` define `SIENA_DOMAIN` y usa `sudo` si tu usuario no está en el grupo `docker`. Tus datos (volumen `siena-relay-data`) se conservan. Actualiza siempre **web y relay juntos** (el formato de la sincronización cifrada cambia entre versiones).
 
 ## Cambiar la contraseña o rotar secretos
 
