@@ -87,7 +87,11 @@ export default async function ({ page, shot, base, newDevice }) {
   await wait(ana, 2500);
   const anaStart = await text(ana);
   if (anaStart.includes('BBVA') || anaStart.includes('Reynol')) throw new Error('Ana ve datos del administrador');
-  await onboard(ana, 'Ana', 'Santander', '5000');
+  await click(ana, 'Continuar');
+  if ((await ana.getByPlaceholder('Tu nombre').inputValue()) !== 'Ana') throw new Error('el nombre debería venir de la cuenta');
+  await ana.getByPlaceholder('Ej. Cuenta de Ahorros').fill('Santander');
+  await ana.getByLabel('Monto').first().fill('5000');
+  await click(ana, 'Empezar', { wait: 2000 });
   await shot('ac3-ana-home', ana);
 
 

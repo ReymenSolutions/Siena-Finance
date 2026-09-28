@@ -21,12 +21,13 @@ Teléfono ──(credencial de dispositivo)──▶ Servidor Siena /api/market/
 
 | Dato | Proveedor | Clave |
 | --- | --- | --- |
-| Cotizaciones y búsqueda | Finnhub (`SIENA_MARKET_FINNHUB_KEY`) | gratuita en finnhub.io |
-| Cotizaciones sin clave | Stooq (cierre diario, EE. UU.; sin búsqueda) | no |
+| Cotizaciones y búsqueda | Finnhub (`SIENA_MARKET_FINNHUB_KEY`), si hay clave | gratuita en finnhub.io |
+| Cotizaciones y búsqueda sin clave | Yahoo Finance (endpoints públicos `chart` y `search`; EE. UU., BMV con `.MX`, ETF) | no |
+| Respaldo sin clave | Stooq (cierre diario, EE. UU.; sin búsqueda) | no |
 | Tipos de cambio | Frankfurter (referencia del BCE) | no |
 
-Endpoints (solo con `Authorization: Device …`, 30 consultas por minuto por teléfono): `GET /api/market/v1/quotes?symbols=META,MSFT`, `/search?q=meta`, `/fx?base=MXN&currencies=USD,EUR`. Caché: cotizaciones 60 s, búsquedas 1 h, tipos de cambio 6 h. Los errores del proveedor se devuelven como `502` sin detalles. `SIENA_MARKET_ENABLED=0` lo desactiva.
+Endpoints (solo con `Authorization: Device …`, 30 consultas por minuto por teléfono): `GET /api/market/v1/quotes?symbols=META,MSFT`, `/search?q=meta`, `/fx?base=MXN&currencies=USD,EUR`. Caché: cotizaciones 60 s, búsquedas 1 h, tipos de cambio 6 h. Se consultan en ese orden: lo que un proveedor no encuentra (o todo, si falla) se pide al siguiente, y cada falla queda en el log del relay (`docker logs siena-relay | grep market`) sin URL ni clave. Si ninguno responde, la app recibe `502` sin detalles. `SIENA_MARKET_ENABLED=0` lo desactiva.
 
 Interfaz en el dominio: `MarketDataProvider` (`getQuotes`, `searchSymbol`, `getExchangeRates`, `getHistoricalPrices` opcional) y `MarketService` (`refreshQuotes`, `refreshRates`, `search`). Cambiar de proveedor no toca la app (§96).
 
-Los adaptadores se probaron con respuestas simuladas con el formato documentado de cada proveedor; este entorno no tiene salida a esos servicios.
+Los adaptadores se probaron con respuestas simuladas con el formato documentado de cada proveedor; este entorno no tiene salida a esos servicios. Yahoo y Stooq no son APIs oficiales: pueden cambiar sin aviso, por eso van en cadena y con log.

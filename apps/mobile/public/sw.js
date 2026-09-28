@@ -10,7 +10,7 @@
  * Financial data is not here: it lives in the browser's own storage (SQLite
  * on OPFS). This cache only holds the app's code, fonts and icons.
  */
-const CACHE = 'siena-shell-v2';
+const CACHE = 'siena-shell-v3';
 const SHELL = ['/manifest.webmanifest', '/icons/icon-180.png', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {

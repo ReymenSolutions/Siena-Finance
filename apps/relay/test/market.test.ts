@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { MarketDataProvider } from '@siena/domain';
 import { createRelay } from '../src/app';
 import type { Fetcher } from '../src/market';
-import { CachedMarket, FinnhubProvider, FrankfurterProvider, StooqProvider } from '../src/market';
+import { CachedMarket, ChainedQuotes, FinnhubProvider, FrankfurterProvider, StooqProvider, YahooProvider } from '../src/market';
 import { RelayStore } from '../src/store';
 
 const PAIRING = 'codigo-de-emparejamiento-123';
@@ -49,6 +49,53 @@ describe('market providers', () => {
     const csv = 'Symbol,Date,Time,Close\nMSFT.US,2026-09-15,22:00:07,516.1\nMETA.US,N/D,N/D,N/D\n';
     const p = new StooqProvider(fakeFetch({ 'stooq.com': csv }));
     expect(await p.getQuotes(['MSFT', 'META'])).toEqual([{ symbol: 'MSFT', price: '516.1', currency: 'USD', asOf: '2026-09-15T22:00:07.000Z', source: 'stooq' }]);
+  });
+
+  it('Stooq: a page that is not the CSV is an error, not an empty answer', async () => {
+    const p = new StooqProvider(fakeFetch({ 'stooq.com': 'Get your apikey: https://stooq.com/…' }));
+    await expect(p.getQuotes(['MSFT'])).rejects.toThrow(/unexpected response/);
+  });
+
+  it('Yahoo (no key): quotes in their own currency, change vs previous close; search', async () => {
+    const calls: string[] = [];
+    const chart = (meta: Record<string, unknown>) => ({ chart: { result: [{ meta }], error: null } });
+    const p = new YahooProvider(
+      fakeFetch(
+        {
+          '/chart/META?': chart({ currency: 'USD', symbol: 'META', regularMarketPrice: 777.29, regularMarketTime: 1789488000, chartPreviousClose: 765.8, longName: 'Meta Platforms, Inc.' }),
+          '/chart/WALMEX.MX?': chart({ currency: 'MXN', symbol: 'WALMEX.MX', regularMarketPrice: 55.1, regularMarketTime: 1789488000 }),
+          '/chart/NOPE?': { chart: { result: null, error: { code: 'Not Found' } } },
+          '/v1/finance/search?q=walmart': { quotes: [{ symbol: 'WALMEX.MX', longname: 'Wal-Mart de México', quoteType: 'EQUITY', exchDisp: 'Mexico' }, { symbol: 'bad!', shortname: 'x' }] },
+        },
+        calls,
+      ),
+    );
+    expect(await p.getQuotes(['META', 'WALMEX.MX', 'NOPE'])).toEqual([
+      { symbol: 'META', price: '777.29', currency: 'USD', asOf: new Date(1789488000 * 1000).toISOString(), name: 'Meta Platforms, Inc.', changePercent: 1.5, source: 'yahoo' },
+      expect.objectContaining({ symbol: 'WALMEX.MX', currency: 'MXN', price: '55.1', changePercent: null }),
+    ]);
+    expect(await p.searchSymbol('walmart')).toEqual([{ symbol: 'WALMEX.MX', name: 'Wal-Mart de México', type: 'EQUITY', exchange: 'Mexico', currency: null }]);
+  });
+
+  it('Yahoo: when every request fails it throws, so the next provider is tried', async () => {
+    const p = new YahooProvider(async () => ({ ok: false, status: 429, json: async () => ({}), text: async () => '' }));
+    await expect(p.getQuotes(['META'])).rejects.toThrow('upstream 429');
+  });
+
+  it('chains providers: missing symbols go to the next one; failures are logged', async () => {
+    const logs: string[] = [];
+    const q = (symbol: string, source: string) => ({ symbol, price: '1', currency: 'USD', asOf: '2026-09-15T00:00:00Z', source });
+    const chain = new ChainedQuotes(
+      [
+        { label: 'down', getQuotes: async () => Promise.reject(new Error('upstream 403')), searchSymbol: async () => Promise.reject(new Error('upstream 403')) },
+        { label: 'partial', getQuotes: async (s) => s.filter((x) => x === 'A').map((x) => q(x, 'partial')), searchSymbol: async () => [] },
+        { label: 'rest', getQuotes: async (s) => s.map((x) => q(x, 'rest')), searchSymbol: async () => [{ symbol: 'A', name: 'A Corp', type: null, exchange: null, currency: null }] },
+      ],
+      (m) => logs.push(m),
+    );
+    expect((await chain.getQuotes(['A', 'B'])).map((x) => `${x.symbol}:${x.source}`)).toEqual(['A:partial', 'B:rest']);
+    expect(await chain.searchSymbol('a')).toHaveLength(1);
+    expect(logs).toEqual(['market: down quotes failed: upstream 403', 'market: down search failed: upstream 403']);
   });
 
   it('Frankfurter prices 1 unit of each currency in the base currency', async () => {

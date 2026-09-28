@@ -45,6 +45,8 @@ export interface Session {
   eraseDevice(): Promise<void>;
   /** Display name of whoever created a row (shared spaces). */
   authorName(userId: string): Promise<string | null>;
+  /** Changes the name this device greets you with (kept in sync with the account's name). */
+  renameMe(displayName: string): Promise<void>;
 }
 
 const SessionContext = createContext<Session | null>(null);
@@ -176,6 +178,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const authorName = useCallback(async (userId: string) => (await storeRef.current?.getUser(userId as UserId))?.displayName ?? null, []);
 
+  const renameMe = useCallback(
+    async (displayName: string) => {
+      const store = storeRef.current;
+      const name = displayName.trim().slice(0, 80);
+      if (!store || !user || !name || name === user.displayName) return;
+      const renamed: User = { ...user, displayName: name, updatedAt: new Date().toISOString(), version: user.version + 1 };
+      await store.saveUser(renamed);
+      setUser(renamed);
+    },
+    [user],
+  );
+
+  // Started without a name («Yo»), or signed in with an account: greet with the account's name.
+  useEffect(() => {
+    if (account?.name && user?.displayName === 'Yo') void renameMe(account.name).catch(() => undefined);
+  }, [account, user, renameMe]);
+
   const value = useMemo<Session>(
     () => ({
       status: services ? status : status === 'error' ? 'error' : 'loading',
@@ -205,10 +224,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       switchWorkspace,
       leaveWorkspace,
       authorName,
+      renameMe,
       reenter,
       eraseDevice,
     }),
-    [status, error, services, ctx, syncCtx, workspace, user, version, prefs, account, setPref, onboard, listWorkspaces, createSharedWorkspace, switchWorkspace, leaveWorkspace, authorName, reenter, eraseDevice],
+    [status, error, services, ctx, syncCtx, workspace, user, version, prefs, account, setPref, onboard, listWorkspaces, createSharedWorkspace, switchWorkspace, leaveWorkspace, authorName, renameMe, reenter, eraseDevice],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

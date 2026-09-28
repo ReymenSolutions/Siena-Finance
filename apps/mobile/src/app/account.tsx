@@ -101,6 +101,7 @@ export default function Account() {
 }
 
 function NameSheet({ visible, current, onClose, onDone }: { visible: boolean; current: string; onClose: () => void; onDone: () => void }) {
+  const session = useSession();
   const [name, setName] = useState(current);
   const [error, setError] = useState<string | null>(null);
   return (
@@ -114,6 +115,8 @@ function NameSheet({ visible, current, onClose, onDone }: { visible: boolean; cu
         disabled={!name.trim()}
         onPress={() =>
           void authCall('/account', { method: 'PATCH', body: { name: name.trim() } })
+            // The greeting on this device too, not only the account.
+            .then(() => session.renameMe(name.trim()))
             .then(onDone)
             .catch((e: unknown) => setError(errorMessage(e)))
         }

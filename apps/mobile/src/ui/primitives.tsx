@@ -1,5 +1,6 @@
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
+import { createContext, useContext, useState } from 'react';
 import type { StyleProp, TextInputProps, TextStyle, ViewStyle } from 'react-native';
 import { ActivityIndicator, Pressable, ScrollView, Switch, Text as RNText, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -53,6 +54,10 @@ export function Text({
   );
 }
 
+/** Lets a gesture inside a screen (dragging to reorder) stop the page from scrolling under the finger. */
+const ScrollLockContext = createContext<(locked: boolean) => void>(() => undefined);
+export const useScrollLock = () => useContext(ScrollLockContext);
+
 export function Screen({
   title,
   children,
@@ -79,9 +84,10 @@ export function Screen({
         {right}
       </View>
     ) : null;
+  const [locked, setLocked] = useState(false);
   const body = scroll ? (
-    <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: 120, gap: space.lg }} keyboardShouldPersistTaps="handled">
-      {children}
+    <ScrollView scrollEnabled={!locked} contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: 120, gap: space.lg }} keyboardShouldPersistTaps="handled">
+      <ScrollLockContext.Provider value={setLocked}>{children}</ScrollLockContext.Provider>
     </ScrollView>
   ) : (
     <View style={{ flex: 1, paddingHorizontal: space.lg }}>{children}</View>

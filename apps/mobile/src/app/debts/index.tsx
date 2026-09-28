@@ -2,7 +2,7 @@ import type { LoanSummary, ReceivableSummary } from '@siena/domain';
 import { summarizeLoans, summarizeReceivables } from '@siena/domain';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { formatDay } from '../../data/format';
 import { useData, useReady } from '../../data/session';
 import { today } from '../../features/lookups';
@@ -195,15 +195,20 @@ function Summary({
   const repaid = receivables.reduce((s, r) => s + r.repaidMinor, 0n);
   const forgiven = receivables.reduce((s, r) => s + r.forgivenMinor, 0n);
   const sameCurrency = receivables.every((r) => r.account.currency === base);
-  // Top 7 people and «Otros», so the donut stays readable.
-  const people = [...owedToMe].sort((a, b) => Number(b.baseOwedMinor! - a.baseOwedMinor!));
-  const top = people.slice(0, 7);
-  const rest = people.slice(7).reduce((s, r) => s + r.baseOwedMinor!, 0n);
-  const segments = [
-    ...top.map((r, i) => ({ key: r.account.id, label: r.account.name, valueMinor: r.baseOwedMinor!, color: colors[i % colors.length]! })),
-    ...(rest > 0n ? [{ key: 'rest', label: `Otros (${people.length - 7})`, valueMinor: rest, color: p.textFaint }] : []),
-  ];
+  // Top 7 and «Otros», so each donut stays readable.
+  const donut = (rows: readonly { account: { id: string; name: string }; baseOwedMinor: bigint | null }[]) => {
+    const sorted = [...rows].sort((a, b) => Number(b.baseOwedMinor! - a.baseOwedMinor!));
+    const rest = sorted.slice(7).reduce((s, r) => s + r.baseOwedMinor!, 0n);
+    return [
+      ...sorted.slice(0, 7).map((r, i) => ({ key: r.account.id, label: r.account.name, valueMinor: r.baseOwedMinor!, color: colors[i % colors.length]! })),
+      ...(rest > 0n ? [{ key: 'rest', label: `Otros (${sorted.length - 7})`, valueMinor: rest, color: p.textFaint }] : []),
+    ];
+  };
   const debts = [...iOwe].sort((a, b) => Number(b.baseOwedMinor! - a.baseOwedMinor!));
+  const pages = [
+    ...(owedToMe.length > 0 ? [{ key: 'owed' as const, title: 'Quién te debe', total: 'Te deben', segments: donut(owedToMe) }] : []),
+    ...(iOwe.length > 0 ? [{ key: 'owe' as const, title: 'A quién le debes', total: 'Debes', segments: donut(iOwe) }] : []),
+  ];
 
   if (receivables.length === 0 && loans.length === 0) {
     return <EmptyState title="Nada que resumir" message="Registra a alguien que te debe o una deuda tuya y aquí verás los totales y las gráficas." />;
@@ -224,14 +229,7 @@ function Summary({
         </View>
       </Card>
 
-      {segments.length > 0 ? (
-        <>
-          <SectionTitle title="Quién te debe" action={{ label: 'Ver lista', onPress: () => onTab('owed') }} />
-          <Card>
-            <DonutChart segments={segments} currency={base} totalLabel="Te deben" />
-          </Card>
-        </>
-      ) : null}
+      <DonutPages pages={pages} base={base} onTab={onTab} />
 
       {lent > 0n && sameCurrency ? (
         <>
@@ -257,6 +255,7 @@ function Summary({
           <Card>
             <BarList color={p.negative} currency={base} items={debts.map((l) => ({ key: l.account.id, label: l.account.name, amountMinor: l.baseOwedMinor!, share: share(l.baseOwedMinor!, totalOut) }))} />
           </Card>
+          <SectionTitle title="Cuánto llevas pagado" />
           <Card>
             {debts.map((l, i) => (
               <View key={l.account.id} style={{ gap: 4 }}>
@@ -274,6 +273,76 @@ function Summary({
       {!sameCurrency || [...receivables, ...loans].some((x) => x.baseOwedMinor === null) ? (
         <Text variant="caption" tone="faint">Las cantidades en otras monedas se convierten a {base} con el tipo de cambio guardado.</Text>
       ) : null}
+    </>
+  );
+}
+
+/**
+ * «Quién te debe» and «A quién le debes» as two donuts side by side: swipe
+ * (or tap the dots) to switch. With only one of them, it is shown alone.
+ */
+function DonutPages({
+  pages,
+  base,
+  onTab,
+}: {
+  pages: readonly { key: 'owed' | 'owe'; title: string; total: string; segments: Parameters<typeof DonutChart>[0]['segments'] }[];
+  base: string;
+  onTab: (t: Tab) => void;
+}) {
+  const p = usePalette();
+  const [width, setWidth] = useState(0);
+  const [index, setIndex] = useState(0);
+  const [scroller, setScroller] = useState<ScrollView | null>(null);
+  if (pages.length === 0) return null;
+  const current = pages[Math.min(index, pages.length - 1)]!;
+  return (
+    <>
+      <SectionTitle title={current.title} action={{ label: 'Ver lista', onPress: () => onTab(current.key) }} />
+      <Card>
+        <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+          {width > 0 ? (
+            <ScrollView
+              ref={setScroller}
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              scrollEnabled={pages.length > 1}
+              scrollEventThrottle={16}
+              onScroll={(e) => {
+                const next = Math.round(e.nativeEvent.contentOffset.x / width);
+                if (next !== index) setIndex(next);
+              }}
+            >
+              {pages.map((page) => (
+                <View key={page.key} style={{ width }} accessibilityLabel={page.title}>
+                  <DonutChart segments={page.segments} currency={base} totalLabel={page.total} />
+                </View>
+              ))}
+            </ScrollView>
+          ) : null}
+        </View>
+        {pages.length > 1 ? (
+          <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: space.sm, marginTop: space.sm }}>
+            {pages.map((page, i) => (
+              <Pressable
+                key={page.key}
+                accessibilityRole="button"
+                accessibilityLabel={`Ver ${page.title.toLowerCase()}`}
+                accessibilityState={{ selected: i === index }}
+                hitSlop={10}
+                onPress={() => {
+                  scroller?.scrollTo({ x: i * width, animated: true });
+                  setIndex(i);
+                }}
+              >
+                <View style={{ width: i === index ? 18 : 7, height: 7, borderRadius: 4, backgroundColor: i === index ? p.accentInk : p.textFaint }} />
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+      </Card>
+      {pages.length > 1 && index === 0 ? <Text variant="caption" tone="faint" style={{ textAlign: 'center', marginTop: -space.sm }}>Desliza para ver a quién le debes ›</Text> : null}
     </>
   );
 }

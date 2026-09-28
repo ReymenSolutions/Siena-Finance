@@ -5,8 +5,11 @@ import type { FxQuote, MarketDataProvider, MarketQuote, SymbolMatch } from '@sie
  * here (environment variables), never on the phone. Every response is
  * validated and reduced to the fields Siena uses.
  *
- *   Quotes & search: Finnhub (SIENA_MARKET_FINNHUB_KEY) or, without a key,
- *                    Stooq's public CSV for US tickers (no search).
+ *   Quotes & search: Finnhub (SIENA_MARKET_FINNHUB_KEY) when set, then Yahoo
+ *                    Finance's public chart/search endpoints (no key; US and
+ *                    other markets such as the BMV with .MX), then Stooq's
+ *                    public CSV for US tickers. Each symbol a provider misses
+ *                    is asked to the next one; failures are logged.
  *   Exchange rates:  Frankfurter (ECB reference rates, no key).
  */
 
@@ -107,7 +110,10 @@ export class StooqProvider implements Pick<MarketDataProvider, 'getQuotes' | 'se
     if (valid.length === 0) return [];
     const res = await this.fetcher(`${this.baseUrl}?s=${valid.map((s) => `${s.toLowerCase()}.us`).join('+')}&f=sd2t2c&h&e=csv`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!res.ok) throw new Error(`upstream ${res.status}`);
-    const lines = (await res.text()).trim().split(/\r?\n/).slice(1);
+    const body = (await res.text()).trim();
+    // Anything but the CSV (a notice, a captcha page, a key request) is a failure, not "no prices".
+    if (!/^symbol,/i.test(body)) throw new Error(`unexpected response: ${body.slice(0, 80).replace(/\s+/g, ' ')}`);
+    const lines = body.split(/\r?\n/).slice(1);
     const out: MarketQuote[] = [];
     for (const line of lines) {
       const [sym, date, time, close] = line.split(',');
@@ -141,11 +147,131 @@ export class FrankfurterProvider implements Pick<MarketDataProvider, 'getExchang
         const rate = num(r.rates?.[base]);
         if (!rate || rate <= 0 || typeof r.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(r.date)) continue;
         out.push({ currency, base, rate: decimal(rate), asOf: r.date as FxQuote['asOf'], source: 'frankfurter' });
-      } catch {
+      } catch (error) {
         // Skip this currency; the others still update.
+        console.warn(`market: frankfurter ${currency}/${base} failed: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
     return out;
+  }
+}
+
+/**
+ * Keyless quotes and search from Yahoo Finance's public endpoints (the same
+ * ones its website uses): US tickers (AAPL), Mexico (WALMEX.MX), ETFs, FX.
+ */
+export class YahooProvider implements Pick<MarketDataProvider, 'getQuotes' | 'searchSymbol'> {
+  constructor(
+    private readonly fetcher: Fetcher = fetch as unknown as Fetcher,
+    private readonly baseUrl = 'https://query1.finance.yahoo.com',
+  ) {}
+
+  private get(url: string): Promise<unknown> {
+    return this.fetcher(url, { signal: AbortSignal.timeout(TIMEOUT_MS), headers: { accept: 'application/json', 'user-agent': 'Mozilla/5.0 (compatible; Siena)' } }).then((res) => {
+      if (!res.ok) throw new Error(`upstream ${res.status}`);
+      return res.json();
+    });
+  }
+
+  private async quote(symbol: string): Promise<MarketQuote | null> {
+    const r = (await this.get(`${this.baseUrl}/v8/finance/chart/${encodeURIComponent(symbol)}?range=1d&interval=1d`)) as { chart?: { result?: { meta?: Record<string, unknown> }[] | null } };
+    const meta = r.chart?.result?.[0]?.meta;
+    if (!meta) return null;
+    const price = num(meta.regularMarketPrice);
+    const time = num(meta.regularMarketTime);
+    const currency = typeof meta.currency === 'string' ? meta.currency.toUpperCase() : null;
+    if (!price || price <= 0 || !time || !currency || !CURRENCY.test(currency)) return null;
+    const previous = num(meta.chartPreviousClose) ?? num(meta.previousClose);
+    const name = typeof meta.longName === 'string' ? meta.longName : typeof meta.shortName === 'string' ? meta.shortName : null;
+    return {
+      symbol,
+      price: decimal(price),
+      currency,
+      asOf: new Date(time * 1000).toISOString(),
+      name: name ? name.slice(0, 120) : null,
+      changePercent: previous && previous > 0 ? Math.round(((price - previous) / previous) * 10_000) / 100 : null,
+      source: 'yahoo',
+    };
+  }
+
+  async getQuotes(symbols: readonly string[]): Promise<MarketQuote[]> {
+    const valid = symbols.filter((s) => SYMBOL.test(s));
+    const out: MarketQuote[] = [];
+    const errors: unknown[] = [];
+    // A few at a time: fast for a portfolio, gentle with the upstream.
+    for (let i = 0; i < valid.length; i += 5) {
+      const results = await Promise.allSettled(valid.slice(i, i + 5).map((s) => this.quote(s)));
+      for (const r of results) {
+        if (r.status === 'fulfilled') {
+          if (r.value) out.push(r.value);
+        } else errors.push(r.reason);
+      }
+    }
+    // Everything failed (blocked, down): say so, so the next provider is tried and it is logged.
+    if (out.length === 0 && errors.length > 0) throw errors[0] instanceof Error ? errors[0] : new Error(String(errors[0]));
+    return out;
+  }
+
+  async searchSymbol(query: string): Promise<SymbolMatch[]> {
+    const params = new URLSearchParams({ q: query.slice(0, 40), quotesCount: '15', newsCount: '0', listsCount: '0' });
+    const r = (await this.get(`${this.baseUrl}/v1/finance/search?${params.toString()}`)) as { quotes?: unknown };
+    if (!Array.isArray(r.quotes)) return [];
+    return r.quotes
+      .map((x: Record<string, unknown>) => ({
+        symbol: String(x.symbol ?? '').toUpperCase(),
+        name: String(x.longname ?? x.shortname ?? '').slice(0, 120),
+        type: typeof x.quoteType === 'string' ? x.quoteType : null,
+        exchange: typeof x.exchDisp === 'string' ? x.exchDisp : typeof x.exchange === 'string' ? x.exchange : null,
+        currency: null,
+      }))
+      .filter((m) => SYMBOL.test(m.symbol) && m.name)
+      .slice(0, 15);
+  }
+}
+
+type QuoteSource = Pick<MarketDataProvider, 'getQuotes' | 'searchSymbol'> & { readonly label: string };
+
+/**
+ * Asks each provider in order: the symbols one misses (or all of them, if it
+ * fails) go to the next. Failures are logged without URLs, so API keys never
+ * reach the logs.
+ */
+export class ChainedQuotes implements Pick<MarketDataProvider, 'getQuotes' | 'searchSymbol'> {
+  constructor(
+    private readonly sources: readonly QuoteSource[],
+    private readonly log: (message: string) => void = (m) => console.warn(m),
+  ) {}
+
+  private fail(label: string, what: string, error: unknown) {
+    this.log(`market: ${label} ${what} failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+
+  async getQuotes(symbols: readonly string[]): Promise<MarketQuote[]> {
+    const out: MarketQuote[] = [];
+    let missing = [...symbols];
+    for (const source of this.sources) {
+      if (missing.length === 0) break;
+      try {
+        const got = await source.getQuotes(missing);
+        out.push(...got);
+        missing = missing.filter((s) => !got.some((q) => q.symbol === s));
+      } catch (error) {
+        this.fail(source.label, 'quotes', error);
+      }
+    }
+    return out;
+  }
+
+  async searchSymbol(query: string): Promise<SymbolMatch[]> {
+    for (const source of this.sources) {
+      try {
+        const results = await source.searchSymbol(query);
+        if (results.length > 0) return results;
+      } catch (error) {
+        this.fail(source.label, 'search', error);
+      }
+    }
+    return [];
   }
 }
 
@@ -200,6 +326,11 @@ export class CachedMarket implements MarketDataProvider {
 
 export function marketFromEnv(env: Record<string, string | undefined>, fetcher?: Fetcher): CachedMarket {
   const key = env.SIENA_MARKET_FINNHUB_KEY?.trim();
-  const quotes = key ? new FinnhubProvider(key, fetcher) : new StooqProvider(fetcher);
-  return new CachedMarket(quotes, new FrankfurterProvider(fetcher));
+  const named = (label: string, p: Pick<MarketDataProvider, 'getQuotes' | 'searchSymbol'>): QuoteSource => ({ label, getQuotes: (s) => p.getQuotes(s), searchSymbol: (q) => p.searchSymbol(q) });
+  const sources: QuoteSource[] = [
+    ...(key ? [named('finnhub', new FinnhubProvider(key, fetcher))] : []),
+    named('yahoo', new YahooProvider(fetcher)),
+    named('stooq', new StooqProvider(fetcher)),
+  ];
+  return new CachedMarket(new ChainedQuotes(sources), new FrankfurterProvider(fetcher));
 }

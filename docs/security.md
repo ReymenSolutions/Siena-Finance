@@ -12,7 +12,7 @@ Siena es **local-first**: el libro contable completo vive en el dispositivo (SQL
 | --- | --- | --- |
 | `siena-web` (nginx) | Solo el código de la app web (sin datos) | Quien inicie sesión |
 | `siena-relay` (Node) | Dispositivos y sesiones (hash), integraciones de Atajos (token en hash), buzón de compras pendientes (≤30 días), sobres cifrados de sincronización (el servidor no tiene la llave), auditoría sin datos financieros | Dispositivos emparejados, sesiones web, tokens de Atajos (solo `POST` de compras) |
-| Proveedores externos | Anthropic (IA, opcional), Finnhub/Stooq/Frankfurter (precios) | Solo el relay, con claves del servidor |
+| Proveedores externos | Anthropic (IA, opcional), Finnhub/Yahoo Finance/Stooq/Frankfurter (precios) | Solo el relay, con claves del servidor |
 
 `infra/postgres` es el esquema preparado para un futuro servidor multiusuario; **no se despliega hoy**.
 

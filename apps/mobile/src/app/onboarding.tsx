@@ -18,7 +18,7 @@ const CURRENCIES = ['MXN', 'USD', 'EUR'];
 export default function Onboarding() {
   const session = useSession();
   const [step, setStep] = useState<0 | 1>(0);
-  const [name, setName] = useState('');
+  const [name, setName] = useState(session.account?.name ?? '');
   const [currency, setCurrency] = useState('MXN');
   const [accountName, setAccountName] = useState('');
   const [balance, setBalance] = useState('');
@@ -40,7 +40,7 @@ export default function Onboarding() {
     setError(null);
     try {
       const s = session.services;
-      await session.onboard({ displayName: name.trim() || 'Yo', baseCurrency: currency }, async (ctx) => {
+      await session.onboard({ displayName: name.trim() || session.account?.name || 'Yo', baseCurrency: currency }, async (ctx) => {
         await s.categories.seedDefaults(ctx);
         if (!withAccounts) return;
         // The name is optional: an empty field (placeholder only) still creates the main account.
@@ -65,7 +65,7 @@ export default function Onboarding() {
       if (!file) return;
       const backup = parseBackup(file.text);
       setBusy(true);
-      await session.onboard({ displayName: backup.source.displayName || 'Yo', baseCurrency: backup.baseCurrency }, async (ctx) => {
+      await session.onboard({ displayName: backup.source.displayName || session.account?.name || 'Yo', baseCurrency: backup.baseCurrency }, async (ctx) => {
         await session.services.backup.restoreBackup(ctx, backup);
         if (backup.data.categories.length === 0) await session.services.categories.seedDefaults(ctx);
       });
