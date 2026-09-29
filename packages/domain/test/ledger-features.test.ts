@@ -307,6 +307,13 @@ describe('stats, search, duplicates, frequents and CSV', () => {
     const fuel = frequentTemplates(fuelSnap.transactions, '2026-09-15', { byCategory: fuelCategoryIds(fuelSnap.categories) }).filter((t) => t.categoryId === cat('Gasolina').id);
     expect(fuel).toHaveLength(1);
     expect(fuel[0]).toMatchObject({ amountMinor: 50000n, merchantName: null, count: 3 });
+    // Across accounts too: the next tank with another card joins it, and the account follows the latest.
+    const other = await s.accounts.createAccount(env.ctx, { name: 'Banorte', type: 'DEBIT', currency: 'MXN', openingBalance: '0' });
+    await s.transactions.recordExpense(env.ctx, { accountId: other.id, amount: '958.40', merchantName: 'Pemex', categoryId: cat('Gasolina').id, occurredOn: '2026-09-16' });
+    const both = await s.finance.snapshot(env.ctx);
+    const one = frequentTemplates(both.transactions, '2026-09-16', { byCategory: fuelCategoryIds(both.categories) }).filter((t) => t.categoryId === cat('Gasolina').id);
+    expect(one).toHaveLength(1);
+    expect(one[0]).toMatchObject({ amountMinor: 95840n, accountId: other.id, count: 4 });
     // By station, each was visited once: no frecuente at all.
     expect(frequentTemplates(fuelSnap.transactions, '2026-09-15').filter((t) => t.categoryId === cat('Gasolina').id)).toHaveLength(0);
 

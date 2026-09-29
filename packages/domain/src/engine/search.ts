@@ -113,7 +113,8 @@ export interface FrequentTemplate {
  * merchant (or category when there is no merchant) and account — not by exact
  * amount, since the same coffee can cost $45 one day and $50 the next. The
  * suggested amount is the most recent one. Categories in `byCategory` (fuel)
- * group by category instead: a full tank at Pemex and at Shell is one frecuente.
+ * group by category instead, across stations and accounts: a full tank at
+ * Pemex with Nu and at Shell with Banorte is one frecuente.
  */
 export function frequentTemplates(
   transactions: readonly Transaction[],
@@ -127,16 +128,17 @@ export function frequentTemplates(
     const perCategory = tx.categoryId !== null && byCategory.has(tx.categoryId);
     const who = tx.merchantName && !perCategory ? normalizeMerchant(tx.merchantName) : `cat:${tx.categoryId ?? '-'}`;
     if (who === 'cat:-') continue; // nothing to recognise it by
-    const key = `${tx.type}|${tx.accountId}|${who}`;
+    // Fuel is one frecuente whatever the card: the account follows the latest tank.
+    const key = perCategory ? `${tx.type}|${who}` : `${tx.type}|${tx.accountId}|${who}`;
     const g = groups.get(key);
     const newer = !g || tx.occurredAt > g.lastAt;
     groups.set(key, {
       key,
       type: tx.type,
-      // Amount, category and name follow the most recent occurrence.
+      // Amount, account, category and name follow the most recent occurrence.
       amountMinor: newer ? tx.amountMinor : g.amountMinor,
-      currency: tx.currency,
-      accountId: tx.accountId,
+      currency: newer ? tx.currency : g.currency,
+      accountId: newer ? tx.accountId : g.accountId,
       categoryId: newer ? tx.categoryId ?? g?.categoryId ?? null : g.categoryId ?? tx.categoryId,
       // Grouped by category, no station is named (it is registered as «Gasolina», not «Pemex»).
       merchantName: perCategory ? null : newer ? tx.merchantName ?? g?.merchantName ?? null : g.merchantName ?? tx.merchantName,
