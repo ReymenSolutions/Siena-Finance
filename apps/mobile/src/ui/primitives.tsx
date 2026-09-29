@@ -88,8 +88,7 @@ export function Screen({
   const [locked, setLocked] = useState(false);
   const pull = usePullToRefresh();
   const body = scroll ? (
-    <>
-      {pull.indicator}
+    pull.wrap(
       <ScrollView
         {...(locked ? {} : pull.scrollProps)}
         scrollEnabled={!locked}
@@ -97,8 +96,8 @@ export function Screen({
         keyboardShouldPersistTaps="handled"
       >
         <ScrollLockContext.Provider value={setLocked}>{children}</ScrollLockContext.Provider>
-      </ScrollView>
-    </>
+      </ScrollView>,
+    )
   ) : (
     <View style={{ flex: 1, paddingHorizontal: space.lg }}>{children}</View>
   );
