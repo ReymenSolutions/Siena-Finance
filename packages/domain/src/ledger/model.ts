@@ -146,7 +146,7 @@ export const TRANSACTION_SOURCE_LABELS: Readonly<Record<TransactionSource, strin
   AI_VOICE: 'Voz',
   RECEIPT: 'Recibo',
   RECURRING: 'Recurrente',
-  SHORTCUT: 'Shortcut',
+  SHORTCUT: 'Compra auto-detectada',
   IMPORT: 'Importación',
 };
 

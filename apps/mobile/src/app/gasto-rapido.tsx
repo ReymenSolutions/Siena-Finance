@@ -65,7 +65,8 @@ export default function GastoRapido() {
         currency: input.currency || undefined,
         date: input.date || undefined,
         note: input.note || undefined,
-        source: input.source === 'shortcut' ? 'SHORTCUT' : 'QUICK_ENTRY',
+        // Typed by hand (even when a Shortcut opened this screen): «Compra auto-detectada» is only what arrives by itself.
+        source: 'QUICK_ENTRY',
       });
       hapticSuccess();
       session.refresh();

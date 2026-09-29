@@ -63,6 +63,7 @@ export function TransactionRow({ tx, lookups, today }: { tx: Transaction; lookup
         tx.type === 'REFUND' ? 'Reembolso' : null,
         tx.merchantName ? category?.name ?? 'Sin categoría' : tx.type === 'INCOME' ? 'Ingreso' : tx.type === 'EXPENSE' ? 'Gasto' : null,
         formatDay(tx.occurredOn, today),
+        tx.source === 'SHORTCUT' ? 'Auto-detectada' : null,
       ]
         .filter(Boolean)
         .join(' · ');

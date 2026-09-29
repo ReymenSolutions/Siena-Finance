@@ -29,7 +29,8 @@ export default function TransactionDetail() {
     const tx = snapshot.transactions.find((t) => t.id === id && t.deletedAt === null) ?? null;
     // Shared spaces: who registered it (when it was someone else).
     const author = tx && s.workspace.kind === 'SHARED' && tx.createdBy !== s.ctx.userId ? await s.authorName(tx.createdBy) : null;
-    return { tx, author, lookups: buildLookups(snapshot) };
+    const imported = tx?.source === 'SHORTCUT' ? await s.services.imports.forTransaction(s.ctx, tx.id) : null;
+    return { tx, author, imported, lookups: buildLookups(snapshot) };
   }, [id]);
 
   if (!data) return <Screen back title="Movimiento"><Loading /></Screen>;
@@ -63,7 +64,7 @@ export default function TransactionDetail() {
     ['Comercio', tx.merchantName],
     ['Etiquetas', tags || null],
     ['Notas', tx.note],
-    ['Origen', TRANSACTION_SOURCE_LABELS[tx.source]],
+    ['Origen', data.imported?.paymentMethod === 'APPLE_PAY' ? 'Compra auto-detectada · Apple Pay' : data.imported?.paymentMethod === 'MANUAL' ? 'Enviada desde Atajos' : TRANSACTION_SOURCE_LABELS[tx.source]],
     ['Registrado por', data.author],
     ['Tipo de cambio', tx.exchangeRate ? `${tx.exchangeRate} ${session.workspace.baseCurrency}/${tx.currency}` : null],
   ];
@@ -78,6 +79,9 @@ export default function TransactionDetail() {
         ) : null}
         {tx.baseAmountMinor !== null && tx.currency !== session.workspace.baseCurrency ? (
           <Text tone="muted">≈ <Amount minor={tx.baseAmountMinor} currency={session.workspace.baseCurrency} /> al registrarse</Text>
+        ) : null}
+        {tx.source === 'SHORTCUT' && data.imported?.paymentMethod !== 'MANUAL' ? (
+          <Text variant="caption" tone="accent">✓ Compra auto-detectada{data.imported?.paymentMethod === 'APPLE_PAY' ? ' con Apple Pay' : ''}</Text>
         ) : null}
       </Card>
       <Card>
