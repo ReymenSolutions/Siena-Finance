@@ -11,7 +11,7 @@ import type { DataCounts } from '../features/account-sync';
 import { adoptLegacyWebData, legacyAlreadyAdopted, linkNewDevice, previewLegacy, restoreFromAccount, serverStatus } from '../features/account-sync';
 import type { LegacyWebData } from '../features/legacy-web-data';
 import { diag } from '../features/diag';
-import { findLegacyWebData } from '../features/legacy-web-data';
+import { browserUsedByAnotherAccount, findLegacyWebData } from '../features/legacy-web-data';
 import { SienaLoader } from '../ui/SienaLoader';
 import { useSession } from '../data/session';
 import { MoneyInput } from '../ui/money';
@@ -74,7 +74,9 @@ export default function Onboarding() {
     void (async () => {
       diag('buscando datos anteriores');
       const found = Platform.OS === 'web' ? await findLegacyWebData(session.account?.key ?? null).catch(() => null) : null;
-      if (found && !legacyAlreadyAdopted(found.path)) {
+      // Data without an owner is not offered when someone else already used this browser (shared computer).
+      const theirs = found?.noAccount && session.account?.key ? browserUsedByAnotherAccount(session.account.key) : false;
+      if (found && !theirs && !legacyAlreadyAdopted(found.path)) {
         const counts = await previewLegacy(found).catch((e: unknown) => {
           diag('no se pudieron leer los datos anteriores', e);
           return null;

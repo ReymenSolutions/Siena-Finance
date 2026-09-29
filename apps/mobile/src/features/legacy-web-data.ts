@@ -88,3 +88,23 @@ export async function findLegacyWebData(accountKey: string | null): Promise<Lega
   if (old) return { path: 'siena.db', noAccount: true, ledger: old, kv: files.get('ExpoSQLiteStorage') ?? null };
   return null;
 }
+
+/**
+ * Whether another Siena account already used this browser (its preferences
+ * are here). Then data from before accounts is not offered to whoever signs
+ * in now: on a shared computer it most likely belongs to the other person.
+ */
+export function browserUsedByAnotherAccount(accountKey: string): boolean {
+  if (Platform.OS !== 'web' || typeof localStorage === 'undefined') return false;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i) ?? '';
+      if (k.startsWith('siena-kv-') && !k.startsWith(`siena-kv-${accountKey}:`)) return true;
+      // The owner from before accounts keeps its preferences without a key.
+      if (k.startsWith('siena-kv:') && k !== 'siena-kv:siena.lastAccount') return true;
+    }
+  } catch {
+    return true;
+  }
+  return false;
+}
