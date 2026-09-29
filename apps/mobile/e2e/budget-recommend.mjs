@@ -55,7 +55,8 @@ export default async function ({ page, shot, base }) {
   await expectText('Solo reparte tu ingreso', 'el modo elegido se guarda');
 
   // Create the quincenal budget.
-  await click('Quincenal', { exact: true, wait: 500 });
+  // Payroll every quincena: quincenal comes suggested.
+  await click('Quincenal (sugerido)', { exact: true, wait: 500 });
   await expectText('Quincenal: $12,750', 'monto quincenal');
   await click('Crear presupuesto', { exact: true, wait: 3000 });
   if (!new URL(page.url()).pathname.startsWith('/budget')) throw new Error(`debería volver a Presupuesto: ${page.url()}`);

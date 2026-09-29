@@ -42,7 +42,8 @@ describe('recomendar presupuesto', () => {
     expect(r.periods.weeklyMinor).toBe((r.freeMinor * 12n) / 52n);
     expect(r.periods.dailyMinor).toBe((r.freeMinor * 12n) / 365n);
     // Variable spending fits: each category keeps what it really spends.
-    expect(r.monthsOfHistory).toBe(3);
+    // June is when recording started (the 10th): left out as partial; July and August count.
+    expect(r.monthsOfHistory).toBe(2);
     expect(r.categories.map((c) => [c.categoryId, c.averageMinor, c.suggestedMinor])).toEqual([
       [e.cat('Comida').id, 600_000n, 600_000n],
       [e.cat('Transporte').id, 150_000n, 150_000n],
@@ -77,7 +78,7 @@ describe('recomendar presupuesto', () => {
   it('the plan is saved with the account settings and survives a backup', async () => {
     const e = await env();
     await e.services.settings.updateSettings(e.ctx, { budgetPlan: { mode: 'INCOME_ONLY', savingsBps: 1500, excluded: [`loan:${e.auto.id}`] } });
-    expect((await e.services.settings.getSettings(e.ctx)).budgetPlan).toEqual({ mode: 'INCOME_ONLY', savingsBps: 1500, excluded: [`loan:${e.auto.id}`] });
+    expect((await e.services.settings.getSettings(e.ctx)).budgetPlan).toMatchObject({ mode: 'INCOME_ONLY', savingsBps: 1500, excluded: [`loan:${e.auto.id}`] });
     // A partial change keeps the rest.
     await e.services.settings.updateSettings(e.ctx, { budgetPlan: { savingsBps: 1000 } });
     expect((await e.services.settings.getSettings(e.ctx)).budgetPlan.mode).toBe('INCOME_ONLY');
@@ -101,5 +102,45 @@ describe('recomendar presupuesto', () => {
     expect(r.incomeSource).toBe('HISTORY');
     expect(r.monthsOfHistory).toBe(2);
     expect(r.incomeMinor).toBe(2_000_000n);
+  });
+
+  it('informal seller: sales vary, business costs are subtracted, the lowest month is used and the plan is weekly', async () => {
+    const e = await createTestEnv({ now: '2026-09-29T18:00:00.000Z' });
+    await e.services.categories.seedDefaults(e.ctx);
+    const cats = await e.services.categories.listCategories(e.ctx);
+    const supplies = await e.services.categories.createCategory(e.ctx, { name: 'Insumos del negocio', kind: 'EXPENSE' });
+    const cash = await e.services.accounts.createAccount(e.ctx, { name: 'Efectivo', type: 'CASH', currency: 'MXN', openingBalance: '0' });
+    // Recording started on May 20 (partial month, left out). June–August: sales every few days.
+    await e.services.transactions.recordIncome(e.ctx, { accountId: cash.id, amount: '500', occurredOn: '2026-05-20' });
+    const sales: Record<string, number> = { '06': 20_000, '07': 12_000, '08': 16_000 };
+    for (const [m, total] of Object.entries(sales)) {
+      for (let d = 1; d <= 20; d += 2) await e.services.transactions.recordIncome(e.ctx, { accountId: cash.id, amount: String(total / 10), occurredOn: `2026-${m}-${String(d).padStart(2, '0')}` });
+      // Fish, lemons, tostadas: $4,000 a month.
+      await e.services.transactions.recordExpense(e.ctx, { accountId: cash.id, amount: '4000', categoryId: supplies.id, occurredOn: `2026-${m}-05` });
+      await e.services.transactions.recordExpense(e.ctx, { accountId: cash.id, amount: '3000', categoryId: cats.find((c) => c.name === 'Comida')!.id, occurredOn: `2026-${m}-15` });
+    }
+    const recommend = async (plan?: Parameters<typeof recommendBudget>[0]['plan']) => {
+      const snap = await e.services.finance.snapshot(e.ctx);
+      return recommendBudget({ accounts: snap.accounts, transactions: snap.transactions, rules: snap.rules, categories: snap.categories, fx: snap.fx, today: '2026-09-29', plan: plan ?? null });
+    };
+
+    const plain = await recommend();
+    expect(plain.incomeMonths.map((m) => m.month)).toEqual(['2026-06-01', '2026-07-01', '2026-08-01']);
+    expect(plain.variableIncome).toBe(true);
+    expect(plain.basis).toBe('LOWEST');
+    expect(plain.incomeMinor).toBe(1_200_000n); // July, without business costs marked
+    expect(plain.suggestedPeriod).toBe('WEEKLY');
+    expect(plain.suggestedSavingsBps).toBe(1500);
+
+    const withBusiness = await recommend({ businessCategoryIds: [supplies.id] });
+    expect(withBusiness.businessMinor).toBe(400_000n);
+    expect(withBusiness.incomeMonths.map((m) => m.netMinor)).toEqual([1_600_000n, 800_000n, 1_200_000n]);
+    expect(withBusiness.incomeMinor).toBe(800_000n); // lowest month: $12,000 − $4,000
+    expect(withBusiness.grossIncomeMinor).toBe(1_200_000n);
+    // Supplies are not personal spending: only food is in the categories.
+    expect(withBusiness.categories.map((c) => c.categoryId)).toEqual([cats.find((c) => c.name === 'Comida')!.id]);
+
+    expect((await recommend({ businessCategoryIds: [supplies.id], incomeBasis: 'MEDIAN' })).incomeMinor).toBe(1_200_000n);
+    expect((await recommend({ businessCategoryIds: [supplies.id], incomeBasis: 'AVERAGE' })).incomeMinor).toBe(1_200_000n);
   });
 });

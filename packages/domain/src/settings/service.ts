@@ -20,7 +20,13 @@ const settingsInput = z
   .object({
     protectedReserve: amountField,
     defaultAccountId: z.string().nullable(),
-    budgetPlan: z.object({ mode: z.enum(['FULL', 'INCOME_ONLY']).optional(), savingsBps: z.number().int().min(0).max(9000).optional(), excluded: z.array(z.string().max(80)).max(200).optional() }),
+    budgetPlan: z.object({
+      mode: z.enum(['FULL', 'INCOME_ONLY']).optional(),
+      savingsBps: z.number().int().min(0).max(9000).optional(),
+      excluded: z.array(z.string().max(80)).max(200).optional(),
+      incomeBasis: z.enum(['AUTO', 'LOWEST', 'MEDIAN', 'AVERAGE']).optional(),
+      businessCategoryIds: z.array(z.string().max(64)).max(50).optional(),
+    }),
   })
   .partial();
 
@@ -63,6 +69,8 @@ export class SettingsService {
         mode: data.budgetPlan.mode ?? current.budgetPlan.mode,
         savingsBps: data.budgetPlan.savingsBps ?? current.budgetPlan.savingsBps,
         excluded: data.budgetPlan.excluded ?? current.budgetPlan.excluded,
+        incomeBasis: data.budgetPlan.incomeBasis ?? current.budgetPlan.incomeBasis,
+        businessCategoryIds: data.budgetPlan.businessCategoryIds ?? current.budgetPlan.businessCategoryIds,
       });
     const updated = touch(current, this.deps.clock, patch);
     await repos.settings.save(updated);

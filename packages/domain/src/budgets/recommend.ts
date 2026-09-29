@@ -22,9 +22,19 @@ export interface BudgetPlanPrefs {
   readonly savingsBps: number;
   /** Commitment keys left out (`loan:<accountId>`, `rule:<ruleId>`). */
   readonly excluded: readonly string[];
+  /**
+   * Without a recurring income, which month to plan with: AUTO picks the
+   * lowest when income varies a lot (a month like that will come again),
+   * otherwise the average.
+   */
+  readonly incomeBasis: IncomeBasis;
+  /** Categories that are business costs (supplies, gas…): subtracted from sales, not personal spending. */
+  readonly businessCategoryIds: readonly string[];
 }
 
-export const DEFAULT_BUDGET_PLAN: BudgetPlanPrefs = { mode: 'FULL', savingsBps: 1000, excluded: [] };
+export type IncomeBasis = 'AUTO' | 'LOWEST' | 'MEDIAN' | 'AVERAGE';
+
+export const DEFAULT_BUDGET_PLAN: BudgetPlanPrefs = { mode: 'FULL', savingsBps: 1000, excluded: [], incomeBasis: 'AUTO', businessCategoryIds: [] };
 
 export function normalizeBudgetPlan(raw: Partial<BudgetPlanPrefs> | null | undefined): BudgetPlanPrefs {
   const bps = Number(raw?.savingsBps);
@@ -32,6 +42,8 @@ export function normalizeBudgetPlan(raw: Partial<BudgetPlanPrefs> | null | undef
     mode: raw?.mode === 'INCOME_ONLY' ? 'INCOME_ONLY' : 'FULL',
     savingsBps: Number.isFinite(bps) ? Math.min(9000, Math.max(0, Math.round(bps))) : DEFAULT_BUDGET_PLAN.savingsBps,
     excluded: Array.isArray(raw?.excluded) ? raw.excluded.filter((k): k is string => typeof k === 'string').slice(0, 200) : [],
+    incomeBasis: raw?.incomeBasis === 'LOWEST' || raw?.incomeBasis === 'MEDIAN' || raw?.incomeBasis === 'AVERAGE' ? raw.incomeBasis : 'AUTO',
+    businessCategoryIds: Array.isArray(raw?.businessCategoryIds) ? raw.businessCategoryIds.filter((k): k is string => typeof k === 'string').slice(0, 50) : [],
   };
 }
 
@@ -55,7 +67,22 @@ export interface CategoryAdvice {
 
 export interface BudgetRecommendation {
   readonly plan: BudgetPlanPrefs;
+  /** What is planned with: income minus business costs, per month. */
   readonly incomeMinor: bigint;
+  /** Income before business costs (sales). */
+  readonly grossIncomeMinor: bigint;
+  /** Business costs a month (average), subtracted from income. */
+  readonly businessMinor: bigint;
+  /** Month by month (income − business costs), oldest first, for complete months. */
+  readonly incomeMonths: readonly { readonly month: LocalDate; readonly netMinor: bigint }[];
+  /** Income changes a lot from month to month. */
+  readonly variableIncome: boolean;
+  /** The basis actually used (AUTO resolved). */
+  readonly basis: Exclude<IncomeBasis, 'AUTO'> | 'RECURRING';
+  /** How often money comes in, so the budget matches it. */
+  readonly suggestedPeriod: 'WEEKLY' | 'BIWEEKLY' | 'MONTHLY';
+  /** Savings to suggest: more when income varies (a cushion for slow months). */
+  readonly suggestedSavingsBps: number;
   /** RECURRING: from your recurring income; HISTORY: average of recent months; NONE: nothing to go on. */
   readonly incomeSource: 'RECURRING' | 'HISTORY' | 'NONE';
   readonly commitments: readonly BudgetCommitment[];
@@ -110,22 +137,80 @@ export function recommendBudget(input: {
   const rules = input.rules.filter((r) => r.deletedAt === null && r.isActive && (r.endOn === null || r.endOn >= today));
   const account = (id: string | null) => (id ? accounts.find((a) => a.id === id && a.deletedAt === null) : undefined);
 
-  // What comes in: recurring income, else the average of recent complete months.
+  // What comes in: recurring income, else what recent complete months brought (minus business costs).
   const monthStart = startOfMonth(today);
   const firstMovement = transactions.reduce<LocalDate | null>((m, t) => (t.deletedAt === null && (m === null || t.occurredOn < m) ? t.occurredOn : m), null);
   let months = 0;
-  while (months < 3 && firstMovement !== null && firstMovement < addMonths(monthStart, -months)) months++;
+  while (months < 6 && firstMovement !== null && firstMovement < addMonths(monthStart, -months)) months++;
   const from = addMonths(monthStart, -months);
   const inWindow = (t: Transaction) => t.deletedAt === null && t.occurredOn >= from && t.occurredOn < monthStart;
   const txBase = (t: Transaction) => t.baseAmountMinor ?? toBase(fx, t.amountMinor, t.currency, t.occurredOn) ?? toBase(fx, t.amountMinor, t.currency) ?? 0n;
 
-  let incomeMinor = rules.filter((r) => r.type === 'INCOME').reduce((s, r) => s + (base(monthlyAmount(r), r.currency) ?? 0n), 0n);
-  let incomeSource: BudgetRecommendation['incomeSource'] = incomeMinor > 0n ? 'RECURRING' : 'NONE';
-  if (incomeMinor === 0n && months > 0) {
-    const total = transactions.filter((t) => inWindow(t) && t.type === 'INCOME').reduce((s, t) => s + txBase(t), 0n);
-    incomeMinor = total / BigInt(months);
-    if (incomeMinor > 0n) incomeSource = 'HISTORY';
+  const top = (id: CategoryId | null): CategoryId | null => {
+    let c = id ? categories.find((x) => x.id === id) : undefined;
+    while (c?.parentId) c = categories.find((x) => x.id === c!.parentId) ?? undefined;
+    return c ? c.id : null;
+  };
+  const business = new Set(plan.businessCategoryIds);
+  const isBusiness = (t: Transaction) => business.size > 0 && t.categoryId !== null && (business.has(t.categoryId) || business.has(top(t.categoryId) ?? ''));
+
+  // Month by month: sales (income) and business costs.
+  const monthKeys = Array.from({ length: months }, (_, i) => addMonths(from, i));
+  const perMonth = new Map(monthKeys.map((m) => [m, { income: 0n, business: 0n, incomeDays: new Set<string>() }]));
+  for (const t of transactions) {
+    if (!inWindow(t)) continue;
+    const bucket = perMonth.get(startOfMonth(t.occurredOn));
+    if (!bucket) continue;
+    if (t.type === 'INCOME') {
+      bucket.income += txBase(t);
+      bucket.incomeDays.add(t.occurredOn);
+    } else if ((t.type === 'EXPENSE' || t.type === 'REFUND') && isBusiness(t)) {
+      bucket.business += t.type === 'EXPENSE' ? txBase(t) : -txBase(t);
+    }
   }
+  // The month recording started in is partial: it would look like a bad month.
+  const complete = monthKeys.filter((m, i) => !(i === 0 && monthKeys.length > 1 && firstMovement !== null && firstMovement > m));
+  const incomeMonths = complete.map((m) => ({ month: m, netMinor: perMonth.get(m)!.income - perMonth.get(m)!.business }));
+  const businessMinor = complete.length > 0 ? complete.reduce((s, m) => s + perMonth.get(m)!.business, 0n) / BigInt(complete.length) : 0n;
+  const nets = incomeMonths.map((m) => m.netMinor).sort((a, b) => Number(a - b));
+  const average = nets.length > 0 ? nets.reduce((s, n) => s + n, 0n) / BigInt(nets.length) : 0n;
+  const variableIncome = nets.length >= 2 && average > 0n && (nets[nets.length - 1]! - nets[0]!) * 10n > average * 3n;
+
+  const incomeRules = rules.filter((r) => r.type === 'INCOME');
+  const recurringIncome = incomeRules.reduce((s, r) => s + (base(monthlyAmount(r), r.currency) ?? 0n), 0n);
+  let incomeMinor: bigint;
+  let grossIncomeMinor: bigint;
+  let basis: BudgetRecommendation['basis'];
+  let incomeSource: BudgetRecommendation['incomeSource'];
+  if (recurringIncome > 0n) {
+    grossIncomeMinor = recurringIncome;
+    incomeMinor = recurringIncome - businessMinor;
+    basis = 'RECURRING';
+    incomeSource = 'RECURRING';
+  } else {
+    const chosen = plan.incomeBasis === 'AUTO' ? (variableIncome ? 'LOWEST' : 'AVERAGE') : plan.incomeBasis;
+    basis = chosen;
+    const net = nets.length === 0 ? 0n : chosen === 'LOWEST' ? nets[0]! : chosen === 'MEDIAN' ? nets[Math.floor((nets.length - 1) / 2)]! : average;
+    incomeMinor = net;
+    grossIncomeMinor = net + businessMinor;
+    incomeSource = incomeMinor > 0n ? 'HISTORY' : 'NONE';
+  }
+  if (incomeMinor < 0n) incomeMinor = 0n;
+
+  // Money that comes in almost every day: plan by the week; payroll by the quincena.
+  const daysPerMonth = complete.length > 0 ? complete.reduce((s, m) => s + perMonth.get(m)!.incomeDays.size, 0) / complete.length : 0;
+  const suggestedPeriod: BudgetRecommendation['suggestedPeriod'] =
+    recurringIncome > 0n
+      ? incomeRules.some((r) => r.frequency === 'WEEKLY' || r.frequency === 'DAILY')
+        ? 'WEEKLY'
+        : incomeRules.some((r) => r.frequency === 'SEMI_MONTHLY')
+          ? 'BIWEEKLY'
+          : 'MONTHLY'
+      : daysPerMonth >= 6
+        ? 'WEEKLY'
+        : daysPerMonth >= 2
+          ? 'BIWEEKLY'
+          : 'MONTHLY';
 
   // What is already committed each month.
   const commitments: BudgetCommitment[] = [];
@@ -156,21 +241,19 @@ export function recommendBudget(input: {
 
   // Variable spending per top-level category (recurring expenses are commitments, not variable).
   const expenseRules = new Set(input.rules.filter((r) => r.type === 'EXPENSE').map((r) => r.id as string));
-  const top = (id: CategoryId | null): CategoryId | null => {
-    let c = id ? categories.find((x) => x.id === id) : undefined;
-    while (c?.parentId) c = categories.find((x) => x.id === c!.parentId) ?? undefined;
-    return c ? c.id : null;
-  };
+  // Same complete months as income: a partial first month would lower every average.
+  const spendFrom = complete[0] ?? monthStart;
   const byCategory = new Map<CategoryId | null, bigint>();
-  if (months > 0) {
+  if (complete.length > 0) {
     for (const t of transactions) {
-      if (!inWindow(t) || (t.type !== 'EXPENSE' && t.type !== 'REFUND')) continue;
+      if (!inWindow(t) || t.occurredOn < spendFrom || (t.type !== 'EXPENSE' && t.type !== 'REFUND')) continue;
       if (t.recurringRuleId && expenseRules.has(t.recurringRuleId)) continue;
+      if (isBusiness(t)) continue;
       const k = top(t.categoryId);
       byCategory.set(k, (byCategory.get(k) ?? 0n) + (t.type === 'EXPENSE' ? txBase(t) : -txBase(t)));
     }
   }
-  const averages = [...byCategory.entries()].map(([categoryId, total]) => ({ categoryId, averageMinor: total / BigInt(Math.max(1, months)) })).filter((c) => c.averageMinor > 0n);
+  const averages = [...byCategory.entries()].map(([categoryId, total]) => ({ categoryId, averageMinor: total / BigInt(Math.max(1, complete.length)) })).filter((c) => c.averageMinor > 0n);
   const variableMinor = averages.reduce((s, c) => s + c.averageMinor, 0n);
   // It fits: each category keeps what it really needs (rounded up to $50). It does not: all shrink in proportion.
   const fits = variableMinor <= freeMinor;
@@ -181,6 +264,13 @@ export function recommendBudget(input: {
   return {
     plan,
     incomeMinor,
+    grossIncomeMinor,
+    businessMinor,
+    incomeMonths,
+    variableIncome,
+    basis,
+    suggestedPeriod,
+    suggestedSavingsBps: variableIncome ? 1500 : 1000,
     incomeSource,
     commitments,
     commitmentsMinor,
@@ -195,6 +285,6 @@ export function recommendBudget(input: {
     },
     categories: categoriesAdvice,
     variableMinor,
-    monthsOfHistory: months,
+    monthsOfHistory: complete.length,
   };
 }

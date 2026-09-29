@@ -37,7 +37,7 @@ export default function RecommendBudget() {
   const [edited, setPlan] = useState<BudgetPlanPrefs | null>(null);
   const plan = edited ?? data?.plan ?? null;
   const [customPct, setCustomPct] = useState('');
-  const [period, setPeriod] = useState<Period>('BIWEEKLY');
+  const [pickedPeriod, setPeriod] = useState<Period | null>(null);
   const [perCategory, setPerCategory] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,6 +47,10 @@ export default function RecommendBudget() {
   const s = data.snapshot;
   const r = recommendBudget({ accounts: s.accounts, transactions: s.transactions, rules: s.rules, categories: s.categories, fx: s.fx, today: day, plan });
   const catName = (id: string | null) => (id ? s.categories.find((c) => c.id === id)?.name ?? 'Categoría' : 'Sin categoría');
+  // How often money comes in decides the default (daily sales → weekly, payroll → quincenal).
+  const period: Period = pickedPeriod ?? r.suggestedPeriod;
+  const expenseCategories = s.categories.filter((c) => c.parentId === null && c.kind === 'EXPENSE' && c.deletedAt === null);
+  const monthLabel = (m: string) => new Date(`${m}T12:00:00`).toLocaleDateString('es-MX', { month: 'short' }).replace('.', '');
 
   // Every change is saved with the account (it syncs to your other devices).
   const change = (next: Partial<BudgetPlanPrefs>) => {
@@ -55,6 +59,8 @@ export default function RecommendBudget() {
     void session.services.settings.updateSettings(session.ctx, { budgetPlan: { mode: merged.mode, savingsBps: merged.savingsBps, excluded: [...merged.excluded] } }).catch((e: unknown) => setError(errorMessage(e)));
   };
   const toggle = (key: string, on: boolean) => change({ excluded: on ? plan.excluded.filter((k) => k !== key) : [...plan.excluded, key] });
+  const toggleBusiness = (id: string) =>
+    change({ businessCategoryIds: plan.businessCategoryIds.includes(id) ? plan.businessCategoryIds.filter((x) => x !== id) : [...plan.businessCategoryIds, id] });
   const pct = plan.savingsBps / 100;
 
   const amountFor = (monthly: bigint) => (period === 'MONTHLY' ? monthly : period === 'BIWEEKLY' ? monthly / 2n : (monthly * 12n) / 52n);
@@ -106,7 +112,32 @@ export default function RecommendBudget() {
         </Banner>
       ) : null}
       {r.incomeSource === 'NONE' ? <Banner tone="warning">No encontramos ingresos. Registra tu nómina como recurrente (Quincenal) o registra tus ingresos para calcularlo.</Banner> : null}
-      {r.incomeSource === 'HISTORY' ? <Text variant="caption" tone="faint">Ingreso: promedio de tus últimos {r.monthsOfHistory === 1 ? 'mes' : `${r.monthsOfHistory} meses`}. Si registras tu nómina como recurrente será más exacto.</Text> : null}
+      {r.basis !== 'RECURRING' && r.incomeMonths.length > 0 ? (
+        <Card style={{ gap: space.sm }}>
+          <Text variant="label">Tus ingresos no son fijos</Text>
+          <Row gap={space.sm} style={{ flexWrap: 'wrap' }}>
+            {r.incomeMonths.map((m) => (
+              <Text key={m.month} variant="caption" tone="muted">
+                {monthLabel(m.month)}: <Amount minor={m.netMinor} currency={base} variant="caption" tone="muted" />
+              </Text>
+            ))}
+          </Row>
+          {r.variableIncome ? <Banner tone="warning">Tus ingresos cambian mucho de un mes a otro. Para que no te falte, te sugerimos planear con tu mes más bajo.</Banner> : null}
+          <Text variant="caption" tone="muted">Planear con:</Text>
+          <ChipGroup>
+            {(
+              [
+                ['LOWEST', 'Mes más bajo'],
+                ['MEDIAN', 'Mes típico'],
+                ['AVERAGE', 'Promedio'],
+              ] as const
+            ).map(([v, label]) => (
+              <Chip key={v} label={`${label}${r.variableIncome && v === 'LOWEST' ? ' (recomendado)' : ''}`} selected={r.basis === v} onPress={() => change({ incomeBasis: v })} />
+            ))}
+          </ChipGroup>
+          <Text variant="caption" tone="faint">Registra lo que vendes como ingresos (cada día o cada semana) para que el cálculo mejore.</Text>
+        </Card>
+      ) : null}
 
       <SectionTitle title="Puedes gastar" />
       <Row gap={space.sm} style={{ flexWrap: 'wrap' }}>
@@ -126,6 +157,9 @@ export default function RecommendBudget() {
       <SectionTitle title="Ahorro" />
       <Card style={{ gap: space.sm }}>
         <Text variant="caption" tone="muted">Qué parte de tu ingreso apartar antes de gastar.</Text>
+        {r.variableIncome && plan.savingsBps < r.suggestedSavingsBps ? (
+          <Text variant="caption" tone="warning">Como tus ingresos varían, te sugerimos {r.suggestedSavingsBps / 100}%: un colchón para los meses flojos.</Text>
+        ) : null}
         <ChipGroup>
           {SAVINGS_PRESETS.map((v) => (
             <Chip key={v} label={`${v}%`} selected={pct === v} onPress={() => (setCustomPct(''), change({ savingsBps: v * 100 }))} />
@@ -170,6 +204,23 @@ export default function RecommendBudget() {
         </>
       ) : null}
 
+      <SectionTitle title="¿Tienes un negocio?" />
+      <Card style={{ gap: space.sm }}>
+        <Text variant="caption" tone="muted">
+          Marca las categorías de lo que compras para tu negocio (insumos, gas, mercancía). Se restan de lo que vendes para calcular tu ganancia y no cuentan como gasto personal.
+        </Text>
+        <ChipGroup>
+          {expenseCategories.map((c) => (
+            <Chip key={c.id} icon={c.icon} label={c.name} selected={plan.businessCategoryIds.includes(c.id)} onPress={() => toggleBusiness(c.id)} />
+          ))}
+        </ChipGroup>
+        {r.businessMinor > 0n ? (
+          <Text variant="caption" tone="muted">
+            Gastos del negocio: <Amount minor={r.businessMinor} currency={base} variant="caption" tone="muted" /> al mes en promedio.
+          </Text>
+        ) : null}
+      </Card>
+
       <SectionTitle title="Por categoría" />
       {r.monthsOfHistory === 0 || r.categories.length === 0 ? (
         <Text tone="muted">Aún no hay un mes completo de gastos para sugerir límites por categoría. Registra tus gastos y vuelve el próximo mes.</Text>
@@ -201,7 +252,7 @@ export default function RecommendBudget() {
       <Card style={{ gap: space.sm }}>
         <Text variant="caption" tone="muted">Crea un presupuesto global con lo que puedes gastar, con alertas al 50, 75, 90 y 100%.</Text>
         <ChipGroup>
-          {PERIODS.map((x) => <Chip key={x.value} label={x.label} selected={period === x.value} onPress={() => setPeriod(x.value)} />)}
+          {PERIODS.map((x) => <Chip key={x.value} label={`${x.label}${x.value === r.suggestedPeriod ? ' (sugerido)' : ''}`} selected={period === x.value} onPress={() => setPeriod(x.value)} />)}
         </ChipGroup>
         <Row style={{ justifyContent: 'space-between' }}>
           <Text variant="caption" tone="muted" style={{ flex: 1 }}>También uno por categoría</Text>
@@ -226,7 +277,8 @@ function Breakdown({ r, base, pct }: { r: BudgetRecommendation; base: string; pc
   );
   return (
     <Card style={{ gap: space.sm }}>
-      {line('Ingreso al mes', r.incomeMinor, '')}
+      {r.businessMinor > 0n ? line(r.incomeSource === 'RECURRING' ? 'Ingreso al mes' : 'Ventas del mes', r.grossIncomeMinor, '') : line('Ingreso al mes', r.incomeMinor, '')}
+      {r.businessMinor > 0n ? line('Gastos del negocio', r.businessMinor, '−') : null}
       {r.plan.mode === 'FULL' ? line('Compromisos', r.commitmentsMinor, '−') : null}
       {line(`Ahorro (${pct}%)`, r.savingsMinor, '−')}
       <Divider />

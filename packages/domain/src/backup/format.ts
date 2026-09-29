@@ -277,8 +277,14 @@ const settingsSchema = z.object({
   protectedReserveMinor: big,
   defaultAccountId: nullableId,
   budgetPlan: z
-    .object({ mode: z.enum(['FULL', 'INCOME_ONLY']), savingsBps: z.number().int().min(0).max(9000), excluded: z.array(z.string().max(80)).max(200) })
-    .default({ mode: 'FULL', savingsBps: 1000, excluded: [] }),
+    .object({
+      mode: z.enum(['FULL', 'INCOME_ONLY']),
+      savingsBps: z.number().int().min(0).max(9000),
+      excluded: z.array(z.string().max(80)).max(200),
+      incomeBasis: z.enum(['AUTO', 'LOWEST', 'MEDIAN', 'AVERAGE']).default('AUTO'),
+      businessCategoryIds: z.array(z.string().max(64)).max(50).default([]),
+    })
+    .default({ mode: 'FULL', savingsBps: 1000, excluded: [], incomeBasis: 'AUTO', businessCategoryIds: [] }),
   ...sync,
 });
 
