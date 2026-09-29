@@ -30,7 +30,11 @@ export default async function ({ page, shot, base }) {
   if (!t.includes('A quién le debes') || !t.includes('Tarjeta Banorte') || !t.includes('$16,192')) throw new Error(`la tarjeta debería estar en lo que debes: ${t.slice(0, 500)}`);
   await shot('dc1-summary');
   await page.goto(`${base}/debts?tab=owe`, { waitUntil: 'networkidle' }); await wait(page, 2000);
-  if (!(await text(page)).includes('Tarjeta Banorte')) throw new Error('la tarjeta debería aparecer en Debo');
+  const owe = await text(page);
+  if (!owe.includes('Tarjetas de crédito') || !owe.includes('Tarjeta Banorte')) throw new Error('la tarjeta debería aparecer en Debo');
+  // The button goes last, after the cards.
+  if (owe.indexOf('Agregar deuda o crédito') < owe.indexOf('Tarjeta Banorte')) throw new Error('el botón debería ir hasta abajo');
+  await shot('dc0-owe');
 
   // Pay $5,000 of the card from BBVA: the debt goes down to $11,192.
   await page.goto(`${base}/accounts`, { waitUntil: 'networkidle' }); await wait(page, 2000);
