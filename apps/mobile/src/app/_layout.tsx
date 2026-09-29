@@ -14,6 +14,7 @@ import { SyncAgent } from "../features/sync";
 import { AccountSyncAgent } from "../features/account-sync-agent";
 import { AppRefreshProvider } from "../features/app-refresh";
 import { NotificationPopups } from "../features/notifications";
+import { OfflineBar } from "../features/offline";
 import { ToastProvider } from "../ui/feedback";
 import { Button, Text } from "../ui/primitives";
 import { SienaLoader } from "../ui/SienaLoader";
@@ -94,6 +95,7 @@ function Gate() {
           </Stack>
         </AppRefreshProvider>
         <NotificationPopups />
+        <OfflineBar />
         <InboxSync />
         <SyncAgent />
         <AccountSyncAgent />

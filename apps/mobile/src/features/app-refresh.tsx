@@ -8,6 +8,7 @@ import type { SyncSession } from './account-sync';
 import { accountSyncStatus, isLinked, syncNow } from './account-sync';
 import { diag } from './diag';
 import { refreshMarket } from './market';
+import { isOnline } from './offline';
 
 /**
  * What «desliza hacia abajo para actualizar» does, on any screen:
@@ -16,14 +17,33 @@ import { refreshMarket } from './market';
  * 3. prices and exchange rates;
  * 4. read the screen's data again.
  */
-async function newVersionAvailable(): Promise<boolean> {
+/** A fetch that gives up after `ms`: a Wi‑Fi that is connected but not working would otherwise hang. */
+async function fetchWithin(url: string, ms: number, init: RequestInit = {}): Promise<Response> {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), ms);
+  try {
+    return await fetch(url, { ...init, signal: abort.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * The new version's page, once its code is already downloaded (and kept by the
+ * service worker): reloading before that could leave a blank screen if the
+ * connection drops halfway.
+ */
+async function newVersionReady(): Promise<boolean> {
   if (Platform.OS !== 'web' || typeof document === 'undefined') return false;
   try {
-    const res = await fetch('/', { cache: 'no-store', credentials: 'same-origin' });
+    const res = await fetchWithin('/', 6000, { cache: 'no-store', credentials: 'same-origin' });
     if (!res.ok || res.redirected) return false;
-    const entry = /\/_expo\/static\/js\/web\/entry-[a-z0-9]+\.js/.exec(await res.text())?.[0];
-    if (!entry) return false;
-    return ![...document.scripts].some((s) => s.src.includes(entry));
+    const html = await res.text();
+    const entry = /\/_expo\/static\/js\/web\/entry-[a-z0-9]+\.js/.exec(html)?.[0];
+    if (!entry || [...document.scripts].some((s) => s.src.includes(entry))) return false;
+    const assets = [...html.matchAll(/(?:src|href)="(\/_expo\/[^"]+)"/g)].map((m) => m[1]!);
+    const loaded = await Promise.all(assets.map((a) => fetchWithin(a, 15000, { credentials: 'same-origin' }).then((r) => r.ok, () => false)));
+    return loaded.every(Boolean);
   } catch {
     return false; // offline: keep the version we have
   }
@@ -38,7 +58,12 @@ export function AppRefreshProvider({ children }: { children: ReactNode }) {
   });
 
   const refresh = useCallback(async () => {
-    if (await newVersionAvailable()) {
+    if (!isOnline()) {
+      toast({ message: 'Sin conexión. Se muestran tus datos guardados.' });
+      ref.current.refresh();
+      return;
+    }
+    if (await newVersionReady()) {
       diag('versión nueva: recargando');
       await navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => undefined);
       window.location.reload();
