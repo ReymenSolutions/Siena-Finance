@@ -174,6 +174,25 @@ describe('sign-in protections', { timeout: 30_000 }, () => {
     expect((await call('PATCH', `/api/auth/v1/users/${me}`, { cookie: a, body: { role: 'MEMBER' } })).status).toBe(400);
     expect((await call('DELETE', `/api/auth/v1/users/${me}`, { cookie: a })).status).toBe(400);
   });
+
+  it('an admin edits name and email (never one in use); the old address is told; reactivating lets them back in', async () => {
+    const { call, admin, onboard, store, login, mails } = await start();
+    await onboard('ana@example.com', 'Ana', 'otra frase larga para ana');
+    await onboard('beto@example.com', 'Beto', 'lluvia tranquila sobre el valle');
+    const id = store.userByEmail('ana@example.com')!.id;
+    const a = await admin();
+    expect((await call('PATCH', `/api/auth/v1/users/${id}`, { cookie: a, body: { email: 'BETO@example.com' } })).status).toBe(409);
+    expect((await call('PATCH', `/api/auth/v1/users/${id}`, { cookie: a, body: { email: 'no-es-correo' } })).status).toBe(400);
+    expect((await call('PATCH', `/api/auth/v1/users/${id}`, { cookie: a, body: { name: 'Ana López', email: 'Ana.Lopez@Example.com' } })).status).toBe(200);
+    expect(store.user(id)).toMatchObject({ name: 'Ana López', email: 'ana.lopez@example.com' });
+    expect(mails.some((m) => m.to === 'ana@example.com' && /cambió el correo/.test(m.subject))).toBe(true);
+    expect((await login('ana.lopez@example.com', 'otra frase larga para ana')).status).toBe(200);
+    // Inactivate, then reactivate.
+    expect((await call('PATCH', `/api/auth/v1/users/${id}`, { cookie: a, body: { disabled: true } })).status).toBe(200);
+    expect((await login('ana.lopez@example.com', 'otra frase larga para ana', {}, '198.51.100.70')).status).toBe(401);
+    expect((await call('PATCH', `/api/auth/v1/users/${id}`, { cookie: a, body: { disabled: false } })).status).toBe(200);
+    expect((await login('ana.lopez@example.com', 'otra frase larga para ana', {}, '198.51.100.71')).status).toBe(200);
+  });
 });
 
 describe('forgotten password and invitations', { timeout: 30_000 }, () => {

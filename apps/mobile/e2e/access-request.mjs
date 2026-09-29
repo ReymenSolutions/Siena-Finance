@@ -34,7 +34,7 @@ export default async function ({ page, shot, base, newDevice }) {
   await page.goto(`${base}/users`, { waitUntil: 'networkidle' });
   await wait(page, 2500);
   const t = await text(page);
-  if (!t.includes('Solicitudes de acceso') || !t.includes('diego@siena.test') || !t.includes('Soy Diego')) throw new Error(`debería ver la solicitud: ${t.slice(0, 400)}`);
+  if (!t.includes('Solicitudes (1)') || !t.includes('diego@siena.test') || !t.includes('Soy Diego')) throw new Error(`debería ver la solicitud: ${t.slice(0, 400)}`);
   await shot('ar2-admin');
   await click(page, 'Aprobar', { exact: true, wait: 2000 });
   const invite = /https?:\/\/\S+#invite=sui_[A-Za-z0-9_-]{43}/.exec(await text(page))?.[0];
@@ -52,5 +52,40 @@ export default async function ({ page, shot, base, newDevice }) {
   await wait(friend, 3000);
   if ((await text(friend)).includes('Inicia sesión')) throw new Error('debería entrar a Siena');
   await shot('ar3-friend-in', friend);
+
+  // The admin manages him in the «Usuarios» tab: edit, inactivate, reactivate, remove.
+  const tryLogin = async (email) => {
+    const r = await friend.request.post(`${base}/api/auth/v1/login`, { headers: { 'content-type': 'application/json', 'x-siena-request': '1', origin: base, 'sec-fetch-site': 'same-origin' }, data: { email, password: 'cielo azul sobre el monte verde' } });
+    return r.status();
+  };
+  await page.goto(`${base}/users`, { waitUntil: 'networkidle' }); await wait(page, 2500);
+  const users = await text(page);
+  if (!users.includes('Usuarios (2)') || !users.includes('Activa')) throw new Error(`debería ver los 2 usuarios activos: ${users.slice(0, 400)}`);
+  await page.getByRole('button', { name: /^Diego, Activa/ }).click(); await wait(page);
+  await page.getByLabel('Nombre del usuario').fill('Diego Pérez');
+  await page.getByLabel('Correo del usuario').fill('diego.perez@siena.test');
+  await click(page, 'Guardar cambios', { exact: true, wait: 2500 });
+  if (!(await text(page)).includes('diego.perez@siena.test')) throw new Error('los cambios no se guardaron');
+  await shot('ar4-users');
+  if ((await tryLogin('diego.perez@siena.test')) !== 200) throw new Error('debería entrar con su nuevo correo');
+
+  await page.getByRole('button', { name: /^Diego Pérez, Activa/ }).click(); await wait(page);
+  await click(page, 'Inactivar', { exact: true });
+  await page.getByRole('button', { name: 'Inactivar', exact: true }).last().click(); await wait(page, 2500);
+  await click(page, 'Inactivos (1)', { wait: 800 });
+  await shot('ar5-inactive');
+  if (!(await text(page)).includes('Inactiva')) throw new Error('debería aparecer inactiva');
+  if ((await tryLogin('diego.perez@siena.test')) !== 401) throw new Error('inactivo no debería entrar');
+
+  await page.getByRole('button', { name: /^Diego Pérez, Inactiva/ }).click(); await wait(page);
+  await click(page, 'Reactivar', { exact: true, wait: 2500 });
+  if ((await tryLogin('diego.perez@siena.test')) !== 200) throw new Error('reactivado debería entrar');
+
+  await click(page, 'Todos (2)', { wait: 800 });
+  await page.getByRole('button', { name: /^Diego Pérez, Activa/ }).click(); await wait(page);
+  await click(page, 'Eliminar', { exact: true });
+  await page.getByRole('button', { name: 'Eliminar', exact: true }).last().click(); await wait(page, 2500);
+  if (!(await text(page)).includes('Usuarios (1)')) throw new Error('debería quedar un solo usuario');
+  if ((await tryLogin('diego.perez@siena.test')) !== 401) throw new Error('eliminado no debería entrar');
   console.log('access-request ok');
 }

@@ -1,4 +1,5 @@
 import * as Clipboard from 'expo-clipboard';
+import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Share, View } from 'react-native';
 import { errorMessage } from '../data/errors';
@@ -7,7 +8,8 @@ import { useData } from '../data/session';
 import type { RemoteUser } from '../features/shortcuts-relay';
 import { authCall } from '../features/shortcuts-relay';
 import { ConfirmSheet, Sheet, useToast } from '../ui/feedback';
-import { Banner, Button, Card, Chip, ChipGroup, Divider, Field, Input, ListItem, Loading, Screen, SectionTitle, Text } from '../ui/primitives';
+import { Banner, Button, Card, Chip, ChipGroup, Divider, EmptyState, Field, Input, ListItem, Loading, Row, Screen, Segmented, Text } from '../ui/primitives';
+import { space, usePalette } from '../ui/theme';
 
 interface UsersResponse {
   users: RemoteUser[];
@@ -17,16 +19,22 @@ interface UsersResponse {
   mail: boolean;
 }
 
+type Tab = 'users' | 'requests' | 'invites';
+type Filter = 'all' | 'active' | 'inactive';
+
 /**
- * «Usuarios» (administrators): invite people to the server, see who has an
- * account, disable or remove accounts and hand out reset links. An admin
- * manages access only: everyone's finances stay private to them.
+ * «Usuarios» (administrators): everyone with an account on this server, the
+ * access requests and the pending invitations. An admin edits, inactivates,
+ * reactivates or removes accounts; everyone's finances stay private to them.
  */
 export default function Users() {
   const toast = useToast();
+  const params = useLocalSearchParams<{ tab?: string }>();
   const [version, setVersion] = useState(0);
   const { data, error } = useData(() => authCall<UsersResponse>('/users'), [version]);
   const { data: me } = useData(() => authCall<{ user: RemoteUser | null }>('/me'), []);
+  const [picked, setTab] = useState<Tab | null>(null);
+  const [filter, setFilter] = useState<Filter>('all');
   const [inviting, setInviting] = useState(false);
   const [selected, setSelected] = useState<RemoteUser | null>(null);
   const [link, setLink] = useState<{ title: string; url: string; emailed: boolean } | null>(null);
@@ -53,18 +61,56 @@ export default function Users() {
   if (error) return <Screen back title="Usuarios"><Banner tone="negative">{errorMessage(error)}</Banner></Screen>;
   if (!data) return <Screen back title="Usuarios"><Loading /></Screen>;
 
+  const requests = data.requests ?? [];
+  // Pending requests first: that is what an alert about one comes here for.
+  const tab: Tab = picked ?? (params.tab === 'requests' || params.tab === 'invites' ? params.tab : requests.length > 0 ? 'requests' : 'users');
+  const active = data.users.filter((u) => !u.disabled);
+  const shown = data.users.filter((u) => (filter === 'all' ? true : filter === 'active' ? !u.disabled : u.disabled));
+
   return (
     <Screen back title="Usuarios">
       <Text tone="muted">Cada persona tiene su propia cuenta y sus propios datos. Como administrador das y quitas acceso, pero no puedes ver las finanzas de nadie.</Text>
-      <Button icon="plus" label="Invitar a alguien" onPress={() => setInviting(true)} />
+      <Segmented
+        options={[
+          { value: 'users', label: `Usuarios (${data.users.length})` },
+          { value: 'requests', label: `Solicitudes${requests.length ? ` (${requests.length})` : ''}` },
+          { value: 'invites', label: `Invitaciones${data.invites.length ? ` (${data.invites.length})` : ''}` },
+        ]}
+        value={tab}
+        onChange={(v) => setTab(v as Tab)}
+      />
       {!data.mail ? <Banner tone="warning">Tu servidor no envía correos (SIENA_SMTP_URL). Comparte tú los enlaces de invitación y de restablecimiento.</Banner> : null}
 
-      {data.requests && data.requests.length > 0 ? (
+      {tab === 'users' ? (
         <>
-          <SectionTitle title="Solicitudes de acceso" />
+          <ChipGroup>
+            <Chip label={`Todos (${data.users.length})`} selected={filter === 'all'} onPress={() => setFilter('all')} />
+            <Chip label={`Activos (${active.length})`} selected={filter === 'active'} onPress={() => setFilter('active')} />
+            <Chip label={`Inactivos (${data.users.length - active.length})`} selected={filter === 'inactive'} onPress={() => setFilter('inactive')} />
+          </ChipGroup>
+          {shown.length === 0 ? (
+            <Text tone="muted">{filter === 'inactive' ? 'No hay cuentas inactivas.' : 'No hay cuentas.'}</Text>
+          ) : (
+            <Card>
+              {shown.map((u, i) => (
+                <View key={u.id}>
+                  {i > 0 ? <Divider /> : null}
+                  <UserRow user={u} isMe={u.id === me?.user?.id} onPress={() => setSelected(u)} />
+                </View>
+              ))}
+            </Card>
+          )}
+          <Button icon="plus" label="Invitar a alguien" onPress={() => setInviting(true)} />
+        </>
+      ) : null}
+
+      {tab === 'requests' ? (
+        requests.length === 0 ? (
+          <EmptyState title="Sin solicitudes" message="Cuando alguien pida acceso desde la página de inicio de sesión aparecerá aquí, y te avisaremos." />
+        ) : (
           <Card>
             <Text variant="caption" tone="muted">Personas que pidieron una cuenta desde la página de inicio de sesión. Si no las conoces, recházalas.</Text>
-            {data.requests.map((r) => (
+            {requests.map((r) => (
               <View key={r.id} style={{ gap: 6 }}>
                 <Divider />
                 <Text variant="label">{r.name}</Text>
@@ -77,38 +123,28 @@ export default function Users() {
               </View>
             ))}
           </Card>
-        </>
+        )
       ) : null}
 
-      <SectionTitle title={`${data.users.length} ${data.users.length === 1 ? 'cuenta' : 'cuentas'}`} />
-      <Card>
-        {data.users.map((u, i) => (
-          <View key={u.id}>
-            {i > 0 ? <Divider /> : null}
-            <ListItem
-              title={`${u.name}${u.id === me?.user?.id ? ' (tú)' : ''}`}
-              subtitle={[u.email, u.role === 'ADMIN' ? 'Administrador' : 'Miembro', u.twoFactor ? '2 pasos' : null, u.disabled ? 'Desactivada' : u.lastLoginAt ? `Entró ${formatTimeAgo(u.lastLoginAt).toLowerCase()}` : 'Aún no entra'].filter(Boolean).join(' · ')}
-              onPress={() => setSelected(u)}
-            />
-          </View>
-        ))}
-      </Card>
-
-      {data.invites.length > 0 ? (
+      {tab === 'invites' ? (
         <>
-          <SectionTitle title="Invitaciones pendientes" />
-          <Card>
-            {data.invites.map((inv, i) => (
-              <View key={inv.email}>
-                {i > 0 ? <Divider /> : null}
-                <ListItem
-                  title={inv.email}
-                  subtitle={`${inv.role === 'ADMIN' ? 'Administrador' : 'Miembro'} · vence el ${formatShortDate(inv.expiresAt.slice(0, 10))}`}
-                  right={<Button kind="ghost" label="Cancelar" onPress={() => void authCall('/users/invites/cancel', { method: 'POST', body: { email: inv.email } }).then(reload)} />}
-                />
-              </View>
-            ))}
-          </Card>
+          {data.invites.length === 0 ? (
+            <Text tone="muted">No hay invitaciones pendientes.</Text>
+          ) : (
+            <Card>
+              {data.invites.map((inv, i) => (
+                <View key={inv.email}>
+                  {i > 0 ? <Divider /> : null}
+                  <ListItem
+                    title={inv.email}
+                    subtitle={`${inv.role === 'ADMIN' ? 'Administrador' : 'Miembro'} · vence el ${formatShortDate(inv.expiresAt.slice(0, 10))}`}
+                    right={<Button kind="ghost" label="Cancelar" onPress={() => void authCall('/users/invites/cancel', { method: 'POST', body: { email: inv.email } }).then(reload)} />}
+                  />
+                </View>
+              ))}
+            </Card>
+          )}
+          <Button icon="plus" label="Invitar a alguien" onPress={() => setInviting(true)} />
         </>
       ) : null}
 
@@ -150,6 +186,25 @@ export default function Users() {
   );
 }
 
+/** One account: name, email, role and whether it is active. */
+function UserRow({ user: u, isMe, onPress }: { user: RemoteUser; isMe: boolean; onPress: () => void }) {
+  const p = usePalette();
+  const status = u.disabled ? 'Inactiva' : 'Activa';
+  return (
+    <ListItem
+      title={`${u.name}${isMe ? ' (tú)' : ''}`}
+      subtitle={[u.email, u.role === 'ADMIN' ? 'Administrador' : 'Miembro', u.twoFactor ? '2 pasos' : null, u.disabled ? null : u.lastLoginAt ? `Entró ${formatTimeAgo(u.lastLoginAt).toLowerCase()}` : 'Aún no entra'].filter(Boolean).join(' · ')}
+      accessibilityLabel={`${u.name}, ${status}. Editar`}
+      right={
+        <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: u.disabled ? p.surface2 : p.accentSoft }}>
+          <Text variant="caption" style={{ color: u.disabled ? p.textMuted : p.accentInk, fontWeight: '700' }}>{status}</Text>
+        </View>
+      }
+      onPress={onPress}
+    />
+  );
+}
+
 function InviteSheet({ visible, onClose, onDone }: { visible: boolean; onClose: () => void; onDone: (r: { link: string; emailed: boolean }, email: string) => void }) {
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<'MEMBER' | 'ADMIN'>('MEMBER');
@@ -187,6 +242,7 @@ function InviteSheet({ visible, onClose, onDone }: { visible: boolean; onClose: 
   );
 }
 
+/** Edit one account: name, email, permissions; reset link; inactivate/reactivate; remove. */
 function UserSheet({
   user,
   isMe,
@@ -200,50 +256,101 @@ function UserSheet({
   onChanged: (message: string | null) => void;
   onLink: (url: string, emailed: boolean) => void;
 }) {
+  const [name, setName] = useState(user.name);
+  const [email, setEmail] = useState(user.email);
+  const [role, setRole] = useState(user.role);
+  const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const act = (fn: () => Promise<unknown>, message: string) => () =>
+  const [confirm, setConfirm] = useState<'delete' | 'disable' | null>(null);
+  const act = (key: string, fn: () => Promise<unknown>, message: string) => {
+    setBusy(key);
+    setError(null);
     void fn()
       .then(() => onChanged(message))
-      .catch((e: unknown) => setError(errorMessage(e)));
+      .catch((e: unknown) => setError(errorMessage(e)))
+      .finally(() => setBusy(null));
+  };
+  const changes = {
+    ...(name.trim() && name.trim() !== user.name ? { name: name.trim() } : {}),
+    ...(email.trim() && email.trim().toLowerCase() !== user.email ? { email: email.trim() } : {}),
+    ...(role !== user.role ? { role } : {}),
+  };
+  const dirty = Object.keys(changes).length > 0;
+
   return (
-    <Sheet visible onClose={onClose} title={user.name}>
-      <Text tone="muted">{user.email}</Text>
-      {isMe ? <Text variant="caption" tone="muted">Es tu cuenta: cambia tu contraseña o tu verificación en Mi cuenta.</Text> : null}
+    <Sheet visible onClose={onClose} title={isMe ? `${user.name} (tú)` : user.name}>
+      <Text variant="caption" tone="muted">
+        {user.disabled ? 'Cuenta inactiva' : 'Cuenta activa'} · creada el {formatShortDate(user.createdAt.slice(0, 10))}
+        {user.lastLoginAt ? ` · entró ${formatTimeAgo(user.lastLoginAt).toLowerCase()}` : ''}
+        {user.twoFactor ? ' · verificación en 2 pasos' : ''}
+      </Text>
+      {isMe ? <Text variant="caption" tone="muted">Es tu cuenta: tu contraseña y tu verificación se cambian en Mi cuenta.</Text> : null}
+      <Field label="Nombre">
+        <Input value={name} onChangeText={setName} accessibilityLabel="Nombre del usuario" maxLength={60} />
+      </Field>
+      <Field label="Correo" hint={isMe ? undefined : 'Es con el que entra. Le avisaremos al correo anterior.'}>
+        <Input value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} accessibilityLabel="Correo del usuario" />
+      </Field>
+      {!isMe ? (
+        <Field label="Permisos">
+          <ChipGroup>
+            <Chip label="Miembro" selected={role === 'MEMBER'} onPress={() => setRole('MEMBER')} />
+            <Chip label="Administrador" selected={role === 'ADMIN'} onPress={() => setRole('ADMIN')} />
+          </ChipGroup>
+        </Field>
+      ) : null}
+      {error ? <Banner tone="negative">{error}</Banner> : null}
+      <Button label="Guardar cambios" busy={busy === 'save'} disabled={!dirty || busy !== null} onPress={() => act('save', () => authCall(`/users/${user.id}`, { method: 'PATCH', body: changes }), 'Cambios guardados')} />
+
       {!isMe ? (
         <>
-          <Button
-            kind="secondary"
-            label={user.role === 'ADMIN' ? 'Quitar permisos de administrador' : 'Hacer administrador'}
-            onPress={act(() => authCall(`/users/${user.id}`, { method: 'PATCH', body: { role: user.role === 'ADMIN' ? 'MEMBER' : 'ADMIN' } }), 'Permisos actualizados')}
-          />
+          <Divider />
           <Button
             kind="secondary"
             label="Enlace para restablecer contraseña"
+            disabled={user.disabled || busy !== null}
             onPress={() =>
               void authCall<{ link: string; emailed: boolean }>(`/users/${user.id}/reset-link`, { method: 'POST' })
                 .then((r) => onLink(r.link, r.emailed))
                 .catch((e: unknown) => setError(errorMessage(e)))
             }
           />
-          <Button
-            kind="secondary"
-            label={user.disabled ? 'Reactivar cuenta' : 'Desactivar cuenta'}
-            onPress={act(() => authCall(`/users/${user.id}`, { method: 'PATCH', body: { disabled: !user.disabled } }), user.disabled ? 'Cuenta reactivada' : 'Cuenta desactivada y sesiones cerradas')}
-          />
-          <Button kind="danger" label="Eliminar cuenta" onPress={() => setConfirmDelete(true)} />
+          <Row gap={space.sm}>
+            {user.disabled ? (
+              <Button
+                label="Reactivar"
+                busy={busy === 'enable'}
+                disabled={busy !== null}
+                onPress={() => act('enable', () => authCall(`/users/${user.id}`, { method: 'PATCH', body: { disabled: false } }), `${user.name} puede volver a entrar`)}
+                style={{ flex: 1 }}
+              />
+            ) : (
+              <Button kind="secondary" label="Inactivar" disabled={busy !== null} onPress={() => setConfirm('disable')} style={{ flex: 1 }} />
+            )}
+            <Button kind="danger" label="Eliminar" disabled={busy !== null} onPress={() => setConfirm('delete')} style={{ flex: 1 }} />
+          </Row>
         </>
       ) : null}
-      {error ? <Banner tone="negative">{error}</Banner> : null}
       <ConfirmSheet
-        visible={confirmDelete}
-        title={`¿Eliminar la cuenta de ${user.name}?`}
-        message="Se cierran sus sesiones y se borran del servidor su copia cifrada, sus espacios compartidos y sus compras pendientes. Lo que tenga en sus propios dispositivos no se toca. No se puede deshacer."
-        confirmLabel="Eliminar"
-        onClose={() => setConfirmDelete(false)}
+        visible={confirm === 'disable'}
+        title={`¿Inactivar a ${user.name}?`}
+        message="No podrá entrar y se cierran sus sesiones. Sus datos se conservan: al reactivarla, entra y los encuentra igual."
+        confirmLabel="Inactivar"
+        onClose={() => setConfirm(null)}
         onConfirm={() => {
-          setConfirmDelete(false);
-          act(() => authCall(`/users/${user.id}`, { method: 'DELETE' }), 'Cuenta eliminada')();
+          setConfirm(null);
+          act('disable', () => authCall(`/users/${user.id}`, { method: 'PATCH', body: { disabled: true } }), 'Cuenta inactivada y sesiones cerradas');
+        }}
+      />
+      <ConfirmSheet
+        visible={confirm === 'delete'}
+        title={`¿Eliminar la cuenta de ${user.name}?`}
+        message="Se cierran sus sesiones y se borran del servidor sus datos, sus espacios compartidos y sus compras pendientes. Lo que tenga en sus propios dispositivos no se toca. No se puede deshacer; si solo quieres pausarla, mejor inactívala."
+        confirmLabel="Eliminar"
+        onClose={() => setConfirm(null)}
+        onConfirm={() => {
+          setConfirm(null);
+          act('delete', () => authCall(`/users/${user.id}`, { method: 'DELETE' }), 'Cuenta eliminada');
         }}
       />
     </Sheet>

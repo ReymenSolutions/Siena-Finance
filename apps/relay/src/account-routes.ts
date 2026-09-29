@@ -387,10 +387,20 @@ export function createAccounts(deps: AccountDeps) {
   }
 
   function updateUser(admin: UserRow, id: string, body: unknown, at: string): void {
-    const b = z.object({ role: z.enum(['ADMIN', 'MEMBER']).optional(), disabled: z.boolean().optional(), name: z.string().trim().min(1).max(60).optional() }).safeParse(body);
-    if (!b.success) throw new AccountError(400, 'invalid_payload', 'Datos inválidos');
+    const b = z
+      .object({ role: z.enum(['ADMIN', 'MEMBER']).optional(), disabled: z.boolean().optional(), name: z.string().trim().min(1).max(60).optional(), email: emailField.optional() })
+      .safeParse(body);
+    if (!b.success) throw new AccountError(400, 'invalid_payload', b.error.issues[0]?.message ?? 'Datos inválidos');
     const target = store.user(id);
     if (!target) throw new AccountError(404, 'not_found', 'Usuario no encontrado');
+    // A new sign-in email: never one in use; the old address is told (it may not have been them).
+    if (b.data.email && b.data.email !== target.email) {
+      const taken = store.userByEmail(b.data.email);
+      if (taken) throw new AccountError(409, 'exists', 'Ya existe una cuenta con ese correo.');
+      store.updateUser(id, { email: b.data.email });
+      store.audit('USER_EMAIL_CHANGED', at, { userId: id });
+      mail(target.email, 'Siena: cambió el correo de tu cuenta', `${admin.name} cambió el correo con el que entras a Siena a ${b.data.email}. Si no lo esperabas, contacta al administrador.`);
+    }
     const losesAdmin = target.role === 'ADMIN' && (b.data.role === 'MEMBER' || b.data.disabled === true);
     if (losesAdmin && admins().filter((u) => u.id !== target.id).length === 0) throw new AccountError(400, 'last_admin', 'Debe quedar al menos un administrador.');
     if (target.id === admin.id && (b.data.disabled || b.data.role === 'MEMBER')) throw new AccountError(400, 'self', 'No puedes quitarte permisos ni desactivarte a ti mismo.');
