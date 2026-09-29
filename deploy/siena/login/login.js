@@ -245,6 +245,20 @@ forgot.addEventListener('submit', (event) => {
   });
 });
 
+// --- Ask for an account.
+const request = $('#request');
+request.addEventListener('submit', (event) => {
+  event.preventDefault();
+  busy(request, async () => {
+    const name = request.name.value.trim();
+    const email = request.email.value.trim();
+    if (!name || !email) return say(request, 'Escribe tu nombre y tu correo.');
+    const r = await post('/access-requests', { name, email, message: request.message.value.trim() || undefined });
+    if (r.ok) request.reset();
+    say(request, r.data.message || 'No se pudo enviar. Intenta más tarde.', r.ok ? 'info' : 'error');
+  });
+});
+
 // --- Reset (from the emailed link).
 const reset = $('#reset');
 let resetToken = '';
@@ -314,7 +328,7 @@ async function route() {
     }
     return;
   }
-  show(hash === 'forgot' ? 'forgot' : 'login');
+  show(hash === 'forgot' || hash === 'request' ? hash : 'login');
 }
 window.addEventListener('hashchange', () => void route());
 void route();

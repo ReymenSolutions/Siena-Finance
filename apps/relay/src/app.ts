@@ -6,7 +6,7 @@ import type { AiEngine } from './ai';
 import { AiRefusal } from './ai';
 import { RateLimiter } from './rate-limit';
 import { hashSecret, newId, newSecret, sameHash } from './security';
-import { AccountError, createAccounts, parseCredentials, publicUser } from './account-routes';
+import { ACCESS_REQUEST_ANSWER, AccountError, createAccounts, parseCredentials, publicUser } from './account-routes';
 import { openSecret, sealSecret } from './accounts';
 import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse } from '@simplewebauthn/server';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
@@ -95,6 +95,7 @@ const SECURITY_EVENTS = [
   'PASSWORD_RESET',
   'TOTP_ENABLED',
   'TOTP_DISABLED',
+  'ACCESS_REQUESTED',
 ] as const;
 
 const MAX_BODY = 4 * 1024;
@@ -626,6 +627,11 @@ export function createRelay(options: RelayOptions) {
       await accounts.reset(await readJson(req), at);
       return send(res, 200, { ok: true, message: 'Listo. Ya puedes entrar con tu nueva contraseña.' });
     }
+    if (path === `${AUTH}/access-requests` && method === 'POST') {
+      checkCsrf(req);
+      accounts.requestAccess(await readJson(req), clientIp(req), at);
+      return send(res, 200, { ok: true, message: ACCESS_REQUEST_ANSWER });
+    }
     if (path === `${AUTH}/invites/check` && method === 'POST') {
       checkCsrf(req);
       if (!limiter.allow(`link:${clientIp(req)}`, 30, 3_600_000)) throw new HttpError(429, 'rate_limited', 'Demasiados intentos');
@@ -763,6 +769,12 @@ export function createRelay(options: RelayOptions) {
       if (path === `${AUTH}/users/invites/cancel` && method === 'POST') {
         const b = z.object({ email: z.string().max(254) }).safeParse(await readJson(req));
         if (!b.success || !accounts.cancelInvite(b.data.email, at)) throw new HttpError(404, 'not_found', 'Invitación no encontrada');
+        return send(res, 200, { ok: true });
+      }
+      const rm = new RegExp(`^${AUTH}/users/requests/([0-9a-f-]{36})/(approve|reject)$`).exec(path);
+      if (rm && method === 'POST') {
+        if (rm[2] === 'approve') return send(res, 200, { ok: true, ...accounts.approveAccess(me, rm[1]!, at) });
+        accounts.rejectAccess(me, rm[1]!, at);
         return send(res, 200, { ok: true });
       }
       const um = new RegExp(`^${AUTH}/users/([0-9a-f-]{36})(/reset-link)?$`).exec(path);

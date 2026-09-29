@@ -39,7 +39,14 @@ export const ACCOUNT_POLICY = {
   /** Reset requests per email and per IP, per hour. */
   resetPerEmailHour: 3,
   resetPerIpHour: 10,
+  /** «Solicitar acceso»: per IP per hour, and at most this many waiting for an admin. */
+  accessRequestsPerIpHour: 3,
+  maxPendingAccessRequests: 20,
+  /** A request nobody answered in this long stops showing. */
+  accessRequestTtlMs: 30 * 86_400_000,
 };
+
+export const ACCESS_REQUEST_ANSWER = 'Listo. Le avisamos a quien administra este Siena; si te da acceso, te llegará una invitación (por correo o por el medio que acuerden).';
 
 export class AccountError extends Error {
   constructor(
@@ -321,14 +328,60 @@ export function createAccounts(deps: AccountDeps) {
     mail(user.email, 'Siena: desactivaste la verificación en dos pasos', 'Tu cuenta ya no pide un código al iniciar sesión. Si no fuiste tú, cambia tu contraseña y vuelve a activarla.');
   }
 
-  // --- User management (admins).
-
   const admins = () => store.users().filter((u) => u.role === 'ADMIN' && !u.disabled_at);
+
+  // --- «Solicitar acceso»: someone without an account asks an admin for one.
+
+  /**
+   * Always the same answer, whether the email already has an account, was
+   * already invited, or the limit of pending requests was reached: nothing
+   * here tells a stranger who uses this server.
+   */
+  function requestAccess(body: unknown, ip: string, at: string): void {
+    const b = z
+      .object({ name: z.string().trim().min(1).max(60), email: emailField, message: z.string().trim().max(300).optional() })
+      .safeParse(body);
+    if (!b.success) throw new AccountError(400, 'invalid_payload', 'Escribe tu nombre y tu correo');
+    if (!limiter.allow(`access-ip:${ip}`, ACCOUNT_POLICY.accessRequestsPerIpHour, 3_600_000)) throw new AccountError(429, 'rate_limited', 'Demasiadas solicitudes. Intenta más tarde.');
+    const email = b.data.email.toLowerCase();
+    if (store.userByEmail(email) || store.pendingInvites(at).some((i) => i.email === email)) return;
+    const saved = store.upsertAccessRequest({ id: newId(), email, name: b.data.name, message: b.data.message || null, at }, ACCOUNT_POLICY.maxPendingAccessRequests);
+    if (!saved) return;
+    // One alert per admin (their notification center), and an email when the server has mail.
+    for (const admin of admins()) {
+      store.audit('ACCESS_REQUESTED', at, { userId: admin.id });
+      mail(admin.email, 'Siena: alguien pidió acceso', `${b.data.name} (${email}) pidió una cuenta en tu Siena.\n\nRevísalo en la app: Mi cuenta → Usuarios. Si no lo conoces, recházalo.`);
+    }
+  }
+
+  function approveAccess(admin: UserRow, id: string, at: string): { link: string; expiresAt: string; emailed: boolean; email: string } {
+    const request = store.accessRequest(id);
+    if (!request || request.status !== 'PENDING') throw new AccountError(404, 'not_found', 'Solicitud no encontrada');
+    // Someone created the account meanwhile: nothing to invite.
+    if (store.userByEmail(request.email)) {
+      store.decideAccessRequest(id, 'REJECTED', admin.id, at);
+      throw new AccountError(409, 'exists', 'Ya existe una cuenta con ese correo.');
+    }
+    const invitation = invite(admin, { email: request.email, role: 'MEMBER' }, at);
+    store.decideAccessRequest(id, 'APPROVED', admin.id, at);
+    store.audit('ACCESS_APPROVED', at, { userId: admin.id });
+    return { ...invitation, email: request.email };
+  }
+
+  function rejectAccess(admin: UserRow, id: string, at: string): void {
+    if (!store.decideAccessRequest(id, 'REJECTED', admin.id, at)) throw new AccountError(404, 'not_found', 'Solicitud no encontrada');
+    store.audit('ACCESS_REJECTED', at, { userId: admin.id });
+  }
+
+  // --- User management (admins).
 
   function listUsers(at: string) {
     return {
       users: store.users().map(publicUser),
       invites: store.pendingInvites(at).map((i) => ({ email: i.email, role: i.role, expiresAt: i.expires_at, createdAt: i.created_at })),
+      requests: store
+        .pendingAccessRequests(new Date(now().getTime() - ACCOUNT_POLICY.accessRequestTtlMs).toISOString())
+        .map((r) => ({ id: r.id, email: r.email, name: r.name, message: r.message, createdAt: r.created_at })),
       mail: !!deps.sendMail,
     };
   }
@@ -385,6 +438,9 @@ export function createAccounts(deps: AccountDeps) {
     invite,
     checkInvite,
     acceptInvite,
+    requestAccess,
+    approveAccess,
+    rejectAccess,
     totpSetup,
     totpEnable,
     totpDisable,

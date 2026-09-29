@@ -1,0 +1,56 @@
+// «Solicitar acceso»: alguien sin cuenta la pide desde el inicio de sesión, el administrador
+// la aprueba en Mi cuenta → Usuarios (se crea la invitación) y la persona crea su cuenta.
+const ADMIN = { email: 'admin@siena.test', password: process.env.SIENA_E2E_ADMIN_PASSWORD };
+
+export default async function ({ page, shot, base, newDevice }) {
+  const wait = (p, ms = 1500) => p.waitForTimeout(ms);
+  const text = (p) => p.locator('body').innerText();
+  const click = async (p, name, opts = {}) => { await p.getByRole('button', { name, exact: opts.exact ?? false }).first().click(); await wait(p, opts.wait ?? 700); };
+
+  // The friend, on his phone: no account, asks for one.
+  const friend = await newDevice();
+  await friend.goto(`${base}/login/`, { waitUntil: 'networkidle' });
+  await friend.getByRole('link', { name: '¿No tienes cuenta? Solicitar acceso' }).click();
+  await wait(friend, 500);
+  await friend.locator('#request-name').fill('Diego');
+  await friend.locator('#request-email').fill('diego@siena.test');
+  await friend.locator('#request-message').fill('Soy Diego, amigo del admin');
+  await shot('ar1-request', friend);
+  await friend.locator('#request button[type="submit"]').click();
+  await wait(friend);
+  if (!(await friend.locator('#request .message').innerText()).includes('Le avisamos')) throw new Error('la solicitud debería confirmarse');
+
+  // The admin approves it.
+  await page.goto(`${base}/login/`, { waitUntil: 'networkidle' });
+  await page.locator('#login-email').fill(ADMIN.email);
+  await page.locator('#login-password').fill(ADMIN.password);
+  await page.locator('#login button[type="submit"]').click();
+  await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 15000 });
+  await wait(page, 3000);
+  await click(page, 'Continuar');
+  await page.getByPlaceholder('Ej. Cuenta de Ahorros').fill('BBVA');
+  await page.getByLabel('Monto').first().fill('1000');
+  await click(page, 'Empezar', { wait: 2500 });
+  await page.goto(`${base}/users`, { waitUntil: 'networkidle' });
+  await wait(page, 2500);
+  const t = await text(page);
+  if (!t.includes('Solicitudes de acceso') || !t.includes('diego@siena.test') || !t.includes('Soy Diego')) throw new Error(`debería ver la solicitud: ${t.slice(0, 400)}`);
+  await shot('ar2-admin');
+  await click(page, 'Aprobar', { exact: true, wait: 2000 });
+  const invite = /https?:\/\/\S+#invite=sui_[A-Za-z0-9_-]{43}/.exec(await text(page))?.[0];
+  if (!invite) throw new Error('aprobar debería mostrar el enlace de invitación');
+
+  // The friend opens the link and creates his account.
+  await friend.goto(invite.replace(/^https?:\/\/[^/]+/, base), { waitUntil: 'networkidle' });
+  await wait(friend);
+  if ((await friend.locator('#invite-email').inputValue()) !== 'diego@siena.test') throw new Error('la invitación debería traer su correo');
+  await friend.locator('#invite-name').fill('Diego');
+  await friend.locator('#invite-password').fill('cielo azul sobre el monte verde');
+  await friend.locator('#invite-confirm').fill('cielo azul sobre el monte verde');
+  await friend.locator('#invite button[type="submit"]').click();
+  await friend.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 15000 });
+  await wait(friend, 3000);
+  if ((await text(friend)).includes('Inicia sesión')) throw new Error('debería entrar a Siena');
+  await shot('ar3-friend-in', friend);
+  console.log('access-request ok');
+}

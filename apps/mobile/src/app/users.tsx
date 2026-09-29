@@ -12,6 +12,8 @@ import { Banner, Button, Card, Chip, ChipGroup, Divider, Field, Input, ListItem,
 interface UsersResponse {
   users: RemoteUser[];
   invites: { email: string; role: 'ADMIN' | 'MEMBER'; expiresAt: string; createdAt: string }[];
+  /** «Solicitar acceso» from the sign-in page, waiting for an admin. */
+  requests?: { id: string; email: string; name: string; message: string | null; createdAt: string }[];
   mail: boolean;
 }
 
@@ -29,6 +31,24 @@ export default function Users() {
   const [selected, setSelected] = useState<RemoteUser | null>(null);
   const [link, setLink] = useState<{ title: string; url: string; emailed: boolean } | null>(null);
   const reload = () => setVersion((v) => v + 1);
+  const [deciding, setDeciding] = useState<string | null>(null);
+  const decide = async (id: string, name: string, action: 'approve' | 'reject') => {
+    setDeciding(id);
+    try {
+      if (action === 'approve') {
+        const r = await authCall<{ link: string; emailed: boolean; email: string }>(`/users/requests/${id}/approve`, { method: 'POST' });
+        setLink({ title: `Invitación para ${name}`, url: r.link, emailed: r.emailed });
+      } else {
+        await authCall(`/users/requests/${id}/reject`, { method: 'POST' });
+        toast({ message: 'Solicitud rechazada' });
+      }
+    } catch (e) {
+      toast({ message: errorMessage(e) });
+    } finally {
+      setDeciding(null);
+      reload();
+    }
+  };
 
   if (error) return <Screen back title="Usuarios"><Banner tone="negative">{errorMessage(error)}</Banner></Screen>;
   if (!data) return <Screen back title="Usuarios"><Loading /></Screen>;
@@ -38,6 +58,27 @@ export default function Users() {
       <Text tone="muted">Cada persona tiene su propia cuenta y sus propios datos. Como administrador das y quitas acceso, pero no puedes ver las finanzas de nadie.</Text>
       <Button icon="plus" label="Invitar a alguien" onPress={() => setInviting(true)} />
       {!data.mail ? <Banner tone="warning">Tu servidor no envía correos (SIENA_SMTP_URL). Comparte tú los enlaces de invitación y de restablecimiento.</Banner> : null}
+
+      {data.requests && data.requests.length > 0 ? (
+        <>
+          <SectionTitle title="Solicitudes de acceso" />
+          <Card>
+            <Text variant="caption" tone="muted">Personas que pidieron una cuenta desde la página de inicio de sesión. Si no las conoces, recházalas.</Text>
+            {data.requests.map((r) => (
+              <View key={r.id} style={{ gap: 6 }}>
+                <Divider />
+                <Text variant="label">{r.name}</Text>
+                <Text variant="caption" tone="muted">{r.email} · {formatTimeAgo(r.createdAt).toLowerCase()}</Text>
+                {r.message ? <Text variant="caption">«{r.message}»</Text> : null}
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <Button label="Aprobar" busy={deciding === r.id} disabled={deciding !== null} onPress={() => void decide(r.id, r.name, 'approve')} style={{ flex: 1 }} />
+                  <Button kind="secondary" label="Rechazar" disabled={deciding !== null} onPress={() => void decide(r.id, r.name, 'reject')} style={{ flex: 1 }} />
+                </View>
+              </View>
+            ))}
+          </Card>
+        </>
+      ) : null}
 
       <SectionTitle title={`${data.users.length} ${data.users.length === 1 ? 'cuenta' : 'cuentas'}`} />
       <Card>

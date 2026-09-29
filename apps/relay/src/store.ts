@@ -158,6 +158,19 @@ CREATE TABLE IF NOT EXISTS account_seq (
   user_id TEXT PRIMARY KEY,
   seq INTEGER NOT NULL
 );
+-- «Solicitar acceso» from the sign-in page: someone without an account asks; an
+-- admin approves (an invitation is created) or rejects. One pending per email.
+CREATE TABLE IF NOT EXISTS access_requests (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL,
+  name TEXT NOT NULL,
+  message TEXT,
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED')),
+  created_at TEXT NOT NULL,
+  decided_at TEXT,
+  decided_by TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS access_requests_pending ON access_requests (email) WHERE status = 'PENDING';
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   at TEXT NOT NULL,
@@ -233,7 +246,21 @@ export type RelayAuditAction =
   | 'TOTP_DISABLED'
   | 'ACCOUNT_LOCKED'
   | 'PASSKEY_ADDED'
-  | 'PASSKEY_REMOVED';
+  | 'PASSKEY_REMOVED'
+  | 'ACCESS_REQUESTED'
+  | 'ACCESS_APPROVED'
+  | 'ACCESS_REJECTED';
+
+export interface AccessRequestRow {
+  id: string;
+  email: string;
+  name: string;
+  message: string | null;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  created_at: string;
+  decided_at: string | null;
+  decided_by: string | null;
+}
 
 export type UserRole = 'ADMIN' | 'MEMBER';
 
@@ -486,6 +513,32 @@ export class RelayStore {
 
   pendingInvites(at: string): UserTokenRow[] {
     return this.db.prepare("SELECT * FROM user_tokens WHERE kind = 'INVITE' AND used_at IS NULL AND expires_at > ? ORDER BY created_at DESC").all(at) as unknown as UserTokenRow[];
+  }
+
+  /** Saves a request (a repeated one from the same email refreshes it). False when too many are pending. */
+  upsertAccessRequest(r: { id: string; email: string; name: string; message: string | null; at: string }, maxPending: number): boolean {
+    const existing = this.db.prepare("SELECT id FROM access_requests WHERE email = ? AND status = 'PENDING'").get(r.email) as { id: string } | undefined;
+    if (existing) {
+      this.db.prepare('UPDATE access_requests SET name = ?, message = ?, created_at = ? WHERE id = ?').run(r.name, r.message, r.at, existing.id);
+      return true;
+    }
+    const pending = Number((this.db.prepare("SELECT count(*) AS n FROM access_requests WHERE status = 'PENDING'").get() as { n: number }).n);
+    if (pending >= maxPending) return false;
+    this.db.prepare('INSERT INTO access_requests (id, email, name, message, created_at) VALUES (?, ?, ?, ?, ?)').run(r.id, r.email, r.name, r.message, r.at);
+    return true;
+  }
+
+  pendingAccessRequests(since: string): AccessRequestRow[] {
+    return this.db.prepare("SELECT * FROM access_requests WHERE status = 'PENDING' AND created_at > ? ORDER BY created_at DESC").all(since) as unknown as AccessRequestRow[];
+  }
+
+  accessRequest(id: string): AccessRequestRow | undefined {
+    return this.db.prepare('SELECT * FROM access_requests WHERE id = ?').get(id) as AccessRequestRow | undefined;
+  }
+
+  /** Approves or rejects a pending request once; false when it was no longer pending. */
+  decideAccessRequest(id: string, status: 'APPROVED' | 'REJECTED', by: string, at: string): boolean {
+    return Number(this.db.prepare("UPDATE access_requests SET status = ?, decided_at = ?, decided_by = ? WHERE id = ? AND status = 'PENDING'").run(status, at, by, id).changes) > 0;
   }
 
   cancelInvite(email: string, at: string): boolean {

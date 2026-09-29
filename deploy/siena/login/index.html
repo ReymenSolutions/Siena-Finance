@@ -41,6 +41,21 @@
         </div>
         <p class="message" role="alert" aria-live="polite"></p>
         <a href="#forgot" class="link">¿Olvidaste tu contraseña?</a>
+        <a href="#request" class="link">¿No tienes cuenta? Solicitar acceso</a>
+      </form>
+
+      <!-- Ask for an account: an admin approves it and sends an invitation -->
+      <form id="request" data-view="request" hidden novalidate>
+        <p class="lead">Siena es privado: quien administra este servidor aprueba cada cuenta. Déjale tus datos y, si te da acceso, te llegará una invitación para crear tu contraseña.</p>
+        <label for="request-name">Nombre</label>
+        <input id="request-name" name="name" type="text" autocomplete="name" required maxlength="60" />
+        <label for="request-email">Correo</label>
+        <input id="request-email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" required maxlength="254" />
+        <label for="request-message">Mensaje (opcional)</label>
+        <input id="request-message" name="message" type="text" maxlength="300" placeholder="Ej. Soy Diego, amigo de Reynol" />
+        <button type="submit">Solicitar acceso</button>
+        <p class="message" role="alert" aria-live="polite"></p>
+        <a href="#" class="link">Volver a iniciar sesión</a>
       </form>
 
       <!-- Forgot password -->
