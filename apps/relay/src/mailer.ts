@@ -91,16 +91,19 @@ class Conversation {
     });
   }
 
-  async reply(expect: number): Promise<string> {
+  /** `step` names the command in errors (never its content: AUTH carries the password). */
+  async reply(expect: number, step = 'saludo'): Promise<string> {
     if (this.failure) throw this.failure;
     const text = await new Promise<string>((resolve) => this.waiters.push(resolve));
-    const code = Number(/(\d{3}) [^\r\n]*\r\n$/.exec(text)?.[1] ?? 0);
-    if (Math.floor(code / 100) !== Math.floor(expect / 100)) throw new Error(`SMTP respondió ${code}`);
+    const last = /(\d{3})[ -]?([^\r\n]*)\r\n$/.exec(text);
+    const code = Number(last?.[1] ?? 0);
+    // The server's own words («Authentication failed», «sender not valid»…) say what to fix.
+    if (Math.floor(code / 100) !== Math.floor(expect / 100)) throw new Error(`SMTP respondió ${code} a ${step}: ${(last?.[2] ?? '').slice(0, 200)}`);
     return text;
   }
 
-  async command(line: string, expect: number): Promise<string> {
-    const pending = this.reply(expect);
+  async command(line: string, expect: number, step = line.split(' ')[0]!): Promise<string> {
+    const pending = this.reply(expect, step);
     this.socket.write(`${line}\r\n`);
     return pending;
   }
@@ -133,7 +136,7 @@ export function smtpMailer(cfg: SmtpConfig): SendMail {
       await c.command(`RCPT TO:<${mail.to}>`, 250);
       await c.command('DATA', 354);
       // Dot-stuffing: a line starting with «.» is doubled.
-      await c.command(`${message(cfg, mail).replace(/\r\n\./g, '\r\n..')}\r\n.`, 250);
+      await c.command(`${message(cfg, mail).replace(/\r\n\./g, '\r\n..')}\r\n.`, 250, 'el mensaje');
       await c.command('QUIT', 221).catch(() => undefined);
     } finally {
       c.socket.destroy();

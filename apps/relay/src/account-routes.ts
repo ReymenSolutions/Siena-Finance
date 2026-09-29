@@ -102,8 +102,14 @@ export function createAccounts(deps: AccountDeps) {
 
   const mail = (to: string, subject: string, text: string) => {
     if (!deps.sendMail || !/@/.test(to)) return;
-    // Best effort, never blocks nor changes the answer.
-    void deps.sendMail({ to, subject, text: `${text}\n\n— Siena${deps.publicOrigin ? `\n${deps.publicOrigin}` : ''}` }).catch(() => undefined);
+    // Best effort, never blocks nor changes the answer; the log says whether it went out (address masked).
+    const who = to.replace(/^(.).*(@.*)$/, '$1***$2');
+    void deps
+      .sendMail({ to, subject, text: `${text}\n\n— Siena${deps.publicOrigin ? `\n${deps.publicOrigin}` : ''}` })
+      .then(
+        () => void process.stdout.write(`Correo enviado a ${who}: «${subject}»\n`),
+        (e: unknown) => console.warn(`No se pudo enviar el correo a ${who} («${subject}»): ${e instanceof Error ? e.message : String(e)}`),
+      );
   };
   const link = (fragment: string) => `${deps.publicOrigin ?? ''}/login/#${fragment}`;
 
