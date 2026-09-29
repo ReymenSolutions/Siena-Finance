@@ -1,5 +1,5 @@
-import type { InvestmentTransaction, Transaction, TransactionFilter, TransactionType } from '@siena/domain';
-import { filterTransactions, parseMoney } from '@siena/domain';
+import type { InvestmentTransaction, LocalDate, Transaction, TransactionFilter, TransactionType } from '@siena/domain';
+import { addDays, addMonths, endOfMonth, filterTransactions, parseMoney, startOfMonth } from '@siena/domain';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { View } from 'react-native';
@@ -7,6 +7,7 @@ import { formatDay } from '../../data/format';
 import { useData, useReady } from '../../data/session';
 import { buildLookups, today } from '../../features/lookups';
 import { InvestmentRow, TransactionRow } from '../../features/rows';
+import { SavedFiltersBar, useSavedFilters } from '../../features/saved-filters';
 import { Icon } from '../../ui/Icon';
 import { Card, Chip, ChipGroup, Divider, EmptyState, Input, Loading, Row, Screen, Text } from '../../ui/primitives';
 import { space, usePalette } from '../../ui/theme';
@@ -21,6 +22,42 @@ const TYPES: { value: TransactionType | 'INVESTMENT'; label: string }[] = [
   { value: 'INVESTMENT', label: 'Inversiones' },
 ];
 
+type Period = 'all' | 'month' | 'lastMonth' | '30d' | 'year';
+const PERIODS: { value: Period; label: string }[] = [
+  { value: 'all', label: 'Todo' },
+  { value: 'month', label: 'Este mes' },
+  { value: 'lastMonth', label: 'Mes pasado' },
+  { value: '30d', label: 'Últimos 30 días' },
+  { value: 'year', label: 'Este año' },
+];
+
+/** Relative on purpose: a saved «Este mes» is always the current month. */
+function periodRange(period: Period, day: LocalDate): { from?: LocalDate; to?: LocalDate } {
+  switch (period) {
+    case 'month':
+      return { from: startOfMonth(day), to: endOfMonth(day) };
+    case 'lastMonth': {
+      const start = startOfMonth(addMonths(day, -1));
+      return { from: start, to: endOfMonth(start) };
+    }
+    case '30d':
+      return { from: addDays(day, -29), to: day };
+    case 'year':
+      return { from: `${day.slice(0, 4)}-01-01` as LocalDate, to: `${day.slice(0, 4)}-12-31` as LocalDate };
+    default:
+      return {};
+  }
+}
+
+interface MovementsFilter {
+  readonly text: string;
+  readonly types: string[];
+  readonly accountIds: string[];
+  readonly categoryIds: string[];
+  readonly tagIds: string[];
+  readonly period: Period;
+}
+
 /** All movements with global search and combinable filters (spec §45, §46). */
 export default function Movements() {
   const session = useReady();
@@ -31,7 +68,12 @@ export default function Movements() {
   const [accountIds, setAccountIds] = useState<string[]>([]);
   const [categoryIds, setCategoryIds] = useState<string[]>([]);
   const [tagIds, setTagIds] = useState<string[]>([]);
+  const [period, setPeriod] = useState<Period>('all');
   const [showFilters, setShowFilters] = useState(false);
+  const saved = useSavedFilters<MovementsFilter>('movements', session.workspace.id);
+  const current: MovementsFilter = { text: text.trim(), types, accountIds, categoryIds, tagIds, period };
+  const same = (a: MovementsFilter, b: MovementsFilter) => JSON.stringify(a) === JSON.stringify(b);
+  const activeSaved = saved.filters.find((f) => same({ ...f.value, text: f.value.text ?? '' }, current)) ?? null;
   const { data } = useData((s) => s.services.finance.snapshot(s.ctx));
 
   const items = useMemo<Item[]>(() => {
@@ -44,6 +86,7 @@ export default function Movements() {
       accountIds: accountIds as never,
       categoryIds: categoryIds as never,
       tagIds: tagIds as never,
+      ...periodRange(period, day),
     };
     if (amountMatch) {
       try {
@@ -57,9 +100,11 @@ export default function Movements() {
     const txs = onlyInvestments ? [] : filterTransactions(data.transactions, filter, lookups);
     const includeInv = (types.length === 0 || types.includes('INVESTMENT')) && categoryIds.length === 0 && tagIds.length === 0;
     const q = text.trim().toUpperCase();
+    const range = periodRange(period, day);
     const inv = includeInv
       ? data.investmentTransactions.filter((t) => {
           if (accountIds.length && !accountIds.includes(t.accountId)) return false;
+          if ((range.from && t.occurredOn < range.from) || (range.to && t.occurredOn > range.to)) return false;
           if (!q) return true;
           const asset = data.assets.find((a) => a.id === t.assetId);
           return !!asset && (asset.symbol.includes(q) || asset.name.toUpperCase().includes(q));
@@ -68,11 +113,30 @@ export default function Movements() {
     return [...txs.map((tx) => ({ kind: 'tx' as const, tx })), ...inv.map((tx) => ({ kind: 'inv' as const, tx }))].sort(
       (a, b) => b.tx.occurredOn.localeCompare(a.tx.occurredOn) || b.tx.occurredAt.localeCompare(a.tx.occurredAt),
     );
-  }, [data, text, types, accountIds, categoryIds, tagIds, session.workspace.baseCurrency]);
+  }, [data, text, types, accountIds, categoryIds, tagIds, period, day, session.workspace.baseCurrency]);
 
   const lookups = useMemo(() => (data ? buildLookups(data) : null), [data]);
   const toggle = (list: string[], set: (v: string[]) => void, id: string) => set(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
-  const activeFilters = types.length + accountIds.length + categoryIds.length + tagIds.length;
+  const activeFilters = types.length + accountIds.length + categoryIds.length + tagIds.length + (period === 'all' ? 0 : 1);
+  const clear = () => (setTypes([]), setAccountIds([]), setCategoryIds([]), setTagIds([]), setPeriod('all'));
+  const apply = (f: MovementsFilter) => {
+    setText(f.text ?? '');
+    setTypes(f.types ?? []);
+    setPeriod(f.period ?? 'all');
+    // Accounts, categories or tags deleted since it was saved are left out.
+    setAccountIds((f.accountIds ?? []).filter((id) => data?.accounts.some((a) => a.id === id)));
+    setCategoryIds((f.categoryIds ?? []).filter((id) => data?.categories.some((c) => c.id === id)));
+    setTagIds((f.tagIds ?? []).filter((id) => data?.tags.some((t) => t.id === id)));
+  };
+  const suggestName = [
+    PERIODS.find((x) => x.value === period && period !== 'all')?.label,
+    ...categoryIds.map((id) => data?.categories.find((c) => c.id === id)?.name),
+    ...accountIds.map((id) => data?.accounts.find((a) => a.id === id)?.name),
+    text.trim() || null,
+  ]
+    .filter(Boolean)
+    .slice(0, 3)
+    .join(' · ');
 
   const groups: { date: string; items: Item[] }[] = [];
   for (const item of items.slice(0, 300)) {
@@ -89,8 +153,19 @@ export default function Movements() {
         </View>
         <Chip label={activeFilters ? `Filtros · ${activeFilters}` : 'Filtros'} selected={showFilters || activeFilters > 0} onPress={() => setShowFilters((v) => !v)} />
       </Row>
+      <SavedFiltersBar
+        saved={saved}
+        current={(activeFilters > 0 || text.trim()) && !activeSaved ? current : null}
+        activeId={activeSaved?.id ?? null}
+        onApply={(f) => (f.id === activeSaved?.id ? (setText(''), clear()) : apply(f.value))}
+        suggestName={suggestName}
+      />
       {showFilters && data ? (
         <Card>
+          <Text variant="label" tone="muted">Periodo</Text>
+          <ChipGroup>
+            {PERIODS.map((x) => <Chip key={x.value} label={x.label} selected={period === x.value} onPress={() => setPeriod(x.value)} />)}
+          </ChipGroup>
           <Text variant="label" tone="muted">Tipo</Text>
           <ChipGroup>
             {TYPES.map((t) => <Chip key={t.value} label={t.label} selected={types.includes(t.value)} onPress={() => toggle(types, setTypes, t.value)} />)}
@@ -114,7 +189,7 @@ export default function Movements() {
             </>
           ) : null}
           {activeFilters > 0 ? (
-            <Chip label="Limpiar filtros" onPress={() => (setTypes([]), setAccountIds([]), setCategoryIds([]), setTagIds([]))} />
+            <Chip label="Limpiar filtros" onPress={clear} />
           ) : null}
         </Card>
       ) : null}

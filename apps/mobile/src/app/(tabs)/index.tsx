@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { router } from 'expo-router';
 import { Pressable, View } from 'react-native';
 import { formatRelative, greeting } from '../../data/format';
+import { useIsAdmin } from '../../features/shortcuts-relay';
 import type { PrivacyLevel } from '../../data/prefs';
 import { useData, useReady } from '../../data/session';
 import { daysSince } from '../../features/backup';
@@ -65,6 +66,7 @@ export default function Home() {
       goals: summarizeGoals(snapshot.accounts, snapshot.transactions, day).filter((g) => !g.reached),
     };
   }, [day, month]);
+  const isAdmin = useIsAdmin();
   const base = session.workspace.baseCurrency;
   const privacy = session.prefs.privacy;
   const exceeded = data ? data.overview.budgets.filter((u) => u.remainingMinor < 0n) : [];
@@ -79,7 +81,8 @@ export default function Home() {
           <SienaLogo size={44} />
           <View style={{ flex: 1 }}>
             <Text variant="caption" tone="muted">{greeting(new Date())}</Text>
-            <Text variant="title" numberOfLines={1}>{session.user?.displayName ?? 'Siena'}</Text>
+            {/* The server's administrators see their name in the theme's accent. */}
+            <Text variant="title" numberOfLines={1} tone={isAdmin ? 'accent' : 'default'}>{session.user?.displayName ?? 'Siena'}</Text>
             {session.workspace.kind === 'SHARED' ? (
               <Pressable onPress={() => router.push('/spaces')} accessibilityRole="button" accessibilityLabel={`Espacio compartido ${session.workspace.name}. Cambiar de espacio`} hitSlop={8}>
                 <Text variant="caption" tone="accent" numberOfLines={1}>{session.workspace.name} · {session.ctx.role === 'VIEWER' ? 'solo lectura' : 'compartido'} ›</Text>

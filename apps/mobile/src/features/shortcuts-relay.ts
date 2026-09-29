@@ -2,6 +2,7 @@ import type { AccessContext, ImportResult, ShortcutIntegration, SienaServices } 
 import { isDomainError } from '@siena/domain';
 import * as SecureStore from 'expo-secure-store';
 import { kv as Storage } from '../data/kv';
+import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 
 /**
@@ -418,4 +419,39 @@ export function syncInbox(services: SienaServices, ctx: AccessContext): Promise<
     }
   })();
   return inFlight;
+}
+
+const ADMIN_KEY = 'siena.isAdmin';
+
+/**
+ * Whether the signed-in account administers this server. Remembered per
+ * account so it shows right away; confirmed with the server in the background.
+ */
+export function useIsAdmin(): boolean {
+  const [admin, setAdmin] = useState(() => {
+    try {
+      return Storage.getItemSync(ADMIN_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    let alive = true;
+    void remoteMe()
+      .then((me) => {
+        if (!alive || !me) return;
+        const is = me.user?.role === 'ADMIN';
+        setAdmin(is);
+        try {
+          Storage.setItemSync(ADMIN_KEY, is ? '1' : '0');
+        } catch {
+          // Only a cache.
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return admin;
 }

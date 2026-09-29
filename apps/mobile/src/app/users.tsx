@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { Share, View } from 'react-native';
 import { errorMessage } from '../data/errors';
 import { formatShortDate, formatTimeAgo } from '../data/format';
-import { useData } from '../data/session';
+import { useData, useReady } from '../data/session';
+import { SavedFiltersBar, useSavedFilters } from '../features/saved-filters';
 import type { RemoteUser } from '../features/shortcuts-relay';
 import { authCall } from '../features/shortcuts-relay';
 import { ConfirmSheet, Sheet, useToast } from '../ui/feedback';
@@ -35,6 +36,10 @@ export default function Users() {
   const { data: me } = useData(() => authCall<{ user: RemoteUser | null }>('/me'), []);
   const [picked, setTab] = useState<Tab | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
+  const [query, setQuery] = useState('');
+  const session = useReady();
+  const saved = useSavedFilters<{ filter: Filter; query: string }>('users', session.workspace.id);
+  const activeSaved = saved.filters.find((f) => f.value.filter === filter && (f.value.query ?? '') === query.trim()) ?? null;
   const [inviting, setInviting] = useState(false);
   const [selected, setSelected] = useState<RemoteUser | null>(null);
   const [link, setLink] = useState<{ title: string; url: string; emailed: boolean } | null>(null);
@@ -65,7 +70,8 @@ export default function Users() {
   // Pending requests first: that is what an alert about one comes here for.
   const tab: Tab = picked ?? (params.tab === 'requests' || params.tab === 'invites' ? params.tab : requests.length > 0 ? 'requests' : 'users');
   const active = data.users.filter((u) => !u.disabled);
-  const shown = data.users.filter((u) => (filter === 'all' ? true : filter === 'active' ? !u.disabled : u.disabled));
+  const q = query.trim().toLowerCase();
+  const shown = data.users.filter((u) => (filter === 'all' ? true : filter === 'active' ? !u.disabled : u.disabled) && (!q || u.name.toLowerCase().includes(q) || u.email.includes(q)));
 
   return (
     <Screen back title="Usuarios">
@@ -88,8 +94,16 @@ export default function Users() {
             <Chip label={`Activos (${active.length})`} selected={filter === 'active'} onPress={() => setFilter('active')} />
             <Chip label={`Inactivos (${data.users.length - active.length})`} selected={filter === 'inactive'} onPress={() => setFilter('inactive')} />
           </ChipGroup>
+          {data.users.length > 3 ? <Input value={query} onChangeText={setQuery} placeholder="Buscar por nombre o correo" autoCapitalize="none" accessibilityLabel="Buscar usuarios" /> : null}
+          <SavedFiltersBar
+            saved={saved}
+            current={(filter !== 'all' || q) && !activeSaved ? { filter, query: query.trim() } : null}
+            activeId={activeSaved?.id ?? null}
+            onApply={(f) => (f.id === activeSaved?.id ? (setFilter('all'), setQuery('')) : (setFilter(f.value.filter ?? 'all'), setQuery(f.value.query ?? '')))}
+            suggestName={[filter === 'active' ? 'Activos' : filter === 'inactive' ? 'Inactivos' : null, query.trim() || null].filter(Boolean).join(' · ')}
+          />
           {shown.length === 0 ? (
-            <Text tone="muted">{filter === 'inactive' ? 'No hay cuentas inactivas.' : 'No hay cuentas.'}</Text>
+            <Text tone="muted">{q ? 'Nadie coincide con la búsqueda.' : filter === 'inactive' ? 'No hay cuentas inactivas.' : 'No hay cuentas.'}</Text>
           ) : (
             <Card>
               {shown.map((u, i) => (
