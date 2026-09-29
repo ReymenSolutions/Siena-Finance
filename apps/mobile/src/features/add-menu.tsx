@@ -34,8 +34,11 @@ export const ADD_ACTIONS: readonly AddAction[] = [
   { id: 'assistant', label: 'Pregúntale a Siena', glyph: '✦', href: '/assistant' },
 ];
 
-/** Default layout (spec §7). Dividendo is available but not shown by default. */
-export const DEFAULT_ADD_MENU = ['quickExpense', 'expense', 'income', 'transfer', 'accounts', 'debts', 'investments', 'buy', 'sell', 'quick', 'frequent', 'voice', 'receipt'];
+/**
+ * Default layout (spec §7), three per row. Gasto, Ingreso, Dividendo, Me deben,
+ * Dictar, Escanear recibo and Pregúntale a Siena are available under Personalizar.
+ */
+export const DEFAULT_ADD_MENU = ['accounts', 'transfer', 'debts', 'quick', 'quickExpense', 'frequent', 'sell', 'buy', 'investments'];
 
 /** Saved with the menu when «Cuentas» is hidden, so it is not added back. */
 const HIDDEN_ACCOUNTS = '~accounts';

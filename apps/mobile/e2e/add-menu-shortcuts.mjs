@@ -20,6 +20,11 @@ export default async function ({ page, shot, base }) {
     if ((await page.getByRole('button', { name: label, exact: true }).count()) === 0) throw new Error(`falta «${label}» en el menú +`);
   }
   if ((await page.getByRole('button', { name: 'Me deben', exact: true }).count()) > 0) throw new Error('«Me deben» ya no debería estar en el menú por defecto');
+  // Default order, three per row.
+  const expected = ['Cuentas', 'Transferencia', 'Deudas', 'Registro por frase', 'Gasto rápido', 'Frecuente', 'Venta de acción', 'Compra de acción', 'Inversiones'];
+  const labels = (await page.locator('[aria-label]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))).filter((l) => expected.includes(l));
+  const tiles = labels.slice(-expected.length);
+  if (tiles.join('|') !== expected.join('|')) throw new Error(`orden del menú +: ${tiles.join(', ')}`);
   await shot('am1-menu');
   await click(page, 'Deudas', { exact: true, wait: 2000 });
   if (!page.url().includes('/debts')) throw new Error(`Deudas debería abrir la pantalla de deudas: ${page.url()}`);

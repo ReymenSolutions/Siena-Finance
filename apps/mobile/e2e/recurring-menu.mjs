@@ -55,6 +55,6 @@ export default async function ({ page, shot, base }) {
   if ((await page.getByRole('button', { name: 'Transferencia', exact: true }).count()) !== 0) throw new Error('Transferencia sigue visible');
   // The sheet renders in a portal after the page, so its buttons are the last matches.
   const labels = await page.locator('[aria-label]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
-  if (labels.lastIndexOf('Registro por frase') > labels.lastIndexOf('Gasto')) throw new Error('Registro por frase no subió antes de Gasto');
+  if (labels.lastIndexOf('Registro por frase') > labels.lastIndexOf('Cuentas')) throw new Error('Registro por frase no subió antes de Cuentas');
   console.log('recurring + menu ok');
 }
