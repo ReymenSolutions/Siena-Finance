@@ -1,5 +1,5 @@
-import type { LoanSummary, ReceivableSummary } from '@siena/domain';
-import { summarizeLoans, summarizeReceivables } from '@siena/domain';
+import type { Account, LoanSummary, ReceivableSummary } from '@siena/domain';
+import { summarizeLoans, summarizeReceivables, toBase } from '@siena/domain';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
@@ -14,6 +14,13 @@ import { space, usePalette } from '../../ui/theme';
 
 type Tab = 'owed' | 'owe' | 'summary';
 
+/** A credit card with a balance used: what you owe on it today (payments lower it). */
+interface CardDebt {
+  readonly account: Account;
+  readonly owedMinor: bigint;
+  readonly baseOwedMinor: bigint | null;
+}
+
 /** «Deudas»: «Me deben» (people who owe you), «Debo» (what you owe) and «Resumen» (totals and charts). */
 export default function Debts() {
   const session = useReady();
@@ -25,6 +32,10 @@ export default function Debts() {
     return {
       receivables: summarizeReceivables(snap.accounts, snap.transactions, snap.fx, day),
       loans: summarizeLoans(snap.accounts, snap.transactions, snap.fx, day),
+      cards: s.services.finance
+        .valuations(snap)
+        .filter((v) => v.account.type === 'CREDIT_CARD' && v.account.archivedAt === null && v.totalMinor < 0n)
+        .map((v): CardDebt => ({ account: v.account, owedMinor: -v.totalMinor, baseOwedMinor: toBase(snap.fx, -v.totalMinor, v.account.currency) })),
     };
   }, [day]);
   const base = session.workspace.baseCurrency;
@@ -45,9 +56,9 @@ export default function Debts() {
       ) : tab === 'owed' ? (
         <Owed items={data.receivables} base={base} day={day} />
       ) : tab === 'owe' ? (
-        <Owe items={data.loans} base={base} day={day} />
+        <Owe items={data.loans} cards={data.cards} base={base} day={day} />
       ) : (
-        <Summary receivables={data.receivables} loans={data.loans} base={base} onTab={setTab} />
+        <Summary receivables={data.receivables} loans={data.loans} cards={data.cards} base={base} onTab={setTab} />
       )}
     </Screen>
   );
@@ -113,10 +124,10 @@ function Owed({ items, base, day }: { items: readonly ReceivableSummary[]; base:
   );
 }
 
-function Owe({ items, base, day }: { items: readonly LoanSummary[]; base: string; day: string }) {
+function Owe({ items, cards, base, day }: { items: readonly LoanSummary[]; cards: readonly CardDebt[]; base: string; day: string }) {
   const open = items.filter((l) => !l.paidOff);
   const done = items.filter((l) => l.paidOff);
-  const total = open.reduce((s, l) => s + (l.baseOwedMinor ?? 0n), 0n);
+  const total = open.reduce((s, l) => s + (l.baseOwedMinor ?? 0n), 0n) + cards.reduce((s, c) => s + (c.baseOwedMinor ?? 0n), 0n);
   const monthly = open.reduce((s, l) => s + (l.account.currency === base ? l.installmentMinor ?? 0n : 0n), 0n);
   return (
     <>
@@ -128,8 +139,23 @@ function Owe({ items, base, day }: { items: readonly LoanSummary[]; base: string
             Pagos mensuales: <Amount minor={monthly} currency={base} variant="caption" tone="muted" />
           </Text>
         ) : null}
-        <Text variant="caption" tone="faint">Tus tarjetas de crédito se ven en Cuentas.</Text>
+        {cards.length > 0 ? <Text variant="caption" tone="faint">Incluye lo que usas de tus tarjetas de crédito.</Text> : null}
       </Card>
+      {cards.length > 0 ? (
+        <Card>
+          {cards.map((c, i) => (
+            <View key={c.account.id}>
+              {i > 0 ? <Divider /> : null}
+              <ListItem
+                title={c.account.name}
+                subtitle={c.account.paymentDueDay ? `Tarjeta de crédito · pago el día ${c.account.paymentDueDay}` : 'Tarjeta de crédito'}
+                onPress={() => router.push(`/accounts/${c.account.id}`)}
+                right={<Amount minor={c.owedMinor} currency={c.account.currency} />}
+              />
+            </View>
+          ))}
+        </Card>
+      ) : null}
       <Button icon="plus" label="Agregar deuda o crédito" onPress={() => router.push({ pathname: '/debts/new', params: { kind: 'LOAN' } } as never)} />
       {items.length === 0 ? <EmptyState title="Sin deudas registradas" message="Préstamos, créditos de auto o casa, meses sin intereses o dinero que te prestó alguien." /> : null}
       {open.map((l) => (
@@ -176,11 +202,13 @@ const share = (part: bigint, total: bigint) => (total > 0n ? `${Math.round(Numbe
 function Summary({
   receivables,
   loans,
+  cards,
   base,
   onTab,
 }: {
   receivables: readonly ReceivableSummary[];
   loans: readonly LoanSummary[];
+  cards: readonly CardDebt[];
   base: string;
   onTab: (t: Tab) => void;
 }) {
@@ -188,8 +216,11 @@ function Summary({
   const colors = categoricalColors(p);
   const owedToMe = receivables.filter((r) => !r.settled && (r.baseOwedMinor ?? 0n) > 0n);
   const iOwe = loans.filter((l) => !l.paidOff && (l.baseOwedMinor ?? 0n) > 0n);
+  const cardsOwed = cards.filter((c) => (c.baseOwedMinor ?? 0n) > 0n);
+  // Loans and credit cards together: everything you owe.
+  const owing = [...iOwe, ...cardsOwed];
   const totalIn = owedToMe.reduce((s, r) => s + r.baseOwedMinor!, 0n);
-  const totalOut = iOwe.reduce((s, l) => s + l.baseOwedMinor!, 0n);
+  const totalOut = owing.reduce((s, l) => s + l.baseOwedMinor!, 0n);
   const net = totalIn - totalOut;
   const lent = receivables.reduce((s, r) => s + r.lentMinor, 0n);
   const repaid = receivables.reduce((s, r) => s + r.repaidMinor, 0n);
@@ -205,12 +236,13 @@ function Summary({
     ];
   };
   const debts = [...iOwe].sort((a, b) => Number(b.baseOwedMinor! - a.baseOwedMinor!));
+  const allDebts = [...owing].sort((a, b) => Number(b.baseOwedMinor! - a.baseOwedMinor!));
   const pages = [
     ...(owedToMe.length > 0 ? [{ key: 'owed' as const, title: 'Quién te debe', total: 'Te deben', segments: donut(owedToMe) }] : []),
-    ...(iOwe.length > 0 ? [{ key: 'owe' as const, title: 'A quién le debes', total: 'Debes', segments: donut(iOwe) }] : []),
+    ...(owing.length > 0 ? [{ key: 'owe' as const, title: 'A quién le debes', total: 'Debes', segments: donut(owing) }] : []),
   ];
 
-  if (receivables.length === 0 && loans.length === 0) {
+  if (receivables.length === 0 && loans.length === 0 && cardsOwed.length === 0) {
     return <EmptyState title="Nada que resumir" message="Registra a alguien que te debe o una deuda tuya y aquí verás los totales y las gráficas." />;
   }
   return (
@@ -249,12 +281,16 @@ function Summary({
         </>
       ) : null}
 
-      {debts.length > 0 ? (
+      {allDebts.length > 0 ? (
         <>
           <SectionTitle title="Lo que debes" action={{ label: 'Ver lista', onPress: () => onTab('owe') }} />
           <Card>
-            <BarList color={p.negative} currency={base} items={debts.map((l) => ({ key: l.account.id, label: l.account.name, amountMinor: l.baseOwedMinor!, share: share(l.baseOwedMinor!, totalOut) }))} />
+            <BarList color={p.negative} currency={base} items={allDebts.map((l) => ({ key: l.account.id, label: l.account.name, amountMinor: l.baseOwedMinor!, share: share(l.baseOwedMinor!, totalOut) }))} />
           </Card>
+        </>
+      ) : null}
+      {debts.length > 0 ? (
+        <>
           <SectionTitle title="Cuánto llevas pagado" />
           <Card>
             {debts.map((l, i) => (
