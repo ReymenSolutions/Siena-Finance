@@ -255,6 +255,7 @@ const importSchema = z.object({
   locationAccuracy: z.number().min(0).nullable(),
   formattedAddress: text(200),
   receivedAt: iso,
+  cardName: z.string().max(80).nullable().default(null),
 });
 const integrationSchema = z.object({
   ...owned,
@@ -269,6 +270,7 @@ const integrationSchema = z.object({
   disconnectedAt: iso.nullable(),
   lastEventAt: iso.nullable(),
   lastTestAt: iso.nullable(),
+  cardAccounts: z.array(z.object({ card: z.string().min(1).max(80), accountId: id })).max(20).default([]),
 });
 const settingsSchema = z.object({
   workspaceId: id,

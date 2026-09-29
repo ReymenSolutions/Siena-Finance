@@ -2,7 +2,7 @@ import type { ShortcutIntegration } from '@siena/domain';
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Text as RNText, View } from 'react-native';
+import { Linking, Text as RNText, View } from 'react-native';
 import { errorMessage } from '../../data/errors';
 import { formatTimeAgo } from '../../data/format';
 import { useData, useReady } from '../../data/session';
@@ -16,10 +16,13 @@ import {
   pairDevice,
   pairedRelayUrl,
   patchRemote,
+  remoteMe,
   remoteStatus,
   revokeRemote,
   rotateRemoteToken,
   sendRemoteTest,
+  setShortcutInstallUrl,
+  shortcutInstallUrl,
   syncInbox,
   transactionsEndpoint,
 } from '../../features/shortcuts-relay';
@@ -61,7 +64,9 @@ export default function IosShortcuts() {
         remoteError = message(e);
       }
     }
-    return { integration, accounts: accounts.filter(spendAccount), paired, relayUrl, remote, remoteError };
+    const cards = integration ? await s.services.shortcutIntegrations.detectedCards(s.ctx, integration.id) : [];
+    const [installUrl, me] = paired ? await Promise.all([shortcutInstallUrl(), remoteMe().catch(() => null)]) : [null, null];
+    return { integration, accounts: accounts.filter(spendAccount), paired, relayUrl, remote, remoteError, cards, installUrl, admin: me?.user?.role === 'ADMIN' };
   });
 
   const run = async (key: string, fn: () => Promise<void>) => {
@@ -130,6 +135,15 @@ export default function IosShortcuts() {
               session.refresh();
             })
           }
+          cards={data.cards}
+          onAssignCard={(card, accountId) =>
+            run('card', async () => {
+              const { moved } = await session.services.shortcutIntegrations.assignCard(session.ctx, integration.id, card, accountId);
+              const to = data.accounts.find((a) => a.id === accountId)?.name ?? 'la cuenta';
+              toast({ message: moved > 0 ? `${card} → ${to}. Se ${moved === 1 ? 'movió 1 compra' : `movieron ${moved} compras`}.` : `${card} → ${to}` });
+              session.refresh();
+            })
+          }
           onRotate={() => setConfirm('rotate')}
           onDisconnect={() => setConfirm('disconnect')}
           onClearLocations={() => setConfirm('locations')}
@@ -161,10 +175,12 @@ export default function IosShortcuts() {
       )}
 
       <Text variant="caption" tone="faint">
-        Siena nunca pide ni guarda el número de tu tarjeta, CVV, fecha de vencimiento, tokens de Apple Pay ni credenciales del banco. Solo recibe lo que tu atajo envía: importe, comercio y fecha.
+        Siena nunca pide ni guarda el número de tu tarjeta, CVV, fecha de vencimiento, tokens de Apple Pay ni credenciales del banco. Solo recibe lo que tu atajo envía: importe, comercio, el nombre de la tarjeta en Wallet y la fecha.
       </Text>
 
-      <TokenSheet issued={issued} onClose={() => setIssued(null)} />
+      {data.admin ? <ShareShortcut installUrl={data.installUrl} onSaved={session.refresh} /> : null}
+
+      <TokenSheet issued={issued} installUrl={data.installUrl} onClose={() => setIssued(null)} />
 
       <ConfirmSheet
         visible={confirm === 'rotate'}
@@ -306,6 +322,8 @@ function Connected({
   testResult,
   onTest,
   onChange,
+  cards,
+  onAssignCard,
   onRotate,
   onDisconnect,
   onClearLocations,
@@ -319,6 +337,8 @@ function Connected({
   testResult: 'ok' | 'waiting' | null;
   onTest: () => void;
   onChange: (patch: { accountId?: string; saveLocation?: boolean; notify?: boolean }) => void;
+  cards: readonly { card: string; purchases: number; accountId: string }[];
+  onAssignCard: (card: string, accountId: string) => void;
   onRotate: () => void;
   onDisconnect: () => void;
   onClearLocations: () => void;
@@ -349,7 +369,7 @@ function Connected({
 
       <SectionTitle title="Cuenta y privacidad" />
       <Card style={{ gap: space.md }}>
-        <Field label="Cuando reciba una compra desde este atajo, registrar en:">
+        <Field label="Cuando reciba una compra desde este atajo, registrar en:" hint={cards.length > 0 ? 'Salvo las tarjetas que asignes abajo.' : undefined}>
           <AccountPicker accounts={accounts} value={integration.accountId} onChange={(accountId) => onChange({ accountId })} />
         </Field>
         <PrivacyToggles
@@ -359,6 +379,24 @@ function Connected({
           onNotify={(notify) => onChange({ notify })}
         />
         <Button kind="ghost" label="Borrar ubicaciones guardadas" onPress={onClearLocations} />
+      </Card>
+
+      <SectionTitle title="Tarjetas de Wallet" />
+      <Card style={{ gap: space.md }}>
+        {cards.length === 0 ? (
+          <Text variant="caption" tone="muted">
+            Si tu atajo manda la tarjeta (campo «card»), aquí eliges en qué cuenta se registra cada una: por ejemplo Nu en tu tarjeta Nu y Banorte en la de Banorte. Aparecen después de su primera compra.
+          </Text>
+        ) : (
+          cards.map((c, i) => (
+            <View key={c.card} style={{ gap: space.xs }}>
+              {i > 0 ? <Divider /> : null}
+              <Text variant="label">{c.card}</Text>
+              <Text variant="caption" tone="muted">{c.purchases === 1 ? '1 compra' : `${c.purchases} compras`} · se registra en {accounts.find((a) => a.id === c.accountId)?.name ?? '—'}</Text>
+              <AccountPicker accounts={accounts} value={c.accountId} onChange={(accountId) => accountId !== c.accountId && onAssignCard(c.card, accountId)} />
+            </View>
+          ))
+        )}
       </Card>
 
       <SectionTitle title="Acciones" />
@@ -372,7 +410,7 @@ function Connected({
 }
 
 /** The token is shown exactly once, right after it is issued. */
-function TokenSheet({ issued, onClose }: { issued: IssuedToken | null; onClose: () => void }) {
+function TokenSheet({ issued, installUrl, onClose }: { issued: IssuedToken | null; installUrl: string | null; onClose: () => void }) {
   const p = usePalette();
   const toast = useToast();
   const [endpoint, setEndpoint] = useState<string | null>(null);
@@ -389,7 +427,26 @@ function TokenSheet({ issued, onClose }: { issued: IssuedToken | null; onClose: 
       <View style={{ backgroundColor: p.surface2, borderRadius: radius.md, padding: space.md }}>
         <RNText selectable style={{ fontFamily: 'monospace', fontSize: 13, color: p.text }} accessibilityLabel="Token">{issued?.token ?? ''}</RNText>
       </View>
-      <Button label="Copiar token" onPress={() => issued && void copy(issued.token, 'Token')} />
+      {installUrl ? (
+        <>
+          <Button
+            label="Copiar token e instalar atajo"
+            icon="wallet"
+            onPress={() => {
+              if (!issued) return;
+              // Both inside the tap: browsers only allow clipboard and opening a page from a gesture.
+              void copy(issued.token, 'Token');
+              void Linking.openURL(installUrl);
+            }}
+          />
+          <Text variant="caption" tone="muted">
+            Atajos te pedirá el token al instalar: mantén presionado y pega. Después crea la automatización «Wallet» y elige el atajo «Siena · Apple Pay».
+          </Text>
+          <Button kind="secondary" label="Solo copiar token" onPress={() => issued && void copy(issued.token, 'Token')} />
+        </>
+      ) : (
+        <Button label="Copiar token" onPress={() => issued && void copy(issued.token, 'Token')} />
+      )}
       {endpoint ? (
         <>
           <Text variant="caption" tone="muted">Dirección para «Obtener contenido de URL»:</Text>
@@ -406,5 +463,49 @@ function TokenSheet({ issued, onClose }: { issued: IssuedToken | null; onClose: 
         }}
       />
     </Sheet>
+  );
+}
+
+const ICLOUD_SHORTCUT = /^https:\/\/www\.icloud\.com\/shortcuts\/[0-9a-f]{32}$/;
+
+/**
+ * Admins: the Apple Pay Shortcut shared from an iPhone as an iCloud link, so
+ * friends install it in one tap (Atajos asks each one for their own token).
+ */
+function ShareShortcut({ installUrl, onSaved }: { installUrl: string | null; onSaved: () => void }) {
+  const toast = useToast();
+  const [url, setUrl] = useState(installUrl ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const save = async (value: string | null) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await setShortcutInstallUrl(value);
+      toast({ message: value ? 'Listo: aparecerá «Instalar atajo» al conectar' : 'Enlace quitado' });
+      if (!value) setUrl('');
+      onSaved();
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const clean = url.trim().replace(/\/$/, '');
+  return (
+    <>
+      <SectionTitle title="Compartir el atajo (administrador)" />
+      <Card style={{ gap: space.md }}>
+        <Text variant="caption" tone="muted">
+          Para que tus amigos no armen el atajo a mano: en tu iPhone crea el atajo «Siena · Apple Pay» (el mismo de la guía, como atajo normal, no dentro de la automatización), marca el encabezado Authorization como «Pregunta de importación», y compártelo con «Copiar enlace de iCloud». iOS quita tu token al compartirlo. Pega aquí el enlace.
+        </Text>
+        <Field label="Enlace de iCloud del atajo">
+          <Input value={url} onChangeText={setUrl} placeholder="https://www.icloud.com/shortcuts/…" autoCapitalize="none" autoCorrect={false} keyboardType="url" accessibilityLabel="Enlace de iCloud del atajo" />
+        </Field>
+        {error ? <Banner tone="negative">{error}</Banner> : null}
+        <Button label="Guardar enlace" busy={busy} disabled={!ICLOUD_SHORTCUT.test(clean) || clean === installUrl} onPress={() => void save(clean)} />
+        {installUrl ? <Button kind="ghost" label="Quitar enlace" onPress={() => void save(null)} /> : null}
+      </Card>
+    </>
   );
 }

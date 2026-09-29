@@ -185,7 +185,7 @@ export async function joinSpaceRequest(relayUrl: string, code: string, name: str
 }
 
 /** Sessions and security alerts (the owner's phones and browsers). */
-export async function authCall<T>(path: string, init: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown } = {}): Promise<T> {
+export async function authCall<T>(path: string, init: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown } = {}): Promise<T> {
   const creds = await readCredentials();
   if (!creds) throw new RelayError(401, 'Este dispositivo aún no está conectado al servidor de Siena');
   return request<T>(`${creds.relayUrl}/api/auth/v1${path}`, {
@@ -330,6 +330,22 @@ export async function setPushDiscreet(on: boolean): Promise<void> {
   Storage.setItemSync(PUSH_DISCREET, on ? '1' : '0');
   const token = Storage.getItemSync(PUSH_TOKEN);
   if (token && (await isPaired())) await registerPushToken(token);
+}
+
+const ICLOUD_SHORTCUT = /^https:\/\/www\.icloud\.com\/shortcuts\/[0-9a-f]{32}$/;
+
+/** The Apple Pay Shortcut to install in one tap, when the server's admin shared it. */
+export async function shortcutInstallUrl(): Promise<string | null> {
+  const creds = await readCredentials();
+  if (!creds) return null;
+  const health = await request<{ shortcutInstallUrl?: string | null }>(`${creds.relayUrl}${API}/health`).catch(() => null);
+  const url = health?.shortcutInstallUrl ?? null;
+  return url && ICLOUD_SHORTCUT.test(url) ? url : null;
+}
+
+/** Admins: the iCloud link of the shared Shortcut (null removes it). */
+export async function setShortcutInstallUrl(url: string | null): Promise<void> {
+  await authCall('/settings/shortcut', { method: 'PUT', body: { url } });
 }
 
 /** Where the Shortcut posts purchases. */

@@ -192,3 +192,9 @@ Casos especiales:
 | 12 | Rate limit | relay 12 (por token, por IP con fallos, emparejamiento) |
 | 13 | Aislamiento entre usuarios | relay 13; contrato «user A's token or integration…» |
 | 14 | Token sin acceso a otros endpoints | relay 14; contrato «a Shortcut token can import… and do nothing else» |
+
+## 7. Tarjeta → cuenta y atajo instalable
+
+- **Tarjeta.** El atajo puede mandar `card` con el nombre de la tarjeta en Wallet (la propiedad «Tarjeta o pase» / *Card or Pass* de la entrada; nunca su número). En **Configuración → Integraciones → iOS Shortcuts → Tarjetas de Wallet** cada tarjeta vista se asigna a una cuenta; al asignarla, sus compras ya registradas se mueven. Sin `card`, o con una tarjeta sin asignar, la compra va a la cuenta predeterminada. Se compara sin mayúsculas, acentos ni espacios repetidos.
+- **`eventId` es opcional.** Si el atajo no lo manda, el relay le pone uno (`srv-…`); la deduplicación secundaria (mismo monto y comercio en 2 min) evita el doble registro de una ejecución repetida.
+- **Atajo instalable.** Un administrador crea en su iPhone el atajo «Siena · Apple Pay» (atajo normal, que recibe la transacción), marca el encabezado `Authorization` como *pregunta de importación* y lo comparte con «Copiar enlace de iCloud» (iOS quita el valor del token al compartir). Pega el enlace en la misma pantalla, sección «Compartir el atajo (administrador)»; se guarda en el relay (`server_settings`, `PUT /api/auth/v1/settings/shortcut`, solo `https://www.icloud.com/shortcuts/<32 hex>`) y se publica en `GET /api/shortcuts/v1/health`. Al conectar o regenerar el token, Siena ofrece «Copiar token e instalar atajo». La automatización Wallet no se puede importar: cada persona la crea y elige ese atajo.

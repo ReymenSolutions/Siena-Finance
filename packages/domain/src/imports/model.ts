@@ -34,6 +34,8 @@ export interface TransactionImport extends SyncMetadata, WorkspaceOwned {
   readonly locationAccuracy: number | null;
   readonly formattedAddress: string | null;
   readonly receivedAt: string;
+  /** Wallet's name for the card it was paid with, when the Shortcut sends it. */
+  readonly cardName: string | null;
 }
 
 /**
@@ -69,4 +71,16 @@ export interface ShortcutIntegration extends SyncMetadata, WorkspaceOwned {
   readonly disconnectedAt: string | null;
   readonly lastEventAt: string | null;
   readonly lastTestAt: string | null;
+  /** Wallet card → account; purchases from other cards go to `accountId`. */
+  readonly cardAccounts: readonly CardAccount[];
+}
+
+export interface CardAccount {
+  readonly card: string;
+  readonly accountId: AccountId;
+}
+
+/** Wallet card names compare without case, accents or repeated spaces. */
+export function cardKey(card: string): string {
+  return card.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 }

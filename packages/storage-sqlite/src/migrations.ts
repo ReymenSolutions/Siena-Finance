@@ -528,6 +528,15 @@ DROP TABLE accounts;
 ALTER TABLE accounts_v9 RENAME TO accounts;
 `,
   },
+  {
+    version: 10,
+    name: 'shortcut_cards',
+    sql: `
+-- Apple Pay: the Wallet card name (e.g. «Nu Mastercard Gold», never a number) picks the account.
+ALTER TABLE shortcut_integrations ADD COLUMN card_accounts TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE transaction_imports ADD COLUMN card_name TEXT;
+`,
+  },
 ];
 
 export function migrate(db: SqlDriver, migrations: readonly Migration[] = MIGRATIONS): number[] {

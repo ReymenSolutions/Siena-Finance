@@ -105,6 +105,8 @@ const AI = '/api/ai/v1';
 const DATA = '/api/data/v1';
 const SYNC = '/api/sync/v1';
 const AUTH = '/api/auth/v1';
+const SHORTCUT_INSTALL_URL = 'shortcut_install_url';
+const ICLOUD_SHORTCUT = /^https:\/\/www\.icloud\.com\/shortcuts\/[0-9a-f]{32}$/;
 const eraseBody = z.object({ confirm: z.literal('ELIMINAR') });
 const VAULT_MAX = 25 * 1024 * 1024;
 /** Account sync: one push carries at most this many rows and bytes; each row at most 64 KB. */
@@ -401,7 +403,9 @@ export function createRelay(options: RelayOptions) {
       lastPurge = now().getTime();
     }
 
-    if ((path === `${PREFIX}/health` || path === `${MARKET}/health` || path === `${AI}/health`) && method === 'GET') return send(res, 200, { ok: true, market: !!options.market, ai: !!options.ai });
+    if ((path === `${PREFIX}/health` || path === `${MARKET}/health` || path === `${AI}/health`) && method === 'GET') {
+      return send(res, 200, { ok: true, market: !!options.market, ai: !!options.ai, shortcutInstallUrl: store.setting(SHORTCUT_INSTALL_URL) });
+    }
     if (!options.allowHttp && req.headers['x-forwarded-proto'] !== 'https') throw new HttpError(403, 'https_required', 'Usa HTTPS');
 
     // --- Shortcut: the only endpoint a Shortcut token can use.
@@ -423,6 +427,7 @@ export function createRelay(options: RelayOptions) {
         amount: event.amount,
         currency: event.currency,
         merchant: event.merchant,
+        ...(event.card ? { card: event.card } : {}),
         transactionDate: event.occurredAt,
         paymentMethod: event.paymentMethod,
         isTest: event.isTest,
@@ -746,7 +751,7 @@ export function createRelay(options: RelayOptions) {
     if (path === `${AUTH}/me` && method === 'GET') {
       return send(res, 200, { user: me ? publicUser(me) : null, accounts: store.userCount() > 0, twoFactorAvailable: !!options.secretKey, mail: !!options.sendMail });
     }
-    if (path.startsWith(`${AUTH}/account`) || path.startsWith(`${AUTH}/users`)) {
+    if (path.startsWith(`${AUTH}/account`) || path.startsWith(`${AUTH}/users`) || path === `${AUTH}/settings/shortcut`) {
       if (!me) throw new HttpError(403, 'forbidden', 'Este dispositivo no está asociado a una cuenta. Inicia sesión con tu correo.');
       if (path === `${AUTH}/account/password` && method === 'POST') {
         await accounts.changePassword(me, await readJson(req), at, device.id);
@@ -767,6 +772,13 @@ export function createRelay(options: RelayOptions) {
       // --- Administration: only admins, and never across the data itself (it stays encrypted per user).
       if (me.role !== 'ADMIN') throw new HttpError(403, 'forbidden', 'Solo un administrador puede hacer esto');
       if (path === `${AUTH}/users` && method === 'GET') return send(res, 200, accounts.listUsers(at));
+      // The Apple Pay Shortcut to install in one tap (shared from an iPhone as an iCloud link, without a token).
+      if (path === `${AUTH}/settings/shortcut` && method === 'PUT') {
+        const b = z.object({ url: z.string().trim().regex(ICLOUD_SHORTCUT, 'Pega un enlace de iCloud de Atajos (https://www.icloud.com/shortcuts/…)').nullable() }).safeParse(await readJson(req));
+        if (!b.success) throw new HttpError(400, 'invalid_payload', b.error.issues[0]?.message ?? 'Enlace inválido');
+        store.setSetting(SHORTCUT_INSTALL_URL, b.data.url, at);
+        return send(res, 200, { ok: true, shortcutInstallUrl: b.data.url });
+      }
       if (path === `${AUTH}/users/invites` && method === 'POST') return send(res, 201, { ok: true, ...accounts.invite(me, await readJson(req), at) });
       if (path === `${AUTH}/users/invites/cancel` && method === 'POST') {
         const b = z.object({ email: z.string().max(254) }).safeParse(await readJson(req));

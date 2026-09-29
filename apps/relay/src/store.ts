@@ -173,6 +173,11 @@ CREATE TABLE IF NOT EXISTS access_requests (
   decided_by TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS access_requests_pending ON access_requests (email) WHERE status = 'PENDING';
+CREATE TABLE IF NOT EXISTS server_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   at TEXT NOT NULL,
@@ -352,6 +357,15 @@ export class RelayStore {
       this.db.exec(`INSERT OR IGNORE INTO vaults (space_id, version, device_id, device_name, size, envelope, created_at)
         SELECT '', version, device_id, device_name, size, envelope, created_at FROM vault; DROP TABLE vault;`);
     }
+  }
+
+  setting(key: string): string | null {
+    return (this.db.prepare('SELECT value FROM server_settings WHERE key = ?').get(key) as { value: string } | undefined)?.value ?? null;
+  }
+
+  setSetting(key: string, value: string | null, at: string): void {
+    if (value === null) this.db.prepare('DELETE FROM server_settings WHERE key = ?').run(key);
+    else this.db.prepare('INSERT INTO server_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at').run(key, value, at);
   }
 
   close(): void {

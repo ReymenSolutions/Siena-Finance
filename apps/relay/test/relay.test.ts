@@ -75,12 +75,12 @@ describe('relay: Shortcut transactions', () => {
     const r = await start();
     const device = await r.pair();
     const { token } = await r.connect(device);
-    const res = await r.purchase(token, { amount: '$89.50', merchant: 'Starbucks', paymentMethod: 'APPLE_PAY' });
+    const res = await r.purchase(token, { amount: '$89.50', merchant: 'Starbucks', card: 'Nu Mastercard Gold', paymentMethod: 'APPLE_PAY' });
     expect(res.status).toBe(202);
     expect(String(res.body.eventId)).toMatch(/^srv-/);
     // Two taps of the same amount are two purchases (the phone still merges an accidental double run).
     expect((await r.purchase(token, { amount: '$89.50', merchant: 'Starbucks' })).status).toBe(202);
-    expect((await r.inbox(device)).map((e) => e.payload.amount)).toEqual(['89.50', '89.50']);
+    expect((await r.inbox(device)).map((e) => [e.payload.amount, e.payload.card])).toEqual([['89.50', 'Nu Mastercard Gold'], ['89.50', undefined]]);
   });
 
   it('2. invalid or malformed tokens are rejected', async () => {

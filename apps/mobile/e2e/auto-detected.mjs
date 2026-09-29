@@ -16,8 +16,15 @@ export default async function ({ page, shot, base }) {
   await page.getByLabel('Monto').first().fill('20000');
   await click('Empezar', { wait: 2500 });
 
+  await page.goto(`${base}/accounts/new`, { waitUntil: 'networkidle' }); await wait();
+  await click('Tarjeta de crédito', { exact: true });
+  await page.getByPlaceholder('American Express').fill('Nu Crédito');
+  await page.getByLabel('Monto').first().fill('0');
+  await click('Guardar', { exact: true, wait: 2000 });
+
   await page.goto(`${base}/integrations/ios-shortcuts`, { waitUntil: 'networkidle' });
   await wait();
+  await click('Tarjeta Banorte', { exact: true });
   const code = page.getByPlaceholder('Código');
   if (await code.count()) await code.fill(process.env.SIENA_RELAY_PAIRING_CODE ?? 'codigo-de-prueba-e2e');
   await click('Conectar y generar token', { wait: 2000 });
@@ -28,7 +35,7 @@ export default async function ({ page, shot, base }) {
   // What the simplified Shortcut sends: no eventId, no date.
   const r = await page.request.post(`${base}/api/shortcuts/v1/transactions`, {
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    data: { amount: '$89.50', merchant: 'STARBUCKS STORE 12451', paymentMethod: 'APPLE_PAY' },
+    data: { amount: '$89.50', merchant: 'STARBUCKS STORE 12451', card: 'Nu Mastercard Gold', paymentMethod: 'APPLE_PAY' },
   });
   if (r.status() !== 202) throw new Error(`compra: ${r.status()} ${await r.text()}`);
 
@@ -42,4 +49,35 @@ export default async function ({ page, shot, base }) {
   const detail = await text();
   if (!detail.includes('Compra auto-detectada · Apple Pay')) throw new Error('el detalle no dice «Compra auto-detectada · Apple Pay»');
   if (!detail.includes('✓ Compra auto-detectada con Apple Pay')) throw new Error('falta el sello bajo el monto');
+  if (!detail.includes('Nu Mastercard Gold') || !detail.includes('Tarjeta Banorte')) throw new Error('el detalle debe mostrar la tarjeta y la cuenta predeterminada');
+
+  // The Wallet card appears in Siena: send it to Nu. The purchase moves.
+  await page.goto(`${base}/integrations/ios-shortcuts`, { waitUntil: 'networkidle' });
+  await wait(2500);
+  if (!(await text()).includes('Nu Mastercard Gold')) throw new Error('no aparece la tarjeta detectada');
+  await page.getByRole('button', { name: 'Nu Crédito', exact: true }).last().click();
+  await wait(2000);
+  await shot('ad3-cards');
+  if (!(await text()).includes('se registra en Nu Crédito')) throw new Error('la tarjeta no quedó asignada a Nu Crédito');
+  const next = await page.request.post(`${base}/api/shortcuts/v1/transactions`, {
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    data: { amount: '45', merchant: 'OXXO 1234', card: 'Nu Mastercard Gold', paymentMethod: 'APPLE_PAY' },
+  });
+  if (next.status() !== 202) throw new Error(`compra 2: ${next.status()}`);
+  await page.goto(`${base}/accounts`, { waitUntil: 'networkidle' });
+  await wait(3000);
+  await shot('ad4-accounts');
+  const accounts = await text();
+  if (!accounts.includes('-$134.50')) throw new Error('Nu Crédito debería deber $134.50 (89.50 movida + 45 nueva)');
+
+  // Admin: share the Shortcut; a new token then offers «Copiar token e instalar atajo».
+  await page.goto(`${base}/integrations/ios-shortcuts`, { waitUntil: 'networkidle' });
+  await wait(2500);
+  await page.getByLabel('Enlace de iCloud del atajo').fill('https://www.icloud.com/shortcuts/0123456789abcdef0123456789abcdef');
+  await click('Guardar enlace', { wait: 2500 });
+  await click('Regenerar token', { exact: true, wait: 800 });
+  await page.getByRole('button', { name: /Regenerar/ }).last().click();
+  await wait(2500);
+  await shot('ad5-install');
+  if (!(await text()).includes('Copiar token e instalar atajo')) throw new Error('falta «Copiar token e instalar atajo»');
 }

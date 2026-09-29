@@ -120,3 +120,25 @@ describe('solicitar acceso', () => {
     expect((await call('POST', `/api/auth/v1/users/requests/${other.id}/approve`)).status).toBe(401);
   });
 });
+
+describe('atajo instalable (enlace de iCloud)', () => {
+  it('only an admin sets it, it must be an iCloud Shortcuts link, and health publishes it', async () => {
+    const { call, admin } = await start();
+    const a = await admin();
+    const url = 'https://www.icloud.com/shortcuts/0123456789abcdef0123456789abcdef';
+    expect((await call('GET', '/api/shortcuts/v1/health')).body.shortcutInstallUrl).toBeNull();
+    for (const bad of ['https://evil.example/shortcuts/0123456789abcdef0123456789abcdef', 'javascript:alert(1)', `${url}?x=1`]) {
+      expect((await call('PUT', '/api/auth/v1/settings/shortcut', { cookie: a, body: { url: bad } })).status).toBe(400);
+    }
+    expect((await call('PUT', '/api/auth/v1/settings/shortcut', { cookie: a, body: { url } })).status).toBe(200);
+    expect((await call('GET', '/api/shortcuts/v1/health')).body.shortcutInstallUrl).toBe(url);
+    // A member cannot change it; without a session, nothing.
+    const inv = await call('POST', '/api/auth/v1/users/invites', { cookie: a, body: { email: 'amigo@example.com' } });
+    const token = /invite=(sui_[A-Za-z0-9_-]{43})/.exec(String(inv.body.link))![1]!;
+    const m = (await call('POST', '/api/auth/v1/invites/accept', { body: { token, name: 'Amigo', password: 'tarde lluviosa junto al rio claro' } })).cookie!;
+    expect((await call('PUT', '/api/auth/v1/settings/shortcut', { cookie: m, body: { url: null } })).status).toBe(403);
+    expect((await call('PUT', '/api/auth/v1/settings/shortcut', { body: { url: null } })).status).toBe(401);
+    expect((await call('PUT', '/api/auth/v1/settings/shortcut', { cookie: a, body: { url: null } })).status).toBe(200);
+    expect((await call('GET', '/api/shortcuts/v1/health')).body.shortcutInstallUrl).toBeNull();
+  });
+});

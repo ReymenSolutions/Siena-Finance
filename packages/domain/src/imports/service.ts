@@ -17,6 +17,7 @@ import { parseInput } from '../shared/validation';
 import type { NormalizedMerchant } from './merchant';
 import { DEFAULT_AUTO_CONFIRM_THRESHOLD, classifyMerchant, merchantKey, normalizeMerchantName, ruleMatches } from './merchant';
 import type { MerchantRule, ShortcutIntegration, TransactionImport } from './model';
+import { cardKey } from './model';
 import type { ParsedShortcutEvent } from './schemas';
 import { parseShortcutEvent, safeText } from './schemas';
 
@@ -91,7 +92,10 @@ export class TransactionImportService {
     const same = imports.find((r) => r.externalEventId === event.eventId);
     if (same) return this.duplicate(ctx, repos, integration, same, 'EVENT_ID');
 
-    const account = await repos.accounts.get(integration.accountId);
+    // The card it was paid with picks the account (when assigned); otherwise the integration's.
+    const mapped = event.card ? integration.cardAccounts.find((c) => cardKey(c.card) === cardKey(event.card!)) : undefined;
+    const byCard = mapped ? await repos.accounts.get(mapped.accountId) : null;
+    const account = byCard && byCard.deletedAt === null && byCard.archivedAt === null ? byCard : await repos.accounts.get(integration.accountId);
     if (!account || account.deletedAt !== null || account.archivedAt !== null) {
       return this.reject(ctx, repos, integration, 'La cuenta asignada a este atajo ya no existe. Elige otra en Configuración → Integraciones.');
     }
@@ -149,6 +153,7 @@ export class TransactionImportService {
           locationAccuracy: location?.accuracy ?? null,
           formattedAddress: location?.formattedAddress ?? null,
           receivedAt,
+          cardName: event.card,
           ...newSyncMetadata(this.deps.clock),
         };
         await repos.transactionImports.save(record);
@@ -463,6 +468,7 @@ export class ShortcutIntegrationService {
       disconnectedAt: null,
       lastEventAt: null,
       lastTestAt: null,
+      cardAccounts: [],
       ...newSyncMetadata(this.deps.clock),
     };
     await this.deps.store.atomically(async () => {
@@ -487,6 +493,52 @@ export class ShortcutIntegrationService {
     });
     await repos.shortcutIntegrations.save(updated);
     return updated;
+  }
+
+  /** Wallet cards seen in purchases, with how many and the account each one goes to. */
+  async detectedCards(ctx: AccessContext, id: ShortcutIntegrationId): Promise<{ card: string; purchases: number; accountId: AccountId }[]> {
+    requireScope(ctx, 'integrations:manage');
+    const repos = this.deps.store.forWorkspace(ctx);
+    const integration = await this.require(repos, id);
+    const seen = new Map<string, { card: string; purchases: number }>();
+    for (const r of await repos.transactionImports.list()) {
+      if (r.deletedAt !== null || r.integrationId !== id || !r.cardName) continue;
+      const k = cardKey(r.cardName);
+      const e = seen.get(k) ?? { card: r.cardName, purchases: 0 };
+      seen.set(k, { card: e.card, purchases: e.purchases + 1 });
+    }
+    for (const c of integration.cardAccounts) if (!seen.has(cardKey(c.card))) seen.set(cardKey(c.card), { card: c.card, purchases: 0 });
+    return [...seen.entries()]
+      .map(([k, e]) => ({ ...e, accountId: integration.cardAccounts.find((c) => cardKey(c.card) === k)?.accountId ?? integration.accountId }))
+      .sort((a, b) => b.purchases - a.purchases || a.card.localeCompare(b.card));
+  }
+
+  /**
+   * Sends a Wallet card's purchases to an account. Those already recorded from
+   * that card move too (they had landed in the default account).
+   */
+  async assignCard(ctx: AccessContext, id: ShortcutIntegrationId, card: string, accountId: string): Promise<{ integration: ShortcutIntegration; moved: number }> {
+    requireScope(ctx, 'integrations:manage');
+    const repos = this.deps.store.forWorkspace(ctx);
+    const current = await this.require(repos, id);
+    const account = await this.requireExpenseAccount(repos, accountId);
+    const name = card.trim().slice(0, 80);
+    if (!name) throw new DomainError('VALIDATION_FAILED', 'Falta el nombre de la tarjeta');
+    const others = current.cardAccounts.filter((c) => cardKey(c.card) !== cardKey(name));
+    const cardAccounts = account.id === current.accountId ? others : [...others, { card: name, accountId: account.id }];
+    if (cardAccounts.length > 20) throw new DomainError('VALIDATION_FAILED', 'Máximo 20 tarjetas por atajo');
+    const updated = touch(current, this.deps.clock, { cardAccounts });
+    const transactions = new TransactionService(this.deps);
+    let moved = 0;
+    await repos.shortcutIntegrations.save(updated);
+    for (const r of await repos.transactionImports.list()) {
+      if (r.deletedAt !== null || r.integrationId !== id || !r.cardName || cardKey(r.cardName) !== cardKey(name)) continue;
+      const tx = await repos.transactions.get(r.transactionId);
+      if (!tx || tx.deletedAt !== null || tx.accountId === account.id || tx.currency !== account.currency) continue;
+      await transactions.updateTransaction(ctx, tx.id, { accountId: account.id });
+      moved++;
+    }
+    return { integration: updated, moved };
   }
 
   /** After the relay issued a new token (the old one is revoked there). */

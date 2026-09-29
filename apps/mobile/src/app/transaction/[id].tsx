@@ -62,6 +62,7 @@ export default function TransactionDetail() {
     ['Cuenta', dest ? `${account?.name} → ${dest.name}` : account?.name ?? null],
     ['Categoría', tx.type === 'TRANSFER' ? null : categoryLabel(tx.categoryId, l)],
     ['Comercio', tx.merchantName],
+    ['Tarjeta', data.imported?.cardName ?? null],
     ['Etiquetas', tags || null],
     ['Notas', tx.note],
     ['Origen', data.imported?.paymentMethod === 'APPLE_PAY' ? 'Compra auto-detectada · Apple Pay' : data.imported?.paymentMethod === 'MANUAL' ? 'Enviada desde Atajos' : TRANSACTION_SOURCE_LABELS[tx.source]],

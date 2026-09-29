@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Platform, Text as RNText, View } from 'react-native';
 import { ShortcutIllustration, shortcutMocks } from '../../features/shortcut-illustrations';
-import { transactionsEndpoint } from '../../features/shortcuts-relay';
+import { shortcutInstallUrl, transactionsEndpoint } from '../../features/shortcuts-relay';
 import { useToast } from '../../ui/feedback';
 import { Banner, Button, Card, Row, Screen, SectionTitle, Text } from '../../ui/primitives';
 import { radius, space, usePalette } from '../../ui/theme';
@@ -17,10 +17,9 @@ function iosTrigger(): { name: string; supported: boolean; version: number | nul
 }
 
 const BODY = `{
-  "eventId": «UUID»,
   "amount": «Importe»,
   "merchant": «Comercio»,
-  "transactionDate": «Fecha actual»,
+  "card": «Tarjeta o pase»,
   "paymentMethod": "APPLE_PAY"
 }`;
 
@@ -46,8 +45,10 @@ export default function IosShortcutsGuide() {
   const toast = useToast();
   const trigger = iosTrigger();
   const [endpoint, setEndpoint] = useState<string | null>(null);
+  const [installUrl, setInstallUrl] = useState<string | null>(null);
   useEffect(() => {
     void transactionsEndpoint().then(setEndpoint);
+    void shortcutInstallUrl().then(setInstallUrl);
   }, []);
   const copy = async (text: string, what: string) => {
     await Clipboard.setStringAsync(text);
@@ -62,8 +63,18 @@ export default function IosShortcutsGuide() {
         <Banner tone="warning">Tu iPhone tiene iOS {trigger.version}. La automatización de pagos requiere iOS 17 o posterior. Aún puedes usar el atajo manual «Gasto rápido».</Banner>
       ) : null}
       <Text tone="muted">
-        Tarda unos 3 minutos. Siena solo recibe lo que iOS entrega al atajo: importe, comercio y tarjeta (esta última no se envía). Funciona con pagos presenciales con Apple Pay; las compras en línea no activan la automatización.
+        Tarda unos 3 minutos. Siena solo recibe lo que iOS entrega al atajo: importe, comercio y el nombre de la tarjeta en Wallet (nunca su número). Funciona con pagos presenciales con Apple Pay; las compras en línea no activan la automatización.
       </Text>
+
+      {installUrl ? (
+        <Card style={{ gap: space.sm }}>
+          <Text variant="heading">Opción rápida: instala el atajo</Text>
+          <Text tone="muted">1. En Siena, conecta iOS Shortcuts (o «Regenerar token») y toca «Copiar token e instalar atajo».</Text>
+          <Text tone="muted">2. En Atajos toca «Agregar atajo» y, cuando te pida el token, pégalo.</Text>
+          <Text tone="muted">3. Automatización → Nueva → «{trigger.name}» → elige tus tarjetas → «Ejecutar inmediatamente» → en «Mis atajos» elige «Siena · Apple Pay».</Text>
+          <Text variant="caption" tone="faint">Así te saltas los pasos de abajo, que sirven para armarlo a mano.</Text>
+        </Card>
+      ) : null}
 
       <Step n={1} mock={mocks[1]!} title="Abre Atajos">
         <Text tone="muted">Abre la app Atajos de tu iPhone.</Text>
@@ -77,11 +88,11 @@ export default function IosShortcutsGuide() {
         </Text>
       </Step>
       <Step n={4} mock={mocks[4]!} title="Selecciona tus tarjetas">
-        <Text tone="muted">Elige las tarjetas con las que pagas. Si quieres, limita por categorías o comercios. Siena no necesita saber cuál es: registrará en la cuenta que elegiste.</Text>
+        <Text tone="muted">Elige las tarjetas con las que pagas. Si quieres, limita por categorías o comercios. Si mandas la tarjeta, en Siena eliges en qué cuenta se registra cada una; si no, todo va a la cuenta que elegiste.</Text>
       </Step>
       <Step n={5} mock={mocks[5]!} title="Usa los datos de la compra">
         <Text tone="muted">
-          En la acción de envío usarás la «Entrada del atajo»: Importe y Comercio. Si activaste la ubicación en Siena, agrega antes «Obtener ubicación actual» (opcional; la compra se guarda aunque falle).
+          En la acción de envío usarás la «Entrada del atajo»: Importe, Comercio y Tarjeta o pase (en inglés: Amount, Merchant y Card or Pass). Si activaste la ubicación en Siena, agrega antes «Obtener ubicación actual» (opcional; la compra se guarda aunque falle).
         </Text>
       </Step>
       <Step n={6} mock={mocks[6]!} title="Envía la compra a Siena">
@@ -96,7 +107,7 @@ export default function IosShortcutsGuide() {
           <RNText selectable style={mono}>{BODY}</RNText>
         </View>
         <Text variant="caption" tone="faint">
-          «UUID» viene de la acción «Obtener UUID» y evita duplicados si el atajo se ejecuta dos veces. Opcional al final: «Mostrar notificación» con el mensaje de la respuesta.
+          Todos los campos son de tipo Texto. Para cada valor toca «Seleccionar variable» → «Entrada del atajo» y elige la propiedad. Opcional al final: «Mostrar notificación» con el mensaje de la respuesta.
         </Text>
       </Step>
       <Step n={7} mock={mocks[7]!} title="Prueba la integración">
@@ -111,7 +122,7 @@ export default function IosShortcutsGuide() {
         <Text tone="muted">2. «Solicitar entrada» de tipo Texto: «¿Qué compraste?».</Text>
         <Text tone="muted">3. «Obtener contenido de URL» con la misma URL y encabezado, y el cuerpo:</Text>
         <View style={{ backgroundColor: p.surface2, borderRadius: radius.md, padding: space.md }}>
-          <RNText selectable style={mono}>{`{ "eventId": «UUID», "amount": «Número», "merchant": «Texto», "paymentMethod": "MANUAL" }`}</RNText>
+          <RNText selectable style={mono}>{`{ "amount": «Número», "merchant": «Texto», "paymentMethod": "MANUAL" }`}</RNText>
         </View>
       </Card>
 
@@ -122,7 +133,7 @@ export default function IosShortcutsGuide() {
           'iOS entrega importe, comercio y tarjeta. No entrega número de tarjeta, id del banco ni historial de Wallet.',
           'Con algunos bancos el importe o el comercio llegan vacíos o tarde; Siena lo registra como «Por revisar».',
           'La automatización puede activarse también con pagos rechazados: revisa si ves un gasto que no se cobró.',
-          'Si el atajo corre dos veces, el UUID evita que el gasto se duplique.',
+          'Si el atajo corre dos veces seguidas con la misma compra, Siena la registra una sola vez.',
         ].map((line) => (
           <Row key={line} gap={space.sm} style={{ alignItems: 'flex-start' }}>
             <Text tone="muted">•</Text>

@@ -251,6 +251,7 @@ const INTEGRATIONS = spec<ShortcutIntegration>('shortcut_integrations', [
   ['disconnectedAt', 'disconnected_at', 'text'],
   ['lastEventAt', 'last_event_at', 'text'],
   ['lastTestAt', 'last_test_at', 'text'],
+  ['cardAccounts', 'card_accounts', 'json'],
 ]);
 const IMPORTS = spec<TransactionImport>('transaction_imports', [
   ...OWNED,
@@ -268,6 +269,7 @@ const IMPORTS = spec<TransactionImport>('transaction_imports', [
   ['locationAccuracy', 'location_accuracy', 'real'],
   ['formattedAddress', 'formatted_address', 'text'],
   ['receivedAt', 'received_at', 'text'],
+  ['cardName', 'card_name', 'text'],
 ]);
 const MERCHANT_RULES = spec<MerchantRule>('merchant_rules', [
   ...OWNED,

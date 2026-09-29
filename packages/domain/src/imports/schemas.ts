@@ -37,6 +37,8 @@ export const shortcutEventSchema = z.object({
   amount: z.union([z.number(), z.string().max(40)]),
   currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, 'Moneda ISO 4217').nullable().optional(),
   merchant: safeText(120).nullable().optional(),
+  /** Wallet's name for the card (e.g. «Nu Mastercard Gold»): picks the account. Never a card number. */
+  card: safeText(80).nullable().optional(),
   transactionDate: z.string().max(40).nullable().optional(),
   paymentMethod: z.enum(PAYMENT_METHODS).default('APPLE_PAY'),
   source: z.string().max(40).optional(),
@@ -51,6 +53,7 @@ export interface ParsedShortcutEvent {
   readonly amount: string;
   readonly currency: string | null;
   readonly merchant: string | null;
+  readonly card: string | null;
   readonly occurredAt: string | null;
   readonly paymentMethod: (typeof PAYMENT_METHODS)[number];
   readonly location: ImportLocation | null;
@@ -136,6 +139,7 @@ export function parseShortcutEvent(raw: unknown, options: { maxAmount?: number |
     amount,
     currency,
     merchant: data.merchant ? data.merchant : null,
+    card: data.card ? data.card : null,
     occurredAt,
     paymentMethod: data.paymentMethod,
     location,
