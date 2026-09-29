@@ -8,14 +8,25 @@ const API = '/api/auth/v1';
 const $ = (selector, root = document) => root.querySelector(selector);
 
 async function post(path, body) {
-  const res = await fetch(`${API}${path}`, {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: { 'content-type': 'application/json', 'x-siena-request': '1' },
-    body: JSON.stringify(body),
-  });
-  const data = await res.json().catch(() => ({}));
-  return { ok: res.ok, status: res.status, data };
+  // A weak signal or a server restarting must not leave the button spinning forever:
+  // after 20 s it gives up and the form says «No se pudo conectar».
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    const res = await fetch(`${API}${path}`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json', 'x-siena-request': '1' },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    const data = await res.json().catch(() => ({}));
+    // 502/503/504: the server is restarting (an update) or unreachable.
+    if (res.status >= 502 && res.status <= 504) return { ok: false, status: res.status, data: { message: 'El servidor se está actualizando o no responde. Intenta de nuevo en un momento.' } };
+    return { ok: res.ok, status: res.status, data };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function show(view) {

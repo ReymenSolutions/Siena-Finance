@@ -11,7 +11,7 @@ import type { AccountRef } from '../features/shortcuts-relay';
 import { resolveLocalAccount } from './account';
 import { diag } from '../features/diag';
 
-type Status = 'loading' | 'onboarding' | 'ready' | 'error';
+type Status = 'loading' | 'onboarding' | 'ready' | 'error' | 'signedOut';
 
 export interface Session {
   readonly status: Status;
@@ -85,8 +85,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     (async () => {
       // First: whose data this is (each account has its own local database and settings).
       diag('arranque');
-      const { account: localAccount, dbName } = await resolveLocalAccount();
-      diag('cuenta', localAccount ? 'con cuenta' : 'sin cuenta');
+      const { account: localAccount, dbName, signedOut } = await resolveLocalAccount();
+      diag('cuenta', localAccount ? 'con cuenta' : signedOut ? 'sesión cerrada' : 'sin cuenta');
+      // Nobody signed in on a server with accounts: no data opens (whoever holds the device sees nothing).
+      if (signedOut) {
+        setStatus('signedOut');
+        return;
+      }
       setAccount(localAccount);
       const store = await openStore(dbName);
       diag('base abierta');
@@ -205,7 +210,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Session>(
     () => ({
-      status: services ? status : status === 'error' ? 'error' : 'loading',
+      status: services ? status : status === 'error' || status === 'signedOut' ? status : 'loading',
       error,
       services: services as SienaServices,
       ctx,

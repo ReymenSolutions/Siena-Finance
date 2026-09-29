@@ -30,6 +30,31 @@ function Gate() {
   if (session.status === "loading") {
     return <SienaLoader />;
   }
+  if (session.status === "signedOut") {
+    return (
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: p.bg,
+          justifyContent: "center",
+          padding: 24,
+        }}
+      >
+        <Text variant="heading">Inicia sesión para ver tus datos</Text>
+        <Text tone="muted">
+          No hay una sesión abierta en este dispositivo. Tus datos siguen
+          guardados en tu cuenta.
+        </Text>
+        <View style={{ marginTop: 16, gap: 8 }}>
+          <Button
+            label="Iniciar sesión"
+            onPress={() => window.location.replace("/login/")}
+          />
+          <Button kind="ghost" label="Reintentar" onPress={() => session.restart()} />
+        </View>
+      </View>
+    );
+  }
   if (session.status === "error") {
     return (
       <View

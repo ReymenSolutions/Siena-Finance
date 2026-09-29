@@ -1,7 +1,7 @@
 import type { AccessContext, ImportResult, ShortcutIntegration, SienaServices } from '@siena/domain';
 import { isDomainError } from '@siena/domain';
 import * as SecureStore from 'expo-secure-store';
-import { kv as Storage } from '../data/kv';
+import { deviceStorage, kv as Storage } from '../data/kv';
 import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 
@@ -286,11 +286,17 @@ export async function remoteMe(): Promise<{ user: RemoteUser | null; twoFactorAv
 
 export async function forgetDevice(): Promise<void> {
   if (Platform.OS === 'web') {
+    // Signed out on purpose: no «last account» to open offline or when the server does not answer
+    // (docs/security.md §2), so this browser never shows the data without signing in again.
+    await deviceStorage.removeItemAsync(LAST_ACCOUNT).catch(() => undefined);
     // Ends the session on the server and clears the cookie.
     await request(`${window.location.origin}/api/auth/v1/logout`, { method: 'POST', headers: { 'x-siena-request': '1' }, credentials: 'same-origin' }).catch(() => undefined);
   }
   await writeCredentials(null);
 }
+
+/** On the web, the account that last signed in here (data/account.ts). */
+export const LAST_ACCOUNT = 'siena.lastAccount';
 
 export interface RemoteIntegration {
   readonly integrationId: string;
