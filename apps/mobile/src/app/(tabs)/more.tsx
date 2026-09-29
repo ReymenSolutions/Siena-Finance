@@ -1,8 +1,9 @@
 import { router } from 'expo-router';
-import { View } from 'react-native';
+import { Linking, View } from 'react-native';
+import { DEV_INSTAGRAM } from '../../features/legal';
 import type { IconName } from '../../ui/Icon';
 import { Icon } from '../../ui/Icon';
-import { Card, Divider, ListItem, Screen, Text } from '../../ui/primitives';
+import { Card, Divider, ListItem, Screen, SectionTitle, Text } from '../../ui/primitives';
 import { usePalette } from '../../ui/theme';
 
 const ITEMS: { label: string; icon: IconName; href?: string; soon?: string }[] = [
@@ -42,7 +43,22 @@ export default function More() {
           </View>
         ))}
       </Card>
-      <Text variant="caption" tone="faint">Siena Alpha 0.4 · Tus datos viven en este dispositivo.</Text>
+      <SectionTitle title="Legal" />
+      <Card>
+        <ListItem title="Términos de servicio" leading={<Icon name="doc" color={p.accentInk} />} onPress={() => router.push('/legal/terms' as never)} />
+        <Divider />
+        <ListItem title="Política de privacidad" leading={<Icon name="shield" color={p.accentInk} />} onPress={() => router.push('/legal/privacy' as never)} />
+      </Card>
+      <Card>
+        <ListItem
+          title="Connect with the Dev"
+          subtitle="@reynol_1"
+          accessibilityLabel="Connect with the Dev: Instagram @reynol_1"
+          leading={<Icon name="instagram" color={p.accentInk} />}
+          onPress={() => void Linking.openURL(DEV_INSTAGRAM)}
+        />
+      </Card>
+      <Text variant="caption" tone="faint" style={{ textAlign: 'center' }}>Siena · Tus datos se guardan en tu cuenta y en tus dispositivos.</Text>
     </Screen>
   );
 }

@@ -2,10 +2,13 @@ import Svg, { Circle, Path } from 'react-native-svg';
 
 export type IconName =
   | 'home' | 'list' | 'plus' | 'pie' | 'more' | 'eye' | 'eyeOff' | 'gear' | 'search' | 'chevron' | 'back'
-  | 'close' | 'check' | 'trend' | 'wallet' | 'repeat' | 'tag' | 'grid' | 'download' | 'lock' | 'chart' | 'spark' | 'trash' | 'bolt' | 'up' | 'down' | 'face' | 'fingerprint' | 'bell' | 'alert' | 'users' | 'grip' | 'bank';
+  | 'close' | 'check' | 'trend' | 'wallet' | 'repeat' | 'tag' | 'grid' | 'download' | 'lock' | 'chart' | 'spark' | 'trash' | 'bolt' | 'up' | 'down' | 'face' | 'fingerprint' | 'bell' | 'alert' | 'users' | 'grip' | 'bank' | 'instagram' | 'doc' | 'shield';
 
 const PATHS: Record<IconName, string> = {
   grip: 'M4 8h16M4 12h16M4 16h16',
+  instagram: 'M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4zM12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM17.5 6.5h.01',
+  doc: 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6',
+  shield: 'M12 3l7 3v6c0 4.4-3 7.9-7 9-4-1.1-7-4.6-7-9V6z',
   bank: 'M3 10l9-6 9 6M5 10v8M9.7 10v8M14.3 10v8M19 10v8M3 20h18',
   users: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75',
   face: 'M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9v1.5M15 9v1.5M12 9v3.5h-1M9.5 15.5a3.5 3.5 0 0 0 5 0',
