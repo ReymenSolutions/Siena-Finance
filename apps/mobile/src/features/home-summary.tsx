@@ -1,4 +1,5 @@
 import type { NetWorth, PeriodOverview } from '@siena/domain';
+import { LiquidityAccounts } from './liquidity';
 import { NET_WORTH_GROUP_LABELS, addMonths, startOfMonth } from '@siena/domain';
 import { router } from 'expo-router';
 import { useState } from 'react';
@@ -126,8 +127,10 @@ export function BalanceCard({ o }: { o: PeriodOverview }) {
         <Divider />
         <Line label="Balance disponible" minor={o.balanceMinor} currency={c} strong />
         <Text variant="caption" tone="muted">
-          Es el dinero en tus cuentas líquidas (efectivo, débito, bancos y wallets) al cierre del periodo. Tu patrimonio, que incluye ahorro e inversiones, se muestra aparte.
+          Es el dinero de las cuentas que elegiste al cierre del periodo. Tu patrimonio, que incluye ahorro e inversiones, se muestra aparte.
         </Text>
+        <Divider />
+        <LiquidityAccounts />
       </Sheet>
     </>
   );

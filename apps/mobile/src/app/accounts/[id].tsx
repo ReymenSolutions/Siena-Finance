@@ -7,6 +7,7 @@ import { errorMessage } from '../../data/errors';
 import { useData, useReady } from '../../data/session';
 import { AutoContributions } from '../../features/auto-contributions';
 import { CardStatementCard } from '../../features/card-statement';
+import { canCountAsAvailable, LiquidityToggle } from '../../features/liquidity';
 import { AccountForm } from '../../features/account-form';
 import { buildLookups, today } from '../../features/lookups';
 import { routeForAccount } from '../../features/obligations';
@@ -93,8 +94,12 @@ export default function AccountDetail() {
             {account.paymentDueDay ? `Pago: día ${account.paymentDueDay}` : ''}
           </Text>
         ) : null}
-        {!account.includeInLiquidity && !isCard ? <Text variant="caption" tone="faint">No cuenta para Seguro para gastar.</Text> : null}
       </Card>
+      {canCountAsAvailable(account) ? (
+        <Card>
+          <LiquidityToggle key={`${account.id}:${account.includeInLiquidity}`} account={account} />
+        </Card>
+      ) : null}
       {data.statement ? <CardStatementCard statement={data.statement} /> : null}
       <YieldCard account={account} balanceMinor={data.balance} onEdit={() => setEditing(true)} />
       {isCard && !account.statementDay ? <Banner>Agrega tu día de corte y de pago (Editar) para ver cuánto pagar para no generar intereses y recibir avisos.</Banner> : null}

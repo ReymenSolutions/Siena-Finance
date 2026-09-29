@@ -71,12 +71,20 @@ export class NotificationService {
    * Security alert from the owner's server (new sign-in, new device, lockout…).
    * `dedupeKey` (the server's event id) makes repeated polling harmless.
    */
-  async securityAlert(ctx: AccessContext, input: { title: string; message: string; dedupeKey: string }): Promise<Notification[]> {
+  /** `event` is the server's event name (e.g. ACCESS_REQUESTED): the app opens the screen to act on it. */
+  async securityAlert(ctx: AccessContext, input: { title: string; message: string; dedupeKey: string; event?: string }): Promise<Notification[]> {
     requireScope(ctx, 'workspace:manage');
     const title = input.title.trim().slice(0, 120);
     const message = input.message.trim().slice(0, 300);
     if (!title || !input.dedupeKey) throw new DomainError('VALIDATION_FAILED', 'Alerta inválida');
-    return publishNotification(this.deps, ctx, this.deps.store.forWorkspace(ctx), { type: 'SYSTEM', title, message, dedupeKey: `security:${input.dedupeKey.slice(0, 80)}`, metadata: { security: true } });
+    return publishNotification(this.deps, ctx, this.deps.store.forWorkspace(ctx), {
+      type: 'SYSTEM',
+      title,
+      message,
+      dedupeKey: `security:${input.dedupeKey.slice(0, 80)}`,
+      metadata: { security: true },
+      ...(input.event && /^[A-Z_]{1,40}$/.test(input.event) ? { relatedEntityType: 'security', relatedEntityId: input.event } : {}),
+    });
   }
 
   async list(ctx: AccessContext, options: { limit?: number; unreadOnly?: boolean } = {}): Promise<Notification[]> {

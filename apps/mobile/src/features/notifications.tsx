@@ -28,8 +28,28 @@ function iconFor(n: Notification): { name: IconName; tone: 'negative' | 'warning
   return { name: 'bell', tone: 'accent' };
 }
 
+/** Security alerts: the screen where you act on each server event. */
+const SECURITY_SCREENS: Readonly<Record<string, string>> = {
+  ACCESS_REQUESTED: '/users',
+  DEVICE_PAIRED: '/sessions',
+  LOGIN_SUCCEEDED: '/sessions',
+  LOGIN_LOCKED: '/account',
+  SHORTCUT_TOKEN_CREATED: '/integrations/ios-shortcuts',
+};
+/** Alerts saved before they recorded their event: recognised by title. */
+const SECURITY_TITLES: readonly [string, string][] = [
+  ['Alguien pidió acceso', '/users'],
+  ['Nuevo dispositivo conectado', '/sessions'],
+  ['Nuevo inicio de sesión', '/sessions'],
+  ['Intentos fallidos', '/account'],
+  ['Nuevo token de Atajos', '/integrations/ios-shortcuts'],
+];
+
 /** Where a notification leads, if anywhere. */
-function hrefFor(n: Notification): string | null {
+export function hrefFor(n: Notification): string | null {
+  if (n.relatedEntityType === 'security' && n.relatedEntityId) return SECURITY_SCREENS[n.relatedEntityId] ?? null;
+  if (n.metadata.security) return SECURITY_TITLES.find(([t]) => n.title.startsWith(t))?.[1] ?? null;
+  if (n.relatedEntityType === 'account' && n.relatedEntityId) return `/accounts/${n.relatedEntityId}`;
   if (n.type === 'TRANSACTION_IMPORTED' && n.relatedEntityId) return `/review/${n.relatedEntityId}`;
   if (n.relatedEntityType === 'shortcut_integration') return '/integrations/ios-shortcuts';
   if (n.relatedEntityType === 'budget' && n.relatedEntityId) return `/budget/${n.relatedEntityId}`;
@@ -128,15 +148,19 @@ export function NotificationBell() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const [open, setOpen] = useState(false);
+  // What the panel shows while open: taken when it opens, so the unread dots stay while you read.
+  const [shown, setShown] = useState<readonly Notification[] | null>(null);
   const { data } = useData(async (s) => {
-    const [latest, unread] = await Promise.all([s.services.notifications.list(s.ctx, { limit: 6, unreadOnly: true }), s.services.notifications.unreadCount(s.ctx)]);
+    const [latest, unread] = await Promise.all([s.services.notifications.list(s.ctx, { limit: 6 }), s.services.notifications.unreadCount(s.ctx)]);
     return { latest, unread };
   });
   const unread = data?.unread ?? 0;
 
-  const markAll = async () => {
-    await session.services.notifications.markAllRead(session.ctx);
-    session.refresh();
+  // Opening the bell counts as seeing them: the badge clears (each one can still be marked unread).
+  const openPanel = () => {
+    setShown(data?.latest ?? []);
+    setOpen(true);
+    if (unread > 0) void session.services.notifications.markAllRead(session.ctx).then(session.refresh);
   };
 
   return (
@@ -144,7 +168,7 @@ export function NotificationBell() {
       <IconButton
         icon="bell"
         label={unread > 0 ? `Notificaciones: ${unread} sin leer` : 'Notificaciones'}
-        onPress={() => setOpen(true)}
+        onPress={openPanel}
       />
       <Badge count={unread} />
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
@@ -173,20 +197,14 @@ export function NotificationBell() {
         >
           <Row style={{ justifyContent: 'space-between' }}>
             <Text variant="heading" accessibilityRole="header">Notificaciones</Text>
-            {unread > 0 ? (
-              <Pressable accessibilityRole="button" hitSlop={8} onPress={() => void markAll()}>
-                <Text variant="caption" tone="accent">Marcar todas como leídas</Text>
-              </Pressable>
-            ) : null}
           </Row>
-          {!data || data.latest.length === 0 ? (
+          {!shown || shown.length === 0 ? (
             <View style={{ paddingVertical: space.xl, alignItems: 'center', gap: space.sm }}>
               <Icon name="bell" size={28} color={p.textFaint} />
               <Text tone="muted" style={{ textAlign: 'center' }}>Estás al día.</Text>
-              <Text variant="caption" tone="faint" style={{ textAlign: 'center' }}>Las notificaciones leídas siguen en «Ver todas».</Text>
             </View>
           ) : (
-            data.latest.map((n, i) => (
+            shown.map((n, i) => (
               <View key={n.id}>
                 {i > 0 ? <Divider /> : null}
                 <NotificationRow

@@ -129,10 +129,10 @@ export function AccountForm({ existing, initialType }: { existing?: Account; ini
       {!isCard ? (
         <Row style={{ justifyContent: 'space-between' }}>
           <View style={{ flex: 1 }}>
-            <Text>Cuenta líquida</Text>
-            <Text variant="caption" tone="muted">Cuenta para Liquidez y Seguro para gastar. Ahorro e inversiones normalmente no.</Text>
+            <Text>Incluir en Balance disponible</Text>
+            <Text variant="caption" tone="muted">Suma en tu Balance disponible y en Seguro para gastar. Apágalo para ahorro que no quieres tocar.</Text>
           </View>
-          <Toggle value={liquid} onValueChange={(v) => (setLiquid(v), setLiquidTouched(true))} accessibilityLabel="Cuenta líquida" />
+          <Toggle value={liquid} onValueChange={(v) => (setLiquid(v), setLiquidTouched(true))} accessibilityLabel="Incluir en Balance disponible" />
         </Row>
       ) : null}
       {earns && (type === 'HIGH_YIELD' || type === 'SAVINGS' || type === 'DEBIT' || type === 'BANK' || type === 'DIGITAL_WALLET' || tiers.length > 0) ? (

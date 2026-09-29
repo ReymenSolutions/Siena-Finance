@@ -61,10 +61,11 @@ export default async function ({ page, shot, base }) {
   await shot('a2-popup-exceeded');
   await expectUnread(5, 'varios umbrales');
 
-  // Bell panel: latest notifications; opening one marks it read.
+  // Bell panel: latest notifications. Opening the bell counts as seeing them (badge 0); a tap goes to the budget.
   await page.getByRole('button', { name: /^Notificaciones/ }).first().click();
-  await page.waitForTimeout(600);
+  await page.waitForTimeout(900);
   await shot('a3-bell-panel');
+  await expectUnread(0, 'abrir la campana');
   const panelText = await page.locator('body').innerText();
   for (const t of ['Presupuesto de General al 50%', 'Presupuesto de General al 75%', 'Presupuesto de General al 90%', 'Presupuesto de General al 100%', 'Presupuesto de General excedido']) {
     if (!panelText.includes(t)) throw new Error(`falta en la campana: ${t}`);
@@ -74,12 +75,12 @@ export default async function ({ page, shot, base }) {
   await page.waitForTimeout(900);
   if (!page.url().includes('/budget/')) throw new Error('abrir la notificación no llevó al presupuesto');
   await go('/');
-  await expectUnread(4, 'abrir una notificación');
+  await expectUnread(0, 'abrir una notificación');
 
   // 7. Reload: read state and alerts persist.
   await page.reload({ waitUntil: 'networkidle' });
   await page.waitForTimeout(1500);
-  await expectUnread(4, 'tras recargar');
+  await expectUnread(0, 'tras recargar');
 
   // 9–10. Edit and delete a movement: no duplicates, no inconsistencies.
   await go('/movements');
@@ -89,7 +90,7 @@ export default async function ({ page, shot, base }) {
   await page.getByLabel('Monto').first().fill('4500');
   await click('Guardar', { exact: true, wait: 900 });
   await go('/');
-  await expectUnread(4, 'editar sin cruzar umbrales nuevos');
+  await expectUnread(0, 'editar sin cruzar umbrales nuevos');
   await go('/movements');
   await page.getByText('Renta', { exact: true }).first().click();
   await page.waitForTimeout(800);
@@ -98,10 +99,10 @@ export default async function ({ page, shot, base }) {
   if (await confirm.count()) await confirm.last().click();
   await page.waitForTimeout(900);
   await go('/');
-  await expectUnread(4, 'eliminar');
+  await expectUnread(0, 'eliminar');
   await quickExpense('4000', 'Renta otra vez'); // back above 100%: already notified this period
   await click('Listo', { wait: 900 });
-  await expectUnread(4, 'volver a cruzar en el mismo periodo');
+  await expectUnread(0, 'volver a cruzar en el mismo periodo');
 
   // History screen.
   await go('/notifications');
@@ -119,7 +120,7 @@ export default async function ({ page, shot, base }) {
   await shot('a5-shortcut-link');
   await click('Listo', { wait: 900 });
   await go('/');
-  await expectUnread(5, 'nuevo periodo');
+  await expectUnread(1, 'nuevo periodo');
 
   // Home by period: moving to next month recalculates the figures.
   const body1 = await page.locator('body').innerText();
@@ -134,17 +135,16 @@ export default async function ({ page, shot, base }) {
   const proj = await page.locator('body').innerText();
   if (!proj.includes('Estimación') || !proj.includes('Balance estimado al cierre')) throw new Error('proyección sin aviso de estimación');
   await shot('a8-projection');
-  // Marking all as read empties the bell panel; they stay in the history.
+  // The new period's alert: opening the bell clears the badge; the panel still lists the latest (read) ones.
   await go('/');
   await page.getByRole('button', { name: /^Notificaciones/ }).first().click();
-  await page.waitForTimeout(600);
-  await click('Marcar todas como leídas', { wait: 900 });
-  await page.keyboard.press('Escape').catch(() => undefined);
-  await go('/');
-  await page.getByRole('button', { name: /^Notificaciones/ }).first().click();
-  await page.waitForTimeout(600);
+  await page.waitForTimeout(900);
+  await expectUnread(0, 'abrir la campana otra vez');
   const after = await page.locator('body').innerText();
-  if (after.includes('Presupuesto de General') || !after.includes('Estás al día')) throw new Error(`las leídas siguen en la campana: ${after.slice(0, 400)}`);
+  if (!after.includes('Presupuesto de General')) throw new Error(`la campana debería seguir mostrando las recientes: ${after.slice(0, 400)}`);
   await shot('a9-bell-read');
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForTimeout(1500);
+  await expectUnread(0, 'tras recargar, la campana sigue en 0');
   console.log('alerts ok');
 }

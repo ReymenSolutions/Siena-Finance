@@ -60,7 +60,7 @@ export function pollSecurityEvents(services: SienaServices, ctx: AccessContext):
       let created = 0;
       for (const e of res.events) {
         const text = e.you ? null : describe(e);
-        if (text) created += (await services.notifications.securityAlert(ctx, { ...text, dedupeKey: String(e.id) })).length;
+        if (text) created += (await services.notifications.securityAlert(ctx, { ...text, dedupeKey: String(e.id), event: e.action })).length;
       }
       Storage.setItemSync(CURSOR, String(res.cursor));
       return created;
