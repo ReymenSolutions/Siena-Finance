@@ -713,6 +713,14 @@ export class RelayStore {
     return this.db.prepare('SELECT * FROM devices WHERE id = ?').get(id) as DeviceRow | undefined;
   }
 
+  /** When each user last used Siena: the latest activity of any of their sessions (web or app). */
+  lastSeenByUser(): Map<string, string> {
+    const rows = this.db
+      .prepare('SELECT user_id, MAX(last_seen_at) AS seen FROM devices WHERE user_id IS NOT NULL AND space_id IS NULL AND last_seen_at IS NOT NULL GROUP BY user_id')
+      .all() as { user_id: string; seen: string }[];
+    return new Map(rows.map((r) => [r.user_id, r.seen]));
+  }
+
   touchDevice(id: string, at: string): void {
     this.db.prepare('UPDATE devices SET last_seen_at = ? WHERE id = ?').run(at, id);
   }

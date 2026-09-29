@@ -376,8 +376,11 @@ export function createAccounts(deps: AccountDeps) {
   // --- User management (admins).
 
   function listUsers(at: string) {
+    // «Entró»: the last time they used Siena, not only the last sign-in (a session lasts for weeks).
+    const seen = store.lastSeenByUser();
+    const lastActive = (u: UserRow) => [u.last_login_at, seen.get(u.id)].filter((x): x is string => !!x).sort().pop() ?? null;
     return {
-      users: store.users().map(publicUser),
+      users: store.users().map((u) => ({ ...publicUser(u), lastActiveAt: lastActive(u) })),
       invites: store.pendingInvites(at).map((i) => ({ email: i.email, role: i.role, expiresAt: i.expires_at, createdAt: i.created_at })),
       requests: store
         .pendingAccessRequests(new Date(now().getTime() - ACCOUNT_POLICY.accessRequestTtlMs).toISOString())

@@ -43,6 +43,8 @@ export interface RemoteUser {
   readonly twoFactor: boolean;
   readonly createdAt: string;
   readonly lastLoginAt: string | null;
+  /** Last time they used Siena (any session); only in the admin's list of users. */
+  readonly lastActiveAt?: string | null;
   readonly disabled: boolean;
 }
 

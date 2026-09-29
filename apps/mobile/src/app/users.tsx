@@ -207,7 +207,7 @@ function UserRow({ user: u, isMe, onPress }: { user: RemoteUser; isMe: boolean; 
   return (
     <ListItem
       title={`${u.name}${isMe ? ' (tú)' : ''}`}
-      subtitle={[u.email, u.role === 'ADMIN' ? 'Administrador' : 'Miembro', u.twoFactor ? '2 pasos' : null, u.disabled ? null : u.lastLoginAt ? `Entró ${formatTimeAgo(u.lastLoginAt).toLowerCase()}` : 'Aún no entra'].filter(Boolean).join(' · ')}
+      subtitle={[u.email, u.role === 'ADMIN' ? 'Administrador' : 'Miembro', u.twoFactor ? '2 pasos' : null, u.disabled ? null : (u.lastActiveAt ?? u.lastLoginAt) ? `Entró ${formatTimeAgo((u.lastActiveAt ?? u.lastLoginAt)!).toLowerCase()}` : 'Aún no entra'].filter(Boolean).join(' · ')}
       accessibilityLabel={`${u.name}, ${status}. Editar`}
       right={
         <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: u.disabled ? p.surface2 : p.accentSoft }}>
@@ -295,7 +295,7 @@ function UserSheet({
     <Sheet visible onClose={onClose} title={isMe ? `${user.name} (tú)` : user.name}>
       <Text variant="caption" tone="muted">
         {user.disabled ? 'Cuenta inactiva' : 'Cuenta activa'} · creada el {formatShortDate(user.createdAt.slice(0, 10))}
-        {user.lastLoginAt ? ` · entró ${formatTimeAgo(user.lastLoginAt).toLowerCase()}` : ''}
+        {(user.lastActiveAt ?? user.lastLoginAt) ? ` · entró ${formatTimeAgo((user.lastActiveAt ?? user.lastLoginAt)!).toLowerCase()}` : ''}
         {user.twoFactor ? ' · verificación en 2 pasos' : ''}
       </Text>
       {isMe ? <Text variant="caption" tone="muted">Es tu cuenta: tu contraseña y tu verificación se cambian en Mi cuenta.</Text> : null}

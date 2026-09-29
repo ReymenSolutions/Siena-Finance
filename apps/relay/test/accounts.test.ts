@@ -134,6 +134,18 @@ describe('accounts: each person sees only their own data', { timeout: 30_000 }, 
     expect((await call('GET', '/api/auth/v1/me', { cookie: b })).body.user).toMatchObject({ email: 'ana@example.com', role: 'MEMBER', legacy: false });
   });
 
+  it('«Entró» in the list of users is the last time they used Siena, not only their last sign-in', async () => {
+    const { call, onboard, admin, advance, now } = await start();
+    const ana = await onboard('ana@example.com', 'Ana', 'otra frase larga para ana');
+    const signedIn = now().toISOString();
+    advance(3 * 3600_000);
+    expect((await call('GET', '/api/auth/v1/me', { cookie: ana })).status).toBe(200);
+    const users = (await call('GET', '/api/auth/v1/users', { cookie: await admin() })).body.users as { email: string; lastLoginAt: string; lastActiveAt: string }[];
+    const row = users.find((u) => u.email === 'ana@example.com')!;
+    expect(row.lastLoginAt).toBe(signedIn);
+    expect(row.lastActiveAt).toBe(now().toISOString());
+  });
+
   it('a phone signs in with the account and belongs to that user', async () => {
     const { call, onboard, store } = await start();
     await onboard('ana@example.com', 'Ana', 'otra frase larga para ana');
