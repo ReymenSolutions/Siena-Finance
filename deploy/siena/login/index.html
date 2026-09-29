@@ -60,12 +60,22 @@
 
       <!-- Forgot password -->
       <form id="forgot" data-view="forgot" hidden novalidate>
-        <p class="lead">Escribe el correo de tu cuenta y te enviaremos un enlace para crear una contraseña nueva.</p>
-        <label for="forgot-email">Correo</label>
-        <input id="forgot-email" name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" required maxlength="254" />
-        <button type="submit">Enviar enlace</button>
-        <p class="message" role="alert" aria-live="polite"></p>
-        <p class="hint">¿No te llega? Revisa el spam o pide a quien administra tu servidor Siena un enlace para restablecerla.</p>
+        <div class="fields">
+          <p class="lead">Escribe el correo de tu cuenta y te enviaremos un enlace para crear una contraseña nueva.</p>
+          <label for="forgot-email">Correo</label>
+          <input id="forgot-email" name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" required maxlength="254" />
+          <button type="submit">Enviar enlace</button>
+          <p class="message" role="alert" aria-live="polite"></p>
+        </div>
+        <!-- Shown once the link is on its way: a clear confirmation, not a line under the keyboard. -->
+        <div class="sent" role="status" aria-live="polite" hidden>
+          <div class="check" aria-hidden="true"></div>
+          <h2>Enlace enviado</h2>
+          <p>Si hay una cuenta con <strong class="sent-email"></strong>, te llegará un correo de Siena con un enlace para crear tu contraseña nueva. Vence en 30 minutos.</p>
+          <p class="hint">¿No te llega en unos minutos? Revisa el spam o pide a quien administra tu servidor Siena un enlace para restablecerla.</p>
+          <button type="button" class="secondary resend">Reenviar enlace</button>
+          <button type="button" class="link-button other">Usar otro correo</button>
+        </div>
         <a href="#" class="link">Volver a iniciar sesión</a>
       </form>
 

@@ -111,7 +111,7 @@ export default async function ({ page, shot, base, newDevice }) {
   await ana.locator('#forgot-email').fill('ana@siena.test');
   await ana.locator('#forgot button[type="submit"]').click();
   await wait(ana);
-  if (!(await ana.locator('#forgot .message').innerText()).includes('Si hay una cuenta')) throw new Error('respuesta de «olvidé» inesperada');
+  if (!(await ana.locator('#forgot .sent').innerText()).includes('Enlace enviado')) throw new Error('respuesta de «olvidé» inesperada');
   const mails = await (await fetch(`${base}/__e2e/mails`)).json();
   const reset = /https?:\/\/\S+#reset=spr_[A-Za-z0-9_-]{43}/.exec(mails.findLast((m) => m.to === 'ana@siena.test' && /restablece/.test(m.subject))?.text ?? '')?.[0];
   if (!reset) throw new Error('no llegó el correo de restablecimiento');

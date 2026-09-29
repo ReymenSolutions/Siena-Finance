@@ -252,8 +252,51 @@ forgot.addEventListener('submit', (event) => {
     const email = forgot.email.value.trim();
     if (!email) return say(forgot, 'Escribe tu correo.');
     const r = await post('/password/forgot', { email });
-    say(forgot, r.data.message || 'No se pudo enviar. Intenta más tarde.', r.ok ? 'info' : 'error');
+    if (!r.ok) return say(forgot, r.data.message || 'No se pudo enviar. Intenta más tarde.');
+    showSent(email);
   });
+});
+
+// The confirmation replaces the form (and closes the keyboard, which would hide it).
+const sent = $('.sent', forgot);
+const resend = $('.resend', sent);
+let resendTimer = null;
+function showSent(email) {
+  forgot.email.blur();
+  $('.sent-email', sent).textContent = email;
+  $('.fields', forgot).hidden = true;
+  sent.hidden = false;
+  // A new link can be asked for after a minute (the server also limits them).
+  let wait = 60;
+  resend.disabled = true;
+  resend.textContent = `Reenviar enlace (${wait} s)`;
+  clearInterval(resendTimer);
+  resendTimer = setInterval(() => {
+    wait -= 1;
+    if (wait > 0) return void (resend.textContent = `Reenviar enlace (${wait} s)`);
+    clearInterval(resendTimer);
+    resend.disabled = false;
+    resend.textContent = 'Reenviar enlace';
+  }, 1000);
+}
+function hideSent() {
+  clearInterval(resendTimer);
+  sent.hidden = true;
+  $('.fields', forgot).hidden = false;
+  say(forgot, '');
+}
+resend.addEventListener('click', async () => {
+  resend.disabled = true;
+  resend.textContent = 'Enviando…';
+  const r = await post('/password/forgot', { email: forgot.email.value.trim() }).catch(() => ({ ok: false, data: {} }));
+  if (r.ok) return showSent(forgot.email.value.trim());
+  hideSent();
+  say(forgot, r.data.message || 'No se pudo enviar. Intenta más tarde.');
+});
+$('.other', sent).addEventListener('click', () => {
+  hideSent();
+  forgot.email.value = '';
+  forgot.email.focus();
 });
 
 // --- Ask for an account.
