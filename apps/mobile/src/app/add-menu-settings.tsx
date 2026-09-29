@@ -1,13 +1,13 @@
 import { View } from 'react-native';
 import { useSession } from '../data/session';
-import { ADD_ACTIONS, DEFAULT_ADD_MENU } from '../features/add-menu';
+import { ADD_ACTIONS, addMenuOrder } from '../features/add-menu';
 import { Button, Card, IconButton, Row, Screen, Text, Toggle } from '../ui/primitives';
 import { ReorderList } from '../ui/ReorderList';
 
 /** Show/hide and reorder the "+" menu actions (spec §7). Stored on this device. */
 export default function AddMenuSettings() {
   const session = useSession();
-  const order = session.prefs.addMenu ?? DEFAULT_ADD_MENU;
+  const order = addMenuOrder(session.prefs.addMenu);
   const hidden = ADD_ACTIONS.filter((a) => !order.includes(a.id));
   const save = (next: string[]) => session.setPref('addMenu', next);
   const move = (id: string, delta: -1 | 1) => {

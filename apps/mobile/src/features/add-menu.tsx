@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { Pressable, View } from 'react-native';
 import { useSession } from '../data/session';
 import { Sheet } from '../ui/feedback';
+import type { IconName } from '../ui/Icon';
 import { Icon } from '../ui/Icon';
 import { Button, Text } from '../ui/primitives';
 import { radius, space, usePalette } from '../ui/theme';
@@ -18,6 +19,8 @@ export const ADD_ACTIONS: readonly AddAction[] = [
   { id: 'expense', label: 'Gasto', glyph: '−', href: '/expense/new' },
   { id: 'income', label: 'Ingreso', glyph: '+', href: '/income/new' },
   { id: 'transfer', label: 'Transferencia', glyph: '⇄', href: '/transfer/new' },
+  { id: 'debts', label: 'Deudas', glyph: 'icon:wallet', href: '/debts' },
+  { id: 'investments', label: 'Inversiones', glyph: 'icon:trend', href: '/investments' },
   { id: 'lend', label: 'Me deben', glyph: '↩', href: '/debts/new?kind=RECEIVABLE' },
   { id: 'buy', label: 'Compra de acción', glyph: '▲', href: '/investment/buy' },
   { id: 'sell', label: 'Venta de acción', glyph: '↗', href: '/investment/sell' },
@@ -31,12 +34,25 @@ export const ADD_ACTIONS: readonly AddAction[] = [
 ];
 
 /** Default layout (spec §7). Dividendo is available but not shown by default. */
-export const DEFAULT_ADD_MENU = ['quickExpense', 'expense', 'income', 'transfer', 'lend', 'buy', 'sell', 'quick', 'frequent', 'voice', 'receipt'];
+export const DEFAULT_ADD_MENU = ['quickExpense', 'expense', 'income', 'transfer', 'debts', 'investments', 'buy', 'sell', 'quick', 'frequent', 'voice', 'receipt'];
+
+/**
+ * A saved menu from before «Deudas» and «Inversiones» existed: where «Me deben»
+ * was, both shortcuts appear instead (it stays available under Personalizar).
+ * Once the menu is saved again it has no 'lend', so hiding them sticks.
+ */
+export function addMenuOrder(saved: readonly string[] | null): string[] {
+  if (!saved) return DEFAULT_ADD_MENU;
+  const i = saved.indexOf('lend');
+  if (i < 0 || saved.includes('debts')) return [...saved];
+  const extra = ['debts', ...(saved.includes('investments') ? [] : ['investments'])];
+  return [...saved.slice(0, i), ...extra, ...saved.slice(i + 1)];
+}
 
 /** Visible actions in the user's order (spec §7: "permitir personalizar estas acciones"). */
 export function useAddMenuActions(): AddAction[] {
   const { prefs } = useSession();
-  const order = prefs.addMenu ?? DEFAULT_ADD_MENU;
+  const order = addMenuOrder(prefs.addMenu);
   return order.map((id) => ADD_ACTIONS.find((a) => a.id === id)).filter((a): a is AddAction => !!a);
 }
 
@@ -70,7 +86,13 @@ export function AddMenu({ visible, onClose }: { visible: boolean; onClose: () =>
               opacity: a.soon ? 0.45 : pressed ? 0.75 : 1,
             })}
           >
-            {a.glyph === 'bolt' ? <Icon name="bolt" size={26} color={p.highlight} /> : <Text variant="title" tone="accent">{a.glyph}</Text>}
+            {a.glyph === 'bolt' ? (
+              <Icon name="bolt" size={26} color={p.highlight} />
+            ) : a.glyph.startsWith('icon:') ? (
+              <Icon name={a.glyph.slice(5) as IconName} size={24} color={p.accentInk} />
+            ) : (
+              <Text variant="title" tone="accent">{a.glyph}</Text>
+            )}
             <View>
               <Text variant="label" numberOfLines={2} style={{ fontSize: 12 }}>{a.label}</Text>
               {a.soon ? <Text variant="caption" tone="faint">{a.soon}</Text> : null}
