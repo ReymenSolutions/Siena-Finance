@@ -57,6 +57,9 @@ describe('aportaciones automáticas (descuento por nómina)', () => {
     expect(await balances()).toEqual({ card: -40_000n, lance: 40_000n });
     await e.services.recurring.postDue(e.ctx, '2026-10-31');
     expect(await balances()).toEqual({ card: 0n, lance: 0n });
+    // Lending more from the card by hand works too (a card has no «insufficient funds»).
+    await e.services.transactions.recordTransfer(e.ctx, { fromAccountId: card.id, toAccountId: lance.id, amount: '150', occurredOn: '2026-10-31' });
+    expect(await balances()).toEqual({ card: -15_000n, lance: 15_000n });
     // It is not spending: no budget or expense total sees it.
     const snap = await e.services.finance.snapshot(e.ctx);
     expect(snap.transactions.every((t) => t.type === 'TRANSFER')).toBe(true);

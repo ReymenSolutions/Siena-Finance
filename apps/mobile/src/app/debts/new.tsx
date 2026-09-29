@@ -42,7 +42,8 @@ export default function NewDebt() {
   const [error, setError] = useState<string | null>(null);
 
   if (!data) return <Screen back title="…"><Loading /></Screen>;
-  const everyday = data.filter((a) => a.purpose === null && a.type !== 'BROKERAGE' && a.type !== 'INVESTMENT' && a.type !== 'CREDIT_CARD');
+  // Lending can come from a credit card (you paid something for them with it); a loan is never deposited to one.
+  const everyday = data.filter((a) => a.purpose === null && a.type !== 'BROKERAGE' && a.type !== 'INVESTMENT' && (kind === 'RECEIVABLE' || a.type !== 'CREDIT_CARD'));
   const accountId = pickedAccount ?? everyday.find((a) => a.includeInLiquidity)?.id ?? everyday[0]?.id ?? null;
   const account = everyday.find((a) => a.id === accountId);
   const currency = moved === 'yes' && account ? account.currency : session.workspace.baseCurrency;
