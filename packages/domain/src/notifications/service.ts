@@ -116,6 +116,45 @@ export class NotificationService {
     });
   }
 
+  /** Marks several of your notifications read (or unread); returns how many changed. */
+  async setReadMany(ctx: AccessContext, ids: readonly NotificationId[], read: boolean): Promise<number> {
+    requireScope(ctx, 'transactions:read');
+    const repos = this.deps.store.forWorkspace(ctx);
+    return this.deps.store.atomically(async () => {
+      let changed = 0;
+      const now = this.deps.clock.now().toISOString();
+      for (const id of new Set(ids)) {
+        const n = await repos.notifications.get(id);
+        if (!n || n.deletedAt !== null || n.recipientUserId !== (ctx.userId as UserId) || (n.readAt !== null) === read) continue;
+        await repos.notifications.save(touch(n, this.deps.clock, { readAt: read ? now : null }));
+        changed += 1;
+      }
+      return changed;
+    });
+  }
+
+  /**
+   * Deletes your notifications (all if `ids` is omitted, or only the read ones with `readOnly`).
+   * They leave the bell and the history on every device; an alert already sent is not sent again.
+   */
+  async remove(ctx: AccessContext, options: { ids?: readonly NotificationId[]; readOnly?: boolean } = {}): Promise<number> {
+    requireScope(ctx, 'transactions:read');
+    const repos = this.deps.store.forWorkspace(ctx);
+    return this.deps.store.atomically(async () => {
+      const wanted = options.ids ? new Set(options.ids as readonly string[]) : null;
+      const mine = await repos.notifications.listFor(ctx.userId);
+      const now = this.deps.clock.now().toISOString();
+      let removed = 0;
+      for (const n of mine) {
+        if (wanted && !wanted.has(n.id)) continue;
+        if (options.readOnly && n.readAt === null) continue;
+        await repos.notifications.save(touch(n, this.deps.clock, { deletedAt: now }));
+        removed += 1;
+      }
+      return removed;
+    });
+  }
+
   private async setRead(ctx: AccessContext, id: NotificationId, read: boolean): Promise<Notification> {
     requireScope(ctx, 'transactions:read');
     const repos = this.deps.store.forWorkspace(ctx);

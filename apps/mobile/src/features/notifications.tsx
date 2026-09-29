@@ -74,7 +74,7 @@ export async function toggleRead(session: Session, n: Notification): Promise<voi
   session.refresh();
 }
 
-export function NotificationRow({ n, onPress, compact }: { n: Notification; onPress: () => void; compact?: boolean }) {
+export function NotificationRow({ n, onPress, compact, selected }: { n: Notification; onPress: () => void; compact?: boolean; selected?: boolean }) {
   const session = useSession();
   const p = usePalette();
   const unread = !isRead(n);
@@ -84,14 +84,21 @@ export function NotificationRow({ n, onPress, compact }: { n: Notification; onPr
   const message = notificationMessage(n, session.prefs.privacy);
   return (
     <Pressable
-      accessibilityRole="button"
+      accessibilityRole={selected === undefined ? 'button' : 'checkbox'}
+      accessibilityState={selected === undefined ? undefined : { checked: selected }}
       accessibilityLabel={`${unread ? 'No leída. ' : ''}${n.title}. ${message}. ${when}`}
-      accessibilityActions={[{ name: 'toggle', label: unread ? 'Marcar como leída' : 'Marcar como no leída' }]}
-      onAccessibilityAction={() => void toggleRead(session, n)}
-      onLongPress={() => void toggleRead(session, n)}
+      accessibilityActions={selected === undefined ? [{ name: 'toggle', label: unread ? 'Marcar como leída' : 'Marcar como no leída' }] : undefined}
+      onAccessibilityAction={selected === undefined ? () => void toggleRead(session, n) : undefined}
+      onLongPress={selected === undefined ? () => void toggleRead(session, n) : undefined}
       onPress={onPress}
-      style={({ pressed }) => ({ flexDirection: 'row', gap: space.md, paddingVertical: space.md, opacity: pressed ? 0.7 : 1 })}
+      style={({ pressed }) => ({ flexDirection: 'row', gap: space.md, paddingVertical: space.md, opacity: pressed ? 0.7 : 1, alignItems: selected === undefined ? undefined : 'center' })}
     >
+      {selected === undefined ? null : (
+        // Selecting several: a round check, filled in the accent colour when chosen.
+        <View style={{ width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: selected ? p.accent : p.border, backgroundColor: selected ? p.accent : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
+          {selected ? <Icon name="check" size={14} color={p.accentText} /> : null}
+        </View>
+      )}
       <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: p.surface2, alignItems: 'center', justifyContent: 'center' }}>
         <Icon name={icon.name} size={18} color={color} />
       </View>
@@ -151,7 +158,8 @@ export function NotificationBell() {
   // What the panel shows while open: taken when it opens, so the unread dots stay while you read.
   const [shown, setShown] = useState<readonly Notification[] | null>(null);
   const { data } = useData(async (s) => {
-    const [latest, unread] = await Promise.all([s.services.notifications.list(s.ctx, { limit: 6 }), s.services.notifications.unreadCount(s.ctx)]);
+    // Only the unread ones: once seen they leave the bell and stay in the history.
+    const [latest, unread] = await Promise.all([s.services.notifications.list(s.ctx, { limit: 6, unreadOnly: true }), s.services.notifications.unreadCount(s.ctx)]);
     return { latest, unread };
   });
   const unread = data?.unread ?? 0;
@@ -201,7 +209,7 @@ export function NotificationBell() {
           {!shown || shown.length === 0 ? (
             <View style={{ paddingVertical: space.xl, alignItems: 'center', gap: space.sm }}>
               <Icon name="bell" size={28} color={p.textFaint} />
-              <Text tone="muted" style={{ textAlign: 'center' }}>Estás al día.</Text>
+              <Text tone="muted" style={{ textAlign: 'center' }}>Estás al día. No hay notificaciones nuevas.</Text>
             </View>
           ) : (
             shown.map((n, i) => (
@@ -259,15 +267,17 @@ export function NotificationPopups() {
     const ctx = session.ctx;
     if (!ctx) return;
     let cancelled = false;
-    void session.services.notifications.list(ctx, { unreadOnly: true, limit: 20 }).then((list) => {
+    // Read ones too: an old notification marked «no leída» again is not new and does not pop up.
+    void session.services.notifications.list(ctx, { limit: 50 }).then((list) => {
       if (cancelled) return;
       // First load (app start, or another workspace): what is already there is not "new".
       if (!seen.current || seen.current.workspaceId !== ctx.workspaceId) {
         seen.current = { workspaceId: ctx.workspaceId, ids: new Set(list.map((n) => n.id)) };
         return;
       }
-      const fresh = list.filter((n) => !seen.current!.ids.has(n.id));
-      for (const n of fresh) seen.current.ids.add(n.id);
+      const unseen = list.filter((n) => !seen.current!.ids.has(n.id));
+      for (const n of unseen) seen.current.ids.add(n.id);
+      const fresh = unseen.filter((n) => n.readAt === null);
       if (fresh.length === 0) return;
       setPopup({ n: mostImportant(fresh), more: fresh.length - 1 });
       if (Platform.OS !== 'web') void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);

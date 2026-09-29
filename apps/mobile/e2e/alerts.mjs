@@ -110,6 +110,38 @@ export default async function ({ page, shot, base }) {
   const history = await page.locator('body').innerText();
   if (!history.includes('Presupuesto de General excedido') || !history.includes('Hoy')) throw new Error('historial incompleto');
 
+  // Managing them: select two and delete them, mark one unread, then clear the read ones.
+  const rows = () => page.getByRole('checkbox');
+  await click('Seleccionar', { exact: true, wait: 600 });
+  if ((await rows().count()) !== 5) throw new Error(`al seleccionar deberían verse 5 casillas: ${await rows().count()}`);
+  await rows().nth(0).click();
+  await rows().nth(1).click();
+  await page.waitForTimeout(300);
+  if (!(await page.locator('body').innerText()).includes('2 seleccionadas')) throw new Error('debería decir «2 seleccionadas»');
+  await shot('a4b-select');
+  await page.getByRole('button', { name: 'Eliminar', exact: true }).first().click();
+  await page.waitForTimeout(500);
+  await page.getByRole('button', { name: 'Eliminar', exact: true }).last().click();
+  await page.waitForTimeout(1200);
+  if (!(await page.locator('body').innerText()).includes('2 notificaciones eliminadas')) throw new Error('falta la confirmación de eliminadas');
+  await click('Seleccionar', { exact: true, wait: 600 });
+  if ((await rows().count()) !== 3) throw new Error(`deberían quedar 3: ${await rows().count()}`);
+  await rows().nth(0).click();
+  await page.getByRole('button', { name: 'No leídas', exact: true }).last().click();
+  await page.waitForTimeout(1200);
+  if (!(await page.locator('body').innerText()).includes('No leídas (1)')) throw new Error('marcar una como no leída: debería haber 1 sin leer');
+  if ((await page.getByRole('button', { name: /Cerrar aviso|Cerrar alerta/ }).count()) > 0) throw new Error('marcar como no leída no debería mostrar el aviso emergente');
+  await page.getByRole('button', { name: /Borrar leídas/ }).first().click();
+  await page.waitForTimeout(500);
+  await page.getByRole('button', { name: 'Borrar leídas', exact: true }).last().click();
+  await page.waitForTimeout(1200);
+  const cleared = await page.locator('body').innerText();
+  if (!cleared.includes('2 notificaciones eliminadas')) throw new Error('falta la confirmación de «Borrar leídas»');
+  if (!cleared.includes('Marcar todas como leídas')) throw new Error('falta «Marcar todas como leídas»');
+  await click('Marcar todas como leídas', { wait: 1200 });
+  if ((await page.locator('body').innerText()).includes('No leídas (')) throw new Error('marcar todas como leídas: no deberían quedar sin leer');
+  await shot('a4c-managed');
+
   // 11. New period: the same thresholds alert again in next month.
   const d = new Date();
   const next = new Date(d.getFullYear(), d.getMonth() + 1, 3);
@@ -135,7 +167,7 @@ export default async function ({ page, shot, base }) {
   const proj = await page.locator('body').innerText();
   if (!proj.includes('Estimación') || !proj.includes('Balance estimado al cierre')) throw new Error('proyección sin aviso de estimación');
   await shot('a8-projection');
-  // The new period's alert: opening the bell clears the badge; the panel still lists the latest (read) ones.
+  // The new period's alert: opening the bell clears the badge; the panel shows what was new.
   await go('/');
   await page.getByRole('button', { name: /^Notificaciones/ }).first().click();
   await page.waitForTimeout(900);
