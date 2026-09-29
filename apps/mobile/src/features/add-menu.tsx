@@ -95,10 +95,16 @@ export function AddMenu({ visible, onClose }: { visible: boolean; onClose: () =>
               borderWidth: 1,
               borderColor: p.border,
               padding: space.sm + 2,
-              justifyContent: 'space-between',
+              // Icon and name centered in the tile.
+              alignItems: 'center',
+              justifyContent: 'flex-start',
+              paddingTop: space.md,
+              gap: space.sm,
               opacity: a.soon ? 0.45 : pressed ? 0.75 : 1,
             })}
           >
+            {/* Same height for every icon and two lines for every name: icons line up across the row. */}
+            <View style={{ height: 32, alignItems: 'center', justifyContent: 'center' }}>
             {a.glyph === 'bolt' ? (
               <Icon name="bolt" size={26} color={p.highlight} />
             ) : a.glyph.startsWith('icon:') ? (
@@ -106,9 +112,10 @@ export function AddMenu({ visible, onClose }: { visible: boolean; onClose: () =>
             ) : (
               <Text variant="title" tone="accent">{a.glyph}</Text>
             )}
-            <View>
-              <Text variant="label" numberOfLines={2} style={{ fontSize: 12 }}>{a.label}</Text>
-              {a.soon ? <Text variant="caption" tone="faint">{a.soon}</Text> : null}
+            </View>
+            <View style={{ alignItems: 'center', minHeight: 32, justifyContent: 'center' }}>
+              <Text variant="label" numberOfLines={2} style={{ fontSize: 12, textAlign: 'center' }}>{a.label}</Text>
+              {a.soon ? <Text variant="caption" tone="faint" style={{ textAlign: 'center' }}>{a.soon}</Text> : null}
             </View>
           </Pressable>
         ))}
