@@ -112,18 +112,20 @@ export interface FrequentTemplate {
  * "Frecuentes" (spec §38): what you buy again. Repeats are grouped by
  * merchant (or category when there is no merchant) and account — not by exact
  * amount, since the same coffee can cost $45 one day and $50 the next. The
- * suggested amount is the most recent one.
+ * suggested amount is the most recent one. Categories in `byCategory` (fuel)
+ * group by category instead: a full tank at Pemex and at Shell is one frecuente.
  */
 export function frequentTemplates(
   transactions: readonly Transaction[],
   today: LocalDate,
-  { windowDays = 120, minCount = 2, limit = 8 } = {},
+  { windowDays = 120, minCount = 2, limit = 8, byCategory = new Set<CategoryId>() }: { windowDays?: number; minCount?: number; limit?: number; byCategory?: ReadonlySet<CategoryId> } = {},
 ): FrequentTemplate[] {
   const since = addDays(today, -windowDays);
   const groups = new Map<string, FrequentTemplate & { lastAt: string }>();
   for (const tx of transactions) {
     if (tx.deletedAt !== null || tx.occurredOn < since || tx.occurredOn > today || (tx.type !== 'EXPENSE' && tx.type !== 'INCOME')) continue;
-    const who = tx.merchantName ? normalizeMerchant(tx.merchantName) : `cat:${tx.categoryId ?? '-'}`;
+    const perCategory = tx.categoryId !== null && byCategory.has(tx.categoryId);
+    const who = tx.merchantName && !perCategory ? normalizeMerchant(tx.merchantName) : `cat:${tx.categoryId ?? '-'}`;
     if (who === 'cat:-') continue; // nothing to recognise it by
     const key = `${tx.type}|${tx.accountId}|${who}`;
     const g = groups.get(key);
@@ -136,7 +138,8 @@ export function frequentTemplates(
       currency: tx.currency,
       accountId: tx.accountId,
       categoryId: newer ? tx.categoryId ?? g?.categoryId ?? null : g.categoryId ?? tx.categoryId,
-      merchantName: newer ? tx.merchantName ?? g?.merchantName ?? null : g.merchantName ?? tx.merchantName,
+      // Grouped by category, no station is named (it is registered as «Gasolina», not «Pemex»).
+      merchantName: perCategory ? null : newer ? tx.merchantName ?? g?.merchantName ?? null : g.merchantName ?? tx.merchantName,
       count: (g?.count ?? 0) + 1,
       lastOn: g && g.lastOn > tx.occurredOn ? g.lastOn : tx.occurredOn,
       lastAt: newer ? tx.occurredAt : g.lastAt,
@@ -147,6 +150,11 @@ export function frequentTemplates(
     .sort((a, b) => b.count - a.count || b.lastOn.localeCompare(a.lastOn))
     .slice(0, limit)
     .map(({ lastAt: _lastAt, ...template }) => template);
+}
+
+/** Fuel categories («Gasolina», «Combustible», «Gas»): their frecuentes group by category, not by station. */
+export function fuelCategoryIds(categories: readonly Category[]): Set<CategoryId> {
+  return new Set(categories.filter((c) => c.deletedAt === null && c.kind === 'EXPENSE' && /^(gasolina|combustible|gas|diesel)$/.test(normalizeMerchant(c.name))).map((c) => c.id));
 }
 
 /** Merchant memory (spec §24): the category most recently used with this merchant. */

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createTestEnv } from '../src/testing';
 import type { RecurringRule } from '../src';
 import {
-  budgetSpendingByCategory, calculateSafeToSpend, filterTransactions, findPossibleDuplicates, frequentTemplates, isDomainError, occurrencesBetween,
+  budgetSpendingByCategory, calculateSafeToSpend, filterTransactions, findPossibleDuplicates, frequentTemplates, fuelCategoryIds, isDomainError, occurrencesBetween,
   pendingOccurrences, transactionsToCsv,
 } from '../src';
 
@@ -300,6 +300,15 @@ describe('stats, search, duplicates, frequents and CSV', () => {
     await s.transactions.recordExpense(env.ctx, { accountId: bbva.id, amount: '45', merchantName: 'Tacos', occurredOn: '2026-09-15' });
     await s.transactions.recordExpense(env.ctx, { accountId: bbva.id, amount: '45', merchantName: 'Tacos', occurredOn: '2026-09-15' });
     expect(frequentTemplates((await s.finance.snapshot(env.ctx)).transactions, '2026-09-15').map((t) => [t.merchantName, t.count])).toContainEqual(['Tacos', 2]);
+    // Fuel groups by category: tanks at Pemex (the $500 above, on the 15th), Shell and G500 are one frecuente, with the latest amount.
+    await s.transactions.recordExpense(env.ctx, { accountId: bbva.id, amount: '957.05', merchantName: 'Shell', categoryId: cat('Gasolina').id, occurredOn: '2026-09-13' });
+    await s.transactions.recordExpense(env.ctx, { accountId: bbva.id, amount: '961', merchantName: 'G500', categoryId: cat('Gasolina').id, occurredOn: '2026-09-14' });
+    const fuelSnap = await s.finance.snapshot(env.ctx);
+    const fuel = frequentTemplates(fuelSnap.transactions, '2026-09-15', { byCategory: fuelCategoryIds(fuelSnap.categories) }).filter((t) => t.categoryId === cat('Gasolina').id);
+    expect(fuel).toHaveLength(1);
+    expect(fuel[0]).toMatchObject({ amountMinor: 50000n, merchantName: null, count: 3 });
+    // By station, each was visited once: no frecuente at all.
+    expect(frequentTemplates(fuelSnap.transactions, '2026-09-15').filter((t) => t.categoryId === cat('Gasolina').id)).toHaveLength(0);
 
     const csv = transactionsToCsv(snap.transactions, lookups, 'MXN');
     const lines = csv.trim().split('\n');

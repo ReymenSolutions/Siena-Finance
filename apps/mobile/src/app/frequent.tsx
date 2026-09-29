@@ -1,4 +1,4 @@
-import { formatMinor, frequentTemplates, parseMoney } from '@siena/domain';
+import { formatMinor, frequentTemplates, fuelCategoryIds, parseMoney } from '@siena/domain';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -38,7 +38,7 @@ export default function Frequent() {
   const [prefs, savePrefs] = useFrequentPrefs(session.workspace.id);
   const { data } = useData(async (s) => {
     const snapshot = await s.services.finance.snapshot(s.ctx);
-    return { templates: frequentTemplates(snapshot.transactions, day), lookups: buildLookups(snapshot) };
+    return { templates: frequentTemplates(snapshot.transactions, day, { byCategory: fuelCategoryIds(snapshot.categories) }), lookups: buildLookups(snapshot) };
   }, [day]);
 
   if (!data) return <Screen back title="Frecuentes"><Loading /></Screen>;
