@@ -375,8 +375,8 @@ export function createRelay(options: RelayOptions) {
     return integration;
   }
 
-  const ownIntegration = (deviceId: string, id: string) => {
-    const i = store.integrationOf(deviceId, id);
+  const ownIntegration = (device: Pick<DeviceRow, 'id' | 'user_id' | 'space_id'>, id: string) => {
+    const i = store.integrationOf(device, id);
     if (!i || i.revoked_at) throw new HttpError(404, 'not_found', 'Integración no encontrada');
     return i;
   };
@@ -1034,18 +1034,18 @@ export function createRelay(options: RelayOptions) {
       store.insertIntegration({ id, deviceId: device.id, name: body.name, tokenHash: hashSecret(token), saveLocation: body.saveLocation, notify: body.notify, at });
       store.audit('SHORTCUT_CONNECTED', at, { deviceId: device.id, integrationId: id });
       store.audit('SHORTCUT_TOKEN_CREATED', at, { deviceId: device.id, integrationId: id });
-      return send(res, 201, { ...status(ownIntegration(device.id, id)), token, tokenPreview: token.slice(-4) });
+      return send(res, 201, { ...status(ownIntegration(device, id)), token, tokenPreview: token.slice(-4) });
     }
 
     const m = new RegExp(`^${PREFIX}/integrations/([0-9a-f-]{36})(/token|/test)?$`).exec(path);
     if (m) {
-      const integration = ownIntegration(device.id, m[1]!);
+      const integration = ownIntegration(device, m[1]!);
       const sub = m[2];
       if (!sub && method === 'GET') return send(res, 200, status(integration));
       if (!sub && method === 'PATCH') {
         const p = parse(integrationPatch, await readJson(req));
         store.updateIntegration(integration.id, { ...(p.saveLocation !== undefined ? { saveLocation: p.saveLocation } : {}), ...(p.notify !== undefined ? { notify: p.notify } : {}) });
-        return send(res, 200, status(ownIntegration(device.id, integration.id)));
+        return send(res, 200, status(ownIntegration(device, integration.id)));
       }
       if (!sub && method === 'DELETE') {
         store.updateIntegration(integration.id, { revokedAt: at });
@@ -1057,7 +1057,7 @@ export function createRelay(options: RelayOptions) {
         store.updateIntegration(integration.id, { tokenHash: hashSecret(token) });
         store.audit('SHORTCUT_TOKEN_REVOKED', at, { deviceId: device.id, integrationId: integration.id });
         store.audit('SHORTCUT_TOKEN_CREATED', at, { deviceId: device.id, integrationId: integration.id });
-        return send(res, 200, { ...status(ownIntegration(device.id, integration.id)), token, tokenPreview: token.slice(-4) });
+        return send(res, 200, { ...status(ownIntegration(device, integration.id)), token, tokenPreview: token.slice(-4) });
       }
       if (sub === '/test' && method === 'POST') {
         const eventId = `test-${newId()}`;
@@ -1068,13 +1068,13 @@ export function createRelay(options: RelayOptions) {
     }
 
     if (path === `${PREFIX}/inbox` && method === 'GET') {
-      const events = store.inboxFor(device.id).map((e) => ({ id: e.id, integrationId: e.integration_id, eventId: e.event_id, receivedAt: e.received_at, payload: JSON.parse(e.payload) as unknown }));
+      const events = store.inboxFor(device, now()).map((e) => ({ id: e.id, integrationId: e.integration_id, eventId: e.event_id, receivedAt: e.received_at, payload: JSON.parse(e.payload) as unknown }));
       return send(res, 200, { events });
     }
 
     if (path === `${PREFIX}/inbox/ack` && method === 'POST') {
       const { ids } = parse(ackBody, await readJson(req));
-      return send(res, 200, { removed: store.ack(device.id, ids) });
+      return send(res, 200, { removed: store.ack(device, ids) });
     }
 
     throw new HttpError(404, 'not_found', 'No encontrado');

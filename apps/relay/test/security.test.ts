@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { RelayOptions } from '../src/app';
 import { createRelay } from '../src/app';
+import { hashSecret, newSecret } from '../src/security';
 import { RelayStore } from '../src/store';
 import { hashPassword, verifyPassword } from '../src/web-auth';
 
@@ -54,7 +55,17 @@ async function start(options: Partial<RelayOptions> = {}) {
     const r = await call('POST', '/api/shortcuts/v1/devices', { headers: { 'x-siena-pairing-code': PAIRING }, body: { name } });
     return { auth: `Device ${String(r.body.deviceId)}.${String(r.body.deviceSecret)}`, id: String(r.body.deviceId) };
   };
-  return { store, call, login, pair, advance: (ms: number) => (clock = new Date(clock.getTime() + ms)) };
+  /** A phone of another account (not the pairing code's owner). */
+  const stranger = (name = 'Otro') => {
+    const at = clock.toISOString();
+    const userId = crypto.randomUUID();
+    store.insertUser({ id: userId, email: `${userId}@example.com`, name, passwordHash: HASH, role: 'MEMBER', personalSpace: crypto.randomUUID(), at });
+    const id = crypto.randomUUID();
+    const secret = newSecret('sdk');
+    store.insertDevice({ id, name, secretHash: hashSecret(secret), at, userId });
+    return { auth: `Device ${id}.${secret}`, id };
+  };
+  return { store, call, login, pair, stranger, advance: (ms: number) => (clock = new Date(clock.getTime() + ms)) };
 }
 
 describe('password hashing', () => {
@@ -189,10 +200,10 @@ describe('authorization (no IDOR)', () => {
     }
   });
 
-  it('one phone cannot see or change another phone’s integrations or inbox by changing ids', async () => {
-    const { call, pair } = await start();
+  it('one account cannot see or change another account’s integrations or inbox by changing ids', async () => {
+    const { call, pair, stranger } = await start();
     const mine = await pair('iPhone');
-    const other = await pair('Otro');
+    const other = stranger();
     const created = await call('POST', '/api/shortcuts/v1/integrations', { auth: mine.auth, body: { name: 'Apple Pay' } });
     const integrationId = String(created.body.integrationId);
     expect((await call('GET', `/api/shortcuts/v1/integrations/${integrationId}`, { auth: other.auth })).status).toBe(404);
@@ -204,6 +215,34 @@ describe('authorization (no IDOR)', () => {
     expect((await call('GET', '/api/shortcuts/v1/inbox', { auth: other.auth })).body.events).toEqual([]);
     const mineInbox = (await call('GET', '/api/shortcuts/v1/inbox', { auth: mine.auth })).body.events as { id: string }[];
     expect((await call('POST', '/api/shortcuts/v1/inbox/ack', { auth: other.auth, body: { ids: [mineInbox[0]!.id] } })).body.removed).toBe(0);
+  });
+
+  it('the Apple Pay inbox belongs to the account: any of its devices downloads it, once, even after the first is revoked', async () => {
+    const { call, pair, login, advance } = await start();
+    const phone = await pair('iPhone');
+    const laptop = await pair('Laptop');
+    const created = await call('POST', '/api/shortcuts/v1/integrations', { auth: phone.auth, body: { name: 'Apple Pay' } });
+    const integrationId = String(created.body.integrationId);
+    const token = `Bearer ${String(created.body.token)}`;
+    // The other device of the same account manages it too.
+    expect((await call('GET', `/api/shortcuts/v1/integrations/${integrationId}`, { auth: laptop.auth })).status).toBe(200);
+    await call('POST', '/api/shortcuts/v1/transactions', { auth: token, body: { eventId: 'evento-0001', amount: '99.00', merchant: 'Oxxo' } });
+    // Leased to whoever downloads first: the other open device does not record it again.
+    const first = (await call('GET', '/api/shortcuts/v1/inbox', { auth: laptop.auth })).body.events as { id: string }[];
+    expect(first).toHaveLength(1);
+    expect((await call('GET', '/api/shortcuts/v1/inbox', { auth: phone.auth })).body.events).toEqual([]);
+    // Not acknowledged (the tab closed): after the lease it reaches the other device.
+    advance(3 * 60_000);
+    const again = (await call('GET', '/api/shortcuts/v1/inbox', { auth: phone.auth })).body.events as { id: string }[];
+    expect(again.map((e) => e.id)).toEqual(first.map((e) => e.id));
+    expect((await call('POST', '/api/shortcuts/v1/inbox/ack', { auth: phone.auth, body: { ids: [again[0]!.id] } })).body.removed).toBe(1);
+    // The device that created it is revoked: purchases still arrive and the account's other device gets them.
+    const cookie = (await login()).cookie!;
+    expect((await call('DELETE', `/api/auth/v1/sessions/${phone.id}`, { cookie })).status).toBe(200);
+    expect((await call('POST', '/api/shortcuts/v1/transactions', { auth: token, body: { eventId: 'evento-0002', amount: '45.00', merchant: 'Starbucks' } })).status).toBeLessThan(300);
+    const later = (await call('GET', '/api/shortcuts/v1/inbox', { auth: laptop.auth })).body.events as { id: string }[];
+    expect(later).toHaveLength(1);
+    expect((await call('POST', '/api/shortcuts/v1/inbox/ack', { auth: laptop.auth, body: { ids: [later[0]!.id] } })).body.removed).toBe(1);
   });
 
   it('a Shortcut token can only create purchases (least privilege)', async () => {

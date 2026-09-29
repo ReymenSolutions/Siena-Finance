@@ -44,6 +44,22 @@ describe('account sync rows', () => {
     expect(txs[0]!.amountMinor).toBe(9550n);
   });
 
+  it('an Apple Pay connection made on one device reaches the others, with the account it records to', async () => {
+    const a = await device();
+    const card = await a.services.accounts.createAccount(a.ctx, { name: 'Banorte', type: 'CREDIT_CARD', currency: 'MXN' });
+    await a.services.shortcutIntegrations.connect(a.ctx, {
+      name: 'Apple Pay', accountId: card.id, relayUrl: 'https://siena.example', remoteIntegrationId: '0b8f5c4e-1d2a-4f1e-9a6b-3c2d1e0f9a8b', tokenPreview: 'x9Qz',
+    });
+    const rows = overTheWire(rowsFromBackup(await a.services.backup.createBackup(a.ctx), null));
+    expect(rows.filter((r) => r.table === 'shortcutIntegrations')).toHaveLength(1);
+    expect(rows.map(checkAccountRow).filter(Boolean)).toEqual([]);
+
+    const b = await createTestEnv({ now: '2026-09-28T19:00:00.000Z' });
+    await apply(b, rows);
+    const [integration] = await b.services.shortcutIntegrations.list(b.ctx);
+    expect(integration).toMatchObject({ remoteIntegrationId: '0b8f5c4e-1d2a-4f1e-9a6b-3c2d1e0f9a8b', accountId: card.id, tokenPreview: 'x9Qz' });
+  });
+
   it('only rows changed since the last push travel; the latest change wins', async () => {
     const a = await device();
     const bank = await a.services.accounts.createAccount(a.ctx, { name: 'BBVA', type: 'DEBIT', currency: 'MXN', openingBalance: '1000' });

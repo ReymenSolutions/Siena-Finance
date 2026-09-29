@@ -35,6 +35,7 @@ export const ACCOUNT_LEDGER_TABLES = [
   'notifications',
   'merchantRules',
   'transactionImports',
+  'shortcutIntegrations',
 ] as const;
 
 export const ACCOUNT_TABLES = [...ACCOUNT_LEDGER_TABLES, 'settings', 'profile', 'frequents'] as const;

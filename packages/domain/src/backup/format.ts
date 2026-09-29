@@ -7,7 +7,7 @@ import type { RecurringRule } from '../recurring/model';
 import type { ExchangeRate, WorkspaceSettings } from '../settings/model';
 import type { Asset, InvestmentTransaction, PriceSnapshot } from '../investments/model';
 import { ASSET_TYPES, INVESTMENT_TRANSACTION_TYPES } from '../investments/model';
-import type { MerchantRule, TransactionImport } from '../imports/model';
+import type { MerchantRule, ShortcutIntegration, TransactionImport } from '../imports/model';
 import { IMPORT_STATUSES, PAYMENT_METHODS } from '../imports/model';
 import type { Notification } from '../notifications/model';
 import { NOTIFICATION_TYPES } from '../notifications/model';
@@ -39,6 +39,8 @@ export interface BackupData {
   /** Merchant learning and Shortcut import provenance (optional in older files). */
   readonly merchantRules: MerchantRule[];
   readonly transactionImports: TransactionImport[];
+  /** Apple Pay / Shortcuts connections: which account each one records to (optional in older files). */
+  readonly shortcutIntegrations: ShortcutIntegration[];
   readonly settings: WorkspaceSettings | null;
 }
 
@@ -254,6 +256,20 @@ const importSchema = z.object({
   formattedAddress: text(200),
   receivedAt: iso,
 });
+const integrationSchema = z.object({
+  ...owned,
+  name: z.string().min(1).max(80),
+  accountId: id,
+  saveLocation: z.boolean(),
+  notify: z.boolean(),
+  relayUrl: z.string().max(300).nullable(),
+  remoteIntegrationId: z.string().max(100).nullable(),
+  tokenPreview: z.string().max(8).nullable(),
+  connectedAt: iso,
+  disconnectedAt: iso.nullable(),
+  lastEventAt: iso.nullable(),
+  lastTestAt: iso.nullable(),
+});
 const settingsSchema = z.object({
   workspaceId: id,
   protectedReserveMinor: big,
@@ -284,6 +300,7 @@ const backupSchema = z.object({
     notifications: z.array(notificationSchema).default([]),
     merchantRules: z.array(merchantRuleSchema).default([]),
     transactionImports: z.array(importSchema).default([]),
+    shortcutIntegrations: z.array(integrationSchema).default([]),
     settings: settingsSchema.nullable(),
   }),
 });
@@ -342,5 +359,6 @@ export const BACKUP_ROW_SCHEMAS = {
   notifications: notificationSchema,
   merchantRules: merchantRuleSchema,
   transactionImports: importSchema,
+  shortcutIntegrations: integrationSchema,
   settings: settingsSchema,
 } as const;

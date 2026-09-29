@@ -83,7 +83,9 @@ CREATE TABLE IF NOT EXISTS inbox (
   integration_id TEXT NOT NULL REFERENCES integrations (id),
   event_id TEXT NOT NULL,
   payload TEXT NOT NULL,
-  received_at TEXT NOT NULL
+  received_at TEXT NOT NULL,
+  leased_by TEXT,
+  leased_until TEXT
 );
 CREATE INDEX IF NOT EXISTS inbox_integration ON inbox (integration_id, received_at);
 CREATE TABLE IF NOT EXISTS seen_events (
@@ -338,6 +340,8 @@ export class RelayStore {
     }
     if (columns('devices').length > 0 && !columns('devices').includes('user_id')) this.db.exec('ALTER TABLE devices ADD COLUMN user_id TEXT REFERENCES users (id)');
     if (columns('audit').length > 0 && !columns('audit').includes('user_id')) this.db.exec('ALTER TABLE audit ADD COLUMN user_id TEXT');
+    // Purchases are leased to the device downloading them, so two open devices never both record one.
+    if (columns('inbox').length > 0 && !columns('inbox').includes('leased_until')) this.db.exec('ALTER TABLE inbox ADD COLUMN leased_by TEXT; ALTER TABLE inbox ADD COLUMN leased_until TEXT;');
     if (columns('devices').length > 0 && !columns('devices').includes('push_discreet')) this.db.exec('ALTER TABLE devices ADD COLUMN push_discreet INTEGER NOT NULL DEFAULT 1');
     if (columns('space_members').length > 0 && !columns('space_members').includes('role')) {
       this.db.exec("ALTER TABLE space_members ADD COLUMN role TEXT NOT NULL DEFAULT 'EDITOR' CHECK (role IN ('EDITOR', 'VIEWER'))");
@@ -708,9 +712,21 @@ export class RelayStore {
       .run(i.id, i.deviceId, i.name, i.tokenHash, i.saveLocation ? 1 : 0, i.notify ? 1 : 0, i.at);
   }
 
-  /** Only the owning device ever sees an integration. */
-  integrationOf(deviceId: string, id: string): IntegrationRow | undefined {
-    return this.db.prepare('SELECT * FROM integrations WHERE id = ? AND device_id = ?').get(id, deviceId) as IntegrationRow | undefined;
+  /**
+   * The devices whose Apple Pay integrations a device may manage and download:
+   * with an account, every session and phone of that person (so signing out,
+   * an expired session or another device never strands purchases); a guest of
+   * a shared space or the setup without accounts, only itself.
+   */
+  private ownerDevices(d: Pick<DeviceRow, 'id' | 'user_id' | 'space_id'>): { sql: string; params: string[] } {
+    if (d.user_id && !d.space_id) return { sql: 'SELECT id FROM devices WHERE user_id = ? AND space_id IS NULL', params: [d.user_id] };
+    return { sql: 'SELECT ?', params: [d.id] };
+  }
+
+  /** Only its owner (the account, or the device without one) ever sees an integration. */
+  integrationOf(d: Pick<DeviceRow, 'id' | 'user_id' | 'space_id'>, id: string): IntegrationRow | undefined {
+    const own = this.ownerDevices(d);
+    return this.db.prepare(`SELECT * FROM integrations WHERE id = ? AND device_id IN (${own.sql})`).get(id, ...own.params) as IntegrationRow | undefined;
   }
 
   integrationByTokenHash(hash: string): IntegrationRow | undefined {
@@ -752,20 +768,46 @@ export class RelayStore {
     }
   }
 
-  inboxFor(deviceId: string, limit = 100): { id: string; integration_id: string; event_id: string; payload: string; received_at: string }[] {
-    return this.db
-      .prepare(
-        `SELECT i.id, i.integration_id, i.event_id, i.payload, i.received_at FROM inbox i
-         JOIN integrations g ON g.id = i.integration_id WHERE g.device_id = ? ORDER BY i.received_at, i.rowid LIMIT ?`,
-      )
-      .all(deviceId, limit) as never;
+  /**
+   * Pending purchases of the owner's integrations, leased to this device for
+   * `leaseMs`: another device of the same account does not get them meanwhile
+   * (both would record the same purchase before syncing). An unacknowledged
+   * lease expires and the purchase is offered again.
+   */
+  inboxFor(
+    d: Pick<DeviceRow, 'id' | 'user_id' | 'space_id'>,
+    at: Date,
+    { limit = 100, leaseMs = 120_000 } = {},
+  ): { id: string; integration_id: string; event_id: string; payload: string; received_at: string }[] {
+    const own = this.ownerDevices(d);
+    const now = at.toISOString();
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const rows = this.db
+        .prepare(
+          `SELECT i.id, i.integration_id, i.event_id, i.payload, i.received_at FROM inbox i
+           JOIN integrations g ON g.id = i.integration_id
+           WHERE g.device_id IN (${own.sql}) AND (i.leased_until IS NULL OR i.leased_until < ? OR i.leased_by = ?)
+           ORDER BY i.received_at, i.rowid LIMIT ?`,
+        )
+        .all(...own.params, now, d.id, limit) as { id: string; integration_id: string; event_id: string; payload: string; received_at: string }[];
+      const lease = this.db.prepare('UPDATE inbox SET leased_by = ?, leased_until = ? WHERE id = ?');
+      const until = new Date(at.getTime() + leaseMs).toISOString();
+      for (const r of rows) lease.run(d.id, until, r.id);
+      this.db.exec('COMMIT');
+      return rows;
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
   }
 
   /** Deletes delivered events; only the owner's. Returns how many were removed. */
-  ack(deviceId: string, ids: readonly string[]): number {
+  ack(d: Pick<DeviceRow, 'id' | 'user_id' | 'space_id'>, ids: readonly string[]): number {
+    const own = this.ownerDevices(d);
     let removed = 0;
-    const stmt = this.db.prepare('DELETE FROM inbox WHERE id = ? AND integration_id IN (SELECT id FROM integrations WHERE device_id = ?)');
-    for (const id of ids) removed += Number(stmt.run(id, deviceId).changes);
+    const stmt = this.db.prepare(`DELETE FROM inbox WHERE id = ? AND integration_id IN (SELECT id FROM integrations WHERE device_id IN (${own.sql}))`);
+    for (const id of ids) removed += Number(stmt.run(id, ...own.params).changes);
     return removed;
   }
 
