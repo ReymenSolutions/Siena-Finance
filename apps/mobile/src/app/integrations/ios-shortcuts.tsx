@@ -440,7 +440,7 @@ function TokenSheet({ issued, installUrl, onClose }: { issued: IssuedToken | nul
             }}
           />
           <Text variant="caption" tone="muted">
-            Atajos te pedirá el token al instalar: mantén presionado y pega. Después crea la automatización «Wallet» y elige el atajo «Siena · Apple Pay».
+            Atajos te pedirá el token al instalar: pégalo después de «Bearer ». Después crea la automatización «Wallet» como dice la guía (Diccionario + Ejecutar atajo).
           </Text>
           <Button kind="secondary" label="Solo copiar token" onPress={() => issued && void copy(issued.token, 'Token')} />
         </>
@@ -497,7 +497,7 @@ function ShareShortcut({ installUrl, onSaved }: { installUrl: string | null; onS
       <SectionTitle title="Compartir el atajo (administrador)" />
       <Card style={{ gap: space.md }}>
         <Text variant="caption" tone="muted">
-          Para que tus amigos no armen el atajo a mano: en tu iPhone crea el atajo «Siena · Apple Pay» (el mismo de la guía, como atajo normal, no dentro de la automatización), marca el encabezado Authorization como «Pregunta de importación», y compártelo con «Copiar enlace de iCloud». iOS quita tu token al compartirlo. Pega aquí el enlace.
+          Para que tus amigos no armen el envío a mano: crea un atajo normal «Siena · Apple Pay» que reciba cualquier entrada, lea amount, merchant y card con «Obtener valor de diccionario» de la Entrada del atajo y los envíe con «Obtener contenido de URL». Pon los encabezados como «Pregunta de importación» (respuesta predeterminada: Authorization = «Bearer » sin token) y compártelo con «Copiar enlace de iCloud». Pega aquí el enlace.
         </Text>
         <Field label="Enlace de iCloud del atajo">
           <Input value={url} onChangeText={setUrl} placeholder="https://www.icloud.com/shortcuts/…" autoCapitalize="none" autoCorrect={false} keyboardType="url" accessibilityLabel="Enlace de iCloud del atajo" />

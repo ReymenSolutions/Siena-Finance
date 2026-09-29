@@ -70,8 +70,10 @@ export default function IosShortcutsGuide() {
         <Card style={{ gap: space.sm }}>
           <Text variant="heading">Opción rápida: instala el atajo</Text>
           <Text tone="muted">1. En Siena, conecta iOS Shortcuts (o «Regenerar token») y toca «Copiar token e instalar atajo».</Text>
-          <Text tone="muted">2. En Atajos toca «Agregar atajo» y, cuando te pida el token, pégalo.</Text>
-          <Text tone="muted">3. Automatización → Nueva → «{trigger.name}» → elige tus tarjetas → «Ejecutar inmediatamente» → en «Mis atajos» elige «Siena · Apple Pay».</Text>
+          <Text tone="muted">2. En Atajos toca «Agregar atajo» y, cuando te pregunte, pega el token después de «Bearer ».</Text>
+          <Text tone="muted">3. Automatización → Nueva → «{trigger.name}» → elige tus tarjetas → «Ejecutar inmediatamente» → «Nueva automatización en blanco».</Text>
+          <Text tone="muted">4. Agrega «Diccionario» con tres textos: amount = Importe, merchant = Comercio, card = Tarjeta o pase (de la Entrada del atajo).</Text>
+          <Text tone="muted">5. Agrega «Ejecutar atajo» → «Siena · Apple Pay», con Entrada = Diccionario.</Text>
           <Text variant="caption" tone="faint">Así te saltas los pasos de abajo, que sirven para armarlo a mano.</Text>
         </Card>
       ) : null}
