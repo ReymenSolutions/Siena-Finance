@@ -58,19 +58,21 @@ export interface BudgetUsage {
 }
 
 /**
- * Spending counted against a budget: EXPENSE minus REFUND, in base currency,
- * for covered categories (GLOBAL covers everything, including uncategorised).
+ * The movements a budget counts in its current period, each with its signed
+ * base-currency amount (EXPENSE adds, REFUND subtracts). GLOBAL covers
+ * everything, including uncategorised; otherwise the budget's categories and
+ * their subcategories.
  */
-export function calculateBudgetUsage(
+function countedMovements(
   budget: Budget,
   transactions: readonly Transaction[],
   categories: readonly Category[],
   today: LocalDate,
   fx?: FxTable,
-): BudgetUsage {
+): { range: DateRange; counted: { tx: Transaction; signedMinor: bigint }[]; unconvertedCount: number } {
   const range = budgetRange(budget, today);
   const covered = budget.scope === 'GLOBAL' ? null : expandCategories(budget.categoryIds, categories);
-  let spent = 0n;
+  const counted: { tx: Transaction; signedMinor: bigint }[] = [];
   let unconvertedCount = 0;
   for (const tx of transactions) {
     if (tx.deletedAt !== null || (tx.type !== 'EXPENSE' && tx.type !== 'REFUND')) continue;
@@ -82,8 +84,66 @@ export function calculateBudgetUsage(
       unconvertedCount++;
       continue;
     }
-    spent += tx.type === 'EXPENSE' ? base : -base;
+    counted.push({ tx, signedMinor: tx.type === 'EXPENSE' ? base : -base });
   }
+  return { range, counted, unconvertedCount };
+}
+
+/**
+ * What takes the budget: spending per category in the current period, largest
+ * first. A global budget groups by top-level category (Comida, Transporte…);
+ * a budget for some categories goes one level down (Restaurantes,
+ * Supermercado…), with what was recorded on the chosen category itself as its
+ * own row.
+ */
+export interface BudgetCategorySpend {
+  /** The grouping category; null: movements without a category. */
+  readonly categoryId: CategoryId | null;
+  readonly spentMinor: bigint;
+}
+
+export function budgetSpendingByCategory(
+  budget: Budget,
+  transactions: readonly Transaction[],
+  categories: readonly Category[],
+  today: LocalDate,
+  fx?: FxTable,
+): BudgetCategorySpend[] {
+  const parentOf = new Map(categories.map((c) => [c.id, c.parentId]));
+  const chosen = budget.scope === 'GLOBAL' ? null : new Set<CategoryId>(budget.categoryIds);
+  const top = (id: CategoryId | null): CategoryId | null => {
+    let current = id;
+    // Walk up to the top-level category, or to the child of a chosen one (guarded against a malformed cycle).
+    for (let i = 0; current && parentOf.get(current) && i < 10; i++) {
+      if (chosen && (chosen.has(current) || chosen.has(parentOf.get(current)!))) break;
+      current = parentOf.get(current)!;
+    }
+    return current;
+  };
+  const totals = new Map<CategoryId | null, bigint>();
+  for (const { tx, signedMinor } of countedMovements(budget, transactions, categories, today, fx).counted) {
+    const key = top(tx.categoryId);
+    totals.set(key, (totals.get(key) ?? 0n) + signedMinor);
+  }
+  return [...totals.entries()]
+    .filter(([, spent]) => spent > 0n)
+    .map(([categoryId, spentMinor]) => ({ categoryId, spentMinor }))
+    .sort((a, b) => (b.spentMinor > a.spentMinor ? 1 : b.spentMinor < a.spentMinor ? -1 : 0));
+}
+
+/**
+ * Spending counted against a budget: EXPENSE minus REFUND, in base currency,
+ * for covered categories (GLOBAL covers everything, including uncategorised).
+ */
+export function calculateBudgetUsage(
+  budget: Budget,
+  transactions: readonly Transaction[],
+  categories: readonly Category[],
+  today: LocalDate,
+  fx?: FxTable,
+): BudgetUsage {
+  const { range, counted, unconvertedCount } = countedMovements(budget, transactions, categories, today, fx);
+  const spent = counted.reduce((sum, c) => sum + c.signedMinor, 0n);
   const usedRatio = ratio(spent, budget.amountMinor) ?? 0;
   const reached = [...budget.alertThresholds].sort((a, b) => b - a).find((t) => usedRatio * 100 >= t) ?? null;
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createTestEnv } from '../src/testing';
 import type { RecurringRule } from '../src';
 import {
-  calculateSafeToSpend, filterTransactions, findPossibleDuplicates, frequentTemplates, isDomainError, occurrencesBetween,
+  budgetSpendingByCategory, calculateSafeToSpend, filterTransactions, findPossibleDuplicates, frequentTemplates, isDomainError, occurrencesBetween,
   pendingOccurrences, transactionsToCsv,
 } from '../src';
 
@@ -168,6 +168,35 @@ describe('recurring rules', () => {
 });
 
 describe('budgets and safe to spend', () => {
+  it('shows what takes each budget: spending per category, subcategories in their parent, refunds subtracted', async () => {
+    const { s, env, bbva, cat } = await setup();
+    const global = await s.budgets.createBudget(env.ctx, { name: 'Quincena', scope: 'GLOBAL', amount: '8000', period: 'BIWEEKLY' });
+    const food = await s.budgets.createBudget(env.ctx, { name: 'Comida', scope: 'CATEGORIES', categoryIds: [cat('Comida').id], amount: '3000', period: 'BIWEEKLY' });
+    await s.transactions.recordExpense(env.ctx, { accountId: bbva.id, amount: '1200', categoryId: cat('Restaurantes').id, occurredOn: '2026-09-17' });
+    await s.transactions.recordExpense(env.ctx, { accountId: bbva.id, amount: '300', categoryId: cat('Comida').id, occurredOn: '2026-09-18' });
+    await s.transactions.recordExpense(env.ctx, { accountId: bbva.id, amount: '2000', categoryId: cat('Gasolina').id, occurredOn: '2026-09-20' });
+    await s.transactions.recordExpense(env.ctx, { accountId: bbva.id, amount: '150', occurredOn: '2026-09-21' });
+    // Outside the quincena (Sep 16–30): not counted.
+    await s.transactions.recordExpense(env.ctx, { accountId: bbva.id, amount: '999', categoryId: cat('Gasolina').id, occurredOn: '2026-09-10' });
+    const snap = await s.finance.snapshot(env.ctx);
+    const breakdown = (b: typeof global) => budgetSpendingByCategory(b, snap.transactions, snap.categories, '2026-09-25', snap.fx);
+
+    const top = cat('Restaurantes').parentId ?? cat('Restaurantes').id;
+    expect(breakdown(global).map((r) => [r.categoryId, r.spentMinor])).toEqual([
+      [cat('Gasolina').parentId ?? cat('Gasolina').id, 200_000n],
+      [top, 150_000n],
+      [null, 15_000n],
+    ]);
+    // A category budget goes one level down (Restaurantes) and keeps what was recorded on Comida itself; the bars add up to what it spent.
+    const onlyFood = breakdown(food);
+    expect(onlyFood.map((r) => [r.categoryId, r.spentMinor])).toEqual([
+      [cat('Restaurantes').id, 120_000n],
+      [cat('Comida').id, 30_000n],
+    ]);
+    const usage = (await s.finance.overview(env.ctx, '2026-09-25')).budgets.find((u) => u.budget.id === food.id)!;
+    expect(onlyFood.reduce((sum, r) => sum + r.spentMinor, 0n)).toBe(usage.spentMinor);
+  });
+
   it('reports usage, thresholds and a neutral projected overrun date', async () => {
     const { s, env, bbva, cat } = await setup();
     const budget = await s.budgets.createBudget(env.ctx, { name: 'Restaurantes', scope: 'CATEGORIES', categoryIds: [cat('Comida').id], amount: '4000', period: 'MONTHLY' });
