@@ -16,8 +16,6 @@
     <meta name="theme-color" content="#F7F5F0" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0B0D0E" media="(prefers-color-scheme: dark)" />
     <meta name="robots" content="noindex, nofollow" />
-    <!-- A message instead of a blank screen when the app cannot load (no connection). -->
-    <script src="/boot.js"></script>
     <style id="expo-reset">
       html,
       body {
@@ -40,6 +38,8 @@
     </style>
   </head>
   <body>
+    <!-- A message instead of a blank screen when the app cannot load (no connection); first in <body> so it can show at once. -->
+    <script src="/boot.js"></script>
     <noscript>Siena necesita JavaScript.</noscript>
     <div id="root"></div>
   </body>

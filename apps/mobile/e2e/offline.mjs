@@ -51,13 +51,27 @@ export default async function ({ page, shot, base }) {
   await page.route(/\/_expo\/static\/js\/web\/entry-.*\.js/, (route) => route.fulfill({ status: 404, body: '' }));
   await page.reload({ waitUntil: 'domcontentloaded' });
   await wait(2500);
-  await expectText('Siena está tardando en abrir', 'código no descargado');
+  await expectText('No se pudo abrir Siena', 'código no descargado');
   if ((await page.getByRole('button', { name: 'Reintentar' }).count()) === 0) throw new Error('falta «Reintentar»');
   await shot('of3-boot');
   // Retry once it can load: the app opens and the message goes away.
+  // «Reintentar» turns into a spinning wheel, still there after the reload until Siena opens.
   await page.unroute(/\/_expo\/static\/js\/web\/entry-.*\.js/);
-  await click('Reintentar', { wait: 5000 });
-  if ((await text()).includes('Siena está tardando en abrir')) throw new Error('el mensaje debería desaparecer al abrir');
+  await page.route(/\/_expo\/static\/js\/web\/entry-.*\.js/, async (route) => { await new Promise((r) => setTimeout(r, 6000)); await route.continue(); });
+  await page.getByRole('button', { name: 'Reintentar' }).click();
+  await wait(150);
+  await expectText('Reintentando…', 'la ruedita en el botón');
+  // After the reload, while the app's code is still downloading.
+  let seen = false;
+  for (let i = 0; i < 20 && !seen; i++) {
+    await wait(100);
+    seen = await page.evaluate(() => document.body.innerText.includes('Reintentando…')).catch(() => false);
+  }
+  if (!seen) throw new Error('la ruedita debería seguir después de recargar, mientras carga');
+  await shot('of4-retrying');
+  await page.unroute(/\/_expo\/static\/js\/web\/entry-.*\.js/);
+  await wait(6000);
+  if (/Reintentando|No se pudo abrir/.test(await text())) throw new Error('el mensaje debería desaparecer al abrir');
   await expectText('Últimos movimientos', 'la app abre al reintentar');
   console.log('offline ok');
 }
