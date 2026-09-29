@@ -1,4 +1,3 @@
-import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Platform, View } from 'react-native';
@@ -6,6 +5,7 @@ import { errorMessage } from '../data/errors';
 import { useData, useSession } from '../data/session';
 import type { RemoteUser } from '../features/shortcuts-relay';
 import { authCall, forgetDevice, remoteMe } from '../features/shortcuts-relay';
+import { CopyButton } from '../ui/copy-button';
 import { ConfirmSheet, Sheet, useToast } from '../ui/feedback';
 import { PasswordInput, passwordStrength, STRENGTH_LABELS } from '../ui/PasswordInput';
 import { Banner, Button, Card, Divider, EmptyState, Field, Input, ListItem, Loading, ProgressBar, Screen, SectionTitle, Text } from '../ui/primitives';
@@ -265,7 +265,6 @@ function PasswordSheet({ visible, onClose, onDone, email }: { visible: boolean; 
 }
 
 function TotpSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
-  const toast = useToast();
   const [setup, setSetup] = useState<{ secret: string; uri: string } | null>(null);
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
@@ -315,7 +314,7 @@ function TotpSheet({ visible, onClose }: { visible: boolean; onClose: () => void
               <Text key={c} style={{ fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace', fontVariant: ['tabular-nums'] }}>{c}</Text>
             ))}
           </Card>
-          <Button kind="secondary" label="Copiar códigos" onPress={() => void Clipboard.setStringAsync(codes.join('\n')).then(() => toast({ message: 'Códigos copiados' }))} />
+          <CopyButton text={codes.join('\n')} label="Copiar códigos" copiedLabel="Códigos copiados" />
           <Button label="Ya los guardé" onPress={close} />
         </>
       ) : setup ? (
@@ -325,7 +324,7 @@ function TotpSheet({ visible, onClose }: { visible: boolean; onClose: () => void
             <QrCode value={setup.uri} label="Código QR para la app de autenticación" />
           </View>
           <Text variant="caption" tone="muted">¿Estás en el mismo teléfono? Copia la clave y pégala en la app.</Text>
-          <Button kind="ghost" label="Copiar clave" onPress={() => void Clipboard.setStringAsync(setup.secret).then(() => toast({ message: 'Clave copiada' }))} />
+          <CopyButton kind="ghost" text={setup.secret} label="Copiar clave" copiedLabel="Clave copiada" />
           <Field label="2. Escribe el código de 6 dígitos que muestra la app">
             <Input value={code} onChangeText={setCode} keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode" placeholder="123456" accessibilityLabel="Código de verificación" maxLength={6} />
           </Field>

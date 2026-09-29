@@ -39,6 +39,11 @@ export default async function ({ page, shot, base, newDevice }) {
   await click(page, 'Aprobar', { exact: true, wait: 2000 });
   const invite = /https?:\/\/\S+#invite=sui_[A-Za-z0-9_-]{43}/.exec(await text(page))?.[0];
   if (!invite) throw new Error('aprobar debería mostrar el enlace de invitación');
+  // Copying confirms on the button itself (a toast would hide behind the sheet).
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base }).catch(() => undefined);
+  await click(page, 'Copiar enlace', { exact: true, wait: 800 });
+  if ((await page.getByRole('button', { name: 'Enlace copiado' }).count()) === 0) throw new Error('copiar debería confirmarse en el botón');
+  await shot('ar2b-copied');
 
   // The friend opens the link and creates his account.
   await friend.goto(invite.replace(/^https?:\/\/[^/]+/, base), { waitUntil: 'networkidle' });

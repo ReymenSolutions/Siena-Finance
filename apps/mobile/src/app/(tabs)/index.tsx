@@ -67,7 +67,6 @@ export default function Home() {
     };
   }, [day, month]);
   const isAdmin = useIsAdmin();
-  const palette = usePalette();
   const base = session.workspace.baseCurrency;
   const privacy = session.prefs.privacy;
   const exceeded = data ? data.overview.budgets.filter((u) => u.remainingMinor < 0n) : [];
@@ -82,8 +81,8 @@ export default function Home() {
           <SienaLogo size={44} />
           <View style={{ flex: 1 }}>
             <Text variant="caption" tone="muted">{greeting(new Date())}</Text>
-            {/* The server's administrators see their name in the theme's accent green (the + button's). */}
-            <Text variant="title" numberOfLines={1} style={isAdmin ? { color: palette.accent } : undefined}>{session.user?.displayName ?? 'Siena'}</Text>
+            {/* The server's administrators see their name in the theme's accent: in light, the green of amounts like Seguro para gastar; in dark, the accent lime. */}
+            <Text variant="title" numberOfLines={1} tone={isAdmin ? 'accent' : 'default'}>{session.user?.displayName ?? 'Siena'}</Text>
             {session.workspace.kind === 'SHARED' ? (
               <Pressable onPress={() => router.push('/spaces')} accessibilityRole="button" accessibilityLabel={`Espacio compartido ${session.workspace.name}. Cambiar de espacio`} hitSlop={8}>
                 <Text variant="caption" tone="accent" numberOfLines={1}>{session.workspace.name} · {session.ctx.role === 'VIEWER' ? 'solo lectura' : 'compartido'} ›</Text>

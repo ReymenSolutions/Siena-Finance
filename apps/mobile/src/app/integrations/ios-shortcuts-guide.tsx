@@ -1,10 +1,9 @@
-import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Platform, Text as RNText, View } from 'react-native';
 import { ShortcutIllustration, shortcutMocks } from '../../features/shortcut-illustrations';
 import { shortcutInstallUrl, transactionsEndpoint } from '../../features/shortcuts-relay';
-import { useToast } from '../../ui/feedback';
+import { CopyButton } from '../../ui/copy-button';
 import { Banner, Button, Card, Row, Screen, SectionTitle, Text } from '../../ui/primitives';
 import { radius, space, usePalette } from '../../ui/theme';
 
@@ -42,7 +41,6 @@ function Step({ n, title, mock, children }: { n: number; title: string; mock: Re
 /** Step-by-step guide to create the Apple Pay automation (and the manual «Gasto rápido» shortcut). */
 export default function IosShortcutsGuide() {
   const p = usePalette();
-  const toast = useToast();
   const trigger = iosTrigger();
   const [endpoint, setEndpoint] = useState<string | null>(null);
   const [installUrl, setInstallUrl] = useState<string | null>(null);
@@ -50,10 +48,6 @@ export default function IosShortcutsGuide() {
     void transactionsEndpoint().then(setEndpoint);
     void shortcutInstallUrl().then(setInstallUrl);
   }, []);
-  const copy = async (text: string, what: string) => {
-    await Clipboard.setStringAsync(text);
-    toast({ message: `${what} copiado` });
-  };
   const mocks = shortcutMocks(trigger.name, endpoint);
   const mono = { fontFamily: 'monospace', fontSize: 12, color: p.text } as const;
 
@@ -102,7 +96,7 @@ export default function IosShortcutsGuide() {
         <Text variant="caption" tone="muted">Método: POST · Cuerpo: JSON</Text>
         <Text variant="caption" tone="muted">URL:</Text>
         <RNText selectable style={mono}>{endpoint ?? 'https://siena.tu-dominio/api/shortcuts/v1/transactions'}</RNText>
-        {endpoint ? <Button kind="secondary" label="Copiar URL" onPress={() => void copy(endpoint, 'URL')} /> : null}
+        {endpoint ? <CopyButton text={endpoint} label="Copiar URL" copiedLabel="URL copiada" /> : null}
         <Text variant="caption" tone="muted">Encabezado: Authorization = Bearer «tu token» (el que copiaste al conectar).</Text>
         <Text variant="caption" tone="muted">Cuerpo:</Text>
         <View style={{ backgroundColor: p.surface2, borderRadius: radius.md, padding: space.md }}>

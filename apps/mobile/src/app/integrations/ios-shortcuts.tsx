@@ -26,6 +26,7 @@ import {
   syncInbox,
   transactionsEndpoint,
 } from '../../features/shortcuts-relay';
+import { CopyButton } from '../../ui/copy-button';
 import { ConfirmSheet, Sheet, useToast } from '../../ui/feedback';
 import { Icon } from '../../ui/Icon';
 import { Banner, Button, Card, Divider, Field, Input, Loading, Row, Screen, SectionTitle, Text, Toggle } from '../../ui/primitives';
@@ -442,16 +443,16 @@ function TokenSheet({ issued, installUrl, onClose }: { issued: IssuedToken | nul
           <Text variant="caption" tone="muted">
             Atajos te pedirá el token al instalar: pégalo después de «Bearer ». Después crea la automatización «Wallet» como dice la guía (Diccionario + Ejecutar atajo).
           </Text>
-          <Button kind="secondary" label="Solo copiar token" onPress={() => issued && void copy(issued.token, 'Token')} />
+          <CopyButton text={issued?.token ?? ''} label="Solo copiar token" copiedLabel="Token copiado" />
         </>
       ) : (
-        <Button label="Copiar token" onPress={() => issued && void copy(issued.token, 'Token')} />
+        <CopyButton kind="primary" text={issued?.token ?? ''} label="Copiar token" copiedLabel="Token copiado" />
       )}
       {endpoint ? (
         <>
           <Text variant="caption" tone="muted">Dirección para «Obtener contenido de URL»:</Text>
           <RNText selectable style={{ fontFamily: 'monospace', fontSize: 12, color: p.textMuted }}>{endpoint}</RNText>
-          <Button kind="secondary" label="Copiar dirección" onPress={() => void copy(endpoint, 'Dirección')} />
+          <CopyButton text={endpoint} label="Copiar dirección" copiedLabel="Dirección copiada" />
         </>
       ) : null}
       <Button

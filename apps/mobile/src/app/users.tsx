@@ -1,4 +1,3 @@
-import * as Clipboard from 'expo-clipboard';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Share, View } from 'react-native';
@@ -8,6 +7,7 @@ import { useData, useReady } from '../data/session';
 import { SavedFiltersBar, useSavedFilters } from '../features/saved-filters';
 import type { RemoteUser } from '../features/shortcuts-relay';
 import { authCall } from '../features/shortcuts-relay';
+import { CopyButton } from '../ui/copy-button';
 import { ConfirmSheet, Sheet, useToast } from '../ui/feedback';
 import { Banner, Button, Card, Chip, ChipGroup, Divider, EmptyState, Field, Input, ListItem, Loading, Row, Screen, Segmented, Text } from '../ui/primitives';
 import { space, usePalette } from '../ui/theme';
@@ -193,7 +193,7 @@ export default function Users() {
         <Card>
           <Text variant="caption">{link?.url}</Text>
         </Card>
-        <Button kind="secondary" label="Copiar enlace" onPress={() => void Clipboard.setStringAsync(link?.url ?? '').then(() => toast({ message: 'Enlace copiado' }))} />
+        <CopyButton text={link?.url ?? ''} label="Copiar enlace" copiedLabel="Enlace copiado" />
         <Button kind="ghost" label="Compartir…" onPress={() => void Share.share({ message: link?.url ?? '' }).catch(() => undefined)} />
       </Sheet>
     </Screen>

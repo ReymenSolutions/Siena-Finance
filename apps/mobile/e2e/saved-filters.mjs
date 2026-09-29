@@ -22,6 +22,15 @@ export default async function ({ page, shot, base }) {
   const plain = await page.getByText('Balance disponible', { exact: false }).first().evaluate((el) => getComputedStyle(el).color);
   await shot('sf1-greeting');
   if (color === plain || color === 'rgb(0, 0, 0)') throw new Error(`el nombre del admin debería ir en color de acento: ${color}`);
+  // Light: the accent green of amounts (#587300, like Seguro para gastar); dark: the accent lime (#AFFF2F).
+  if (color !== 'rgb(88, 115, 0)') throw new Error(`en tema claro el nombre debería ser #587300: ${color}`);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.reload({ waitUntil: 'networkidle' }); await wait(3000);
+  const dark = await page.getByText('Administrador', { exact: true }).first().evaluate((el) => getComputedStyle(el).color);
+  await shot('sf1b-greeting-dark');
+  if (dark !== 'rgb(175, 255, 47)') throw new Error(`en tema oscuro el nombre debería ser #AFFF2F: ${dark}`);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.reload({ waitUntil: 'networkidle' }); await wait(3000);
 
   // Two expenses: one this month, one in an earlier month.
   const d = new Date();

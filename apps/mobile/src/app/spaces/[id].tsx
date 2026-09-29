@@ -8,6 +8,7 @@ import { useData, useReady } from '../../data/session';
 import type { SpaceMember, SpaceRole } from '../../features/spaces';
 import { createInvite, leaveSharedSpace, removeMember, setMemberRole, spaceMembers } from '../../features/spaces';
 import { syncState } from '../../features/sync';
+import { CopyButton } from '../../ui/copy-button';
 import { ConfirmSheet, hapticSuccess, useToast } from '../../ui/feedback';
 import { QrCode } from '../../ui/QrCode';
 import { Banner, Button, Card, Divider, ListItem, Loading, Row, Screen, SectionTitle, Segmented, Text } from '../../ui/primitives';
@@ -99,7 +100,7 @@ export default function SpaceDetail() {
               <Text variant="caption" tone="muted">Si están juntos, que escanee este código desde Unirme con una invitación:</Text>
               <QrCode value={invite.code} label="Código QR de la invitación" />
               <Text variant="caption">{invite.message}</Text>
-              <Button kind="secondary" label="Copiar invitación" onPress={() => void Clipboard.setStringAsync(invite.message).then(() => toast({ message: 'Invitación copiada' }))} />
+              <CopyButton text={invite.message} label="Copiar invitación" copiedLabel="Invitación copiada" />
             </>
           ) : null}
         </Card>
