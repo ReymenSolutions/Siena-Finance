@@ -71,6 +71,18 @@ describe('relay: Shortcut transactions', () => {
     });
   });
 
+  it('1b. the installable Shortcut sends only amount and merchant: the relay names the event', async () => {
+    const r = await start();
+    const device = await r.pair();
+    const { token } = await r.connect(device);
+    const res = await r.purchase(token, { amount: '$89.50', merchant: 'Starbucks', paymentMethod: 'APPLE_PAY' });
+    expect(res.status).toBe(202);
+    expect(String(res.body.eventId)).toMatch(/^srv-/);
+    // Two taps of the same amount are two purchases (the phone still merges an accidental double run).
+    expect((await r.purchase(token, { amount: '$89.50', merchant: 'Starbucks' })).status).toBe(202);
+    expect((await r.inbox(device)).map((e) => e.payload.amount)).toEqual(['89.50', '89.50']);
+  });
+
   it('2. invalid or malformed tokens are rejected', async () => {
     const r = await start();
     await r.connect(await r.pair());
@@ -96,7 +108,7 @@ describe('relay: Shortcut transactions', () => {
     const r = await start();
     const device = await r.pair();
     const { token } = await r.connect(device);
-    for (const body of [{ eventId: 'evt-000000005', amount: 'abc' }, { eventId: 'evt-000000005', amount: -3 }, { eventId: 'evt-000000005', amount: 5_000_000 }, { amount: 10 }, { eventId: 'x', amount: 10 }, {}]) {
+    for (const body of [{ eventId: 'evt-000000005', amount: 'abc' }, { eventId: 'evt-000000005', amount: -3 }, { eventId: 'evt-000000005', amount: 5_000_000 }, { merchant: 'Sin monto' }, { eventId: 'x', amount: 10 }, {}]) {
       const res = await r.purchase(token, body);
       expect(res.status).toBe(422);
       expect(res.body.ok).toBe(false);

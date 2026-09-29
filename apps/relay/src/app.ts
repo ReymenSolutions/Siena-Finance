@@ -408,6 +408,8 @@ export function createRelay(options: RelayOptions) {
     if (path === `${PREFIX}/transactions` && method === 'POST') {
       const integration = authShortcut(req);
       const body = await readJson(req);
+      // The installable Shortcut sends only amount and merchant: the relay names the event.
+      if (body && typeof body === 'object' && !Array.isArray(body) && (body as Record<string, unknown>).eventId === undefined) (body as Record<string, unknown>).eventId = `srv-${newId()}`;
       let event;
       try {
         event = parseShortcutEvent(body, { now: now(), ...(options.maxAmount ? { maxAmount: options.maxAmount } : {}) });
