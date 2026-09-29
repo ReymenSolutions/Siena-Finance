@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AddMenu } from '../../features/add-menu';
+import type { TourTargetId } from '../../features/tour';
+import { TourTarget } from '../../features/tour';
 import type { IconName } from '../../ui/Icon';
 import { Icon } from '../../ui/Icon';
 import { Text } from '../../ui/primitives';
@@ -26,9 +28,8 @@ function TabBar({ state, navigation }: BottomTabBarProps) {
     const focused = state.index === index;
     const tab = TABS[name]!;
     const color = focused ? p.accentInk : p.textMuted;
-    return (
+    const button = (
       <Pressable
-        key={name}
         accessibilityRole="tab"
         aria-selected={focused}
         accessibilityLabel={tab.label}
@@ -38,6 +39,12 @@ function TabBar({ state, navigation }: BottomTabBarProps) {
         <Icon name={tab.icon} color={color} />
         <Text variant="caption" style={{ color, fontSize: 11 }}>{tab.label}</Text>
       </Pressable>
+    );
+    const target: TourTargetId | null = name === 'movements' || name === 'budget' || name === 'more' ? name : null;
+    return (
+      <View key={name} style={{ flex: 1 }}>
+        {target ? <TourTarget id={target}>{button}</TourTarget> : button}
+      </View>
     );
   };
   const [first, second, third, fourth] = routes.map((r) => r.name);
@@ -57,27 +64,28 @@ function TabBar({ state, navigation }: BottomTabBarProps) {
         {first ? item(first) : null}
         {second ? item(second) : null}
         <View style={{ flex: 1, alignItems: 'center' }}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Registrar movimiento"
-            onPress={() => setMenu(true)}
-            style={({ pressed }) => ({
-              width: 58,
-              height: 58,
-              borderRadius: 29,
-              backgroundColor: pressed ? p.accentPressed : p.accent,
-              alignItems: 'center',
-              justifyContent: 'center',
-              marginTop: -22,
-              shadowColor: '#000',
-              shadowOpacity: 0.18,
-              shadowRadius: 10,
-              shadowOffset: { width: 0, height: 4 },
-              elevation: 6,
-            })}
-          >
-            <Icon name="plus" color={p.accentText} size={28} strokeWidth={2.4} />
-          </Pressable>
+          <TourTarget id="add" style={{ marginTop: -22 }}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Registrar movimiento"
+              onPress={() => setMenu(true)}
+              style={({ pressed }) => ({
+                width: 58,
+                height: 58,
+                borderRadius: 29,
+                backgroundColor: pressed ? p.accentPressed : p.accent,
+                alignItems: 'center',
+                justifyContent: 'center',
+                shadowColor: '#000',
+                shadowOpacity: 0.18,
+                shadowRadius: 10,
+                shadowOffset: { width: 0, height: 4 },
+                elevation: 6,
+              })}
+            >
+              <Icon name="plus" color={p.accentText} size={28} strokeWidth={2.4} />
+            </Pressable>
+          </TourTarget>
         </View>
         {third ? item(third) : null}
         {fourth ? item(fourth) : null}

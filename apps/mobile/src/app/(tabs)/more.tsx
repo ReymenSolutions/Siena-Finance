@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { Linking, View } from 'react-native';
 import { DEV_INSTAGRAM } from '../../features/legal';
+import { useTour } from '../../features/tour';
 import type { IconName } from '../../ui/Icon';
 import { Icon } from '../../ui/Icon';
 import { Card, Divider, ListItem, Screen, SectionTitle, Text } from '../../ui/primitives';
@@ -27,6 +28,7 @@ const ITEMS: { label: string; icon: IconName; href?: string; soon?: string }[] =
 
 export default function More() {
   const p = usePalette();
+  const tour = useTour();
   return (
     <Screen title="Más">
       <Card>
@@ -42,6 +44,17 @@ export default function More() {
             />
           </View>
         ))}
+      </Card>
+      <Card>
+        <ListItem
+          title="Conoce Siena"
+          subtitle="Recorrido rápido por la pantalla de inicio"
+          leading={<Icon name="spark" color={p.accentInk} />}
+          onPress={() => {
+            router.navigate('/' as never);
+            tour?.replay();
+          }}
+        />
       </Card>
       <SectionTitle title="Legal" />
       <Card>

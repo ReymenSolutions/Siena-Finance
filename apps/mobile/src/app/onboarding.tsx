@@ -17,6 +17,7 @@ import { useSession } from '../data/session';
 import { MoneyInput } from '../ui/money';
 import { Banner, Button, Chip, ChipGroup, Field, Input, Row, Screen, Text, Toggle } from '../ui/primitives';
 import { space } from '../ui/theme';
+import { markTourPending } from '../features/tour';
 
 const CURRENCIES = ['MXN', 'USD', 'EUR'];
 
@@ -135,6 +136,8 @@ export default function Onboarding() {
         await s.settings.updateSettings(ctx, { defaultAccountId: main.id });
       });
       if (lockOn) session.setPref('lockEnabled', true);
+      // A new account: the guided tour of the home screen waits for it.
+      markTourPending();
       router.replace('/');
     } catch (e) {
       setError(errorMessage(e));

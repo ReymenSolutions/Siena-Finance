@@ -15,6 +15,7 @@ import { AccountSyncAgent } from "../features/account-sync-agent";
 import { AppRefreshProvider } from "../features/app-refresh";
 import { NotificationPopups } from "../features/notifications";
 import { OfflineBar } from "../features/offline";
+import { TourProvider } from "../features/tour";
 import { ToastProvider } from "../ui/feedback";
 import { Button, Text } from "../ui/primitives";
 import { SienaLoader } from "../ui/SienaLoader";
@@ -88,6 +89,7 @@ function Gate() {
       <StatusBar style={p.scheme === "dark" ? "light" : "dark"} />
       <ToastProvider>
         <AppRefreshProvider>
+          <TourProvider>
           <Stack
             screenOptions={{
               headerShown: false,
@@ -118,6 +120,7 @@ function Gate() {
               />
             ))}
           </Stack>
+          </TourProvider>
         </AppRefreshProvider>
         <NotificationPopups />
         <OfflineBar />

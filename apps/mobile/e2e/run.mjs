@@ -30,6 +30,8 @@ const newDevice = async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, colorScheme: scheme, ...(httpCredentials ? { httpCredentials } : {}) });
   // SIENA_E2E_HEADERS='{"X-Forwarded-Proto":"https"}': what the VPS proxy would add (docker test stack).
   if (process.env.SIENA_E2E_HEADERS) await context.setExtraHTTPHeaders(JSON.parse(process.env.SIENA_E2E_HEADERS));
+  // The first-run guided tour covers the screen: only the flows that test it (`export const tour = true`) see it.
+  if (!flow.tour) await context.addInitScript(() => { globalThis.__sienaSkipTour = true; });
   const p = await context.newPage();
   devices.push(p);
   p.on('pageerror', (e) => errors.push(e.message));
@@ -39,12 +41,13 @@ const newDevice = async () => {
   if (process.env.E2E_DEBUG) p.on('console', (m) => console.log(`[${m.type()}]`, m.text()));
   return p;
 };
+const flow = await import(pathToFileURL(script).href);
 const page = await newDevice();
 const shot = async (name, target = page) => {
   await target.waitForTimeout(600);
   await target.screenshot({ path: `${outDir}/${name}.png` });
 };
-const { default: run } = await import(pathToFileURL(script).href);
+const { default: run } = flow;
 let failed = false;
 try {
   await run({ page, shot, base, newDevice });

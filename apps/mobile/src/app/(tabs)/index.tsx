@@ -1,5 +1,5 @@
 import { startOfMonth, summarizeGoals, summarizeLoans, summarizeReceivables } from '@siena/domain';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { router } from 'expo-router';
 import { Pressable, View } from 'react-native';
 import { formatRelative, greeting } from '../../data/format';
@@ -11,6 +11,7 @@ import { buildLookups, today } from '../../features/lookups';
 import { BalanceCard, PeriodSelector, SafeToSpendCard } from '../../features/home-summary';
 import { useMarketAutoRefresh } from '../../features/market';
 import { NotificationBell } from '../../features/notifications';
+import { TourTarget, useTour } from '../../features/tour';
 import { TransactionRow } from '../../features/rows';
 import type { IconName } from '../../ui/Icon';
 import { Icon } from '../../ui/Icon';
@@ -67,6 +68,12 @@ export default function Home() {
     };
   }, [day, month]);
   const isAdmin = useIsAdmin();
+  // First time after creating the account: the guided tour of this screen.
+  const tour = useTour();
+  const ready = !!data?.overview.hasAccounts;
+  useEffect(() => {
+    if (ready) tour?.startIfPending();
+  }, [ready, tour]);
   const base = session.workspace.baseCurrency;
   const privacy = session.prefs.privacy;
   const exceeded = data ? data.overview.budgets.filter((u) => u.remainingMinor < 0n) : [];
@@ -91,12 +98,16 @@ export default function Home() {
           </View>
         </Row>
         <Row gap={0}>
-          <NotificationBell />
-          <IconButton
-            icon={privacy === 'normal' ? 'eye' : 'eyeOff'}
-            label={`Privacidad: ${privacy === 'normal' ? 'normal' : privacy === 'amounts' ? 'montos ocultos' : 'completa'}. Cambiar`}
-            onPress={() => session.setPref('privacy', NEXT_PRIVACY[privacy])}
-          />
+          <TourTarget id="bell">
+            <NotificationBell />
+          </TourTarget>
+          <TourTarget id="privacy">
+            <IconButton
+              icon={privacy === 'normal' ? 'eye' : 'eyeOff'}
+              label={`Privacidad: ${privacy === 'normal' ? 'normal' : privacy === 'amounts' ? 'montos ocultos' : 'completa'}. Cambiar`}
+              onPress={() => session.setPref('privacy', NEXT_PRIVACY[privacy])}
+            />
+          </TourTarget>
           <IconButton icon="gear" label="Configuración" onPress={() => router.push('/settings')} />
         </Row>
       </Row>
@@ -113,8 +124,12 @@ export default function Home() {
       ) : (
         <>
           <PeriodSelector month={month} onChange={setMonth} earliest={data.period.earliestMonth} latest={data.period.latestMonth} />
-          <BalanceCard o={data.period} />
-          <SafeToSpendCard o={data.period} />
+          <TourTarget id="balance">
+            <BalanceCard o={data.period} />
+          </TourTarget>
+          <TourTarget id="safe">
+            <SafeToSpendCard o={data.period} />
+          </TourTarget>
           {data.overview.investments.portfolios.length > 0 ? <InvestmentsCard inv={data.overview.investments} total={data.overview.netWorth.groups.INVESTMENTS} base={base} /> : null}
 
           <Attention
