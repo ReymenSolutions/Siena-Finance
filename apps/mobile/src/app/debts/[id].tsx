@@ -7,6 +7,7 @@ import { errorMessage } from '../../data/errors';
 import { formatDay, formatLongDate } from '../../data/format';
 import { useData, useReady } from '../../data/session';
 import { AutoContributions } from '../../features/auto-contributions';
+import { ConsiderInBudgets } from '../../features/budget-plan';
 import { LoanRateFields, rateText } from '../../features/loan-rate';
 import { buildLookups, today } from '../../features/lookups';
 import type { MoveMoneyValues } from '../../features/move-money';
@@ -132,6 +133,7 @@ export default function DebtDetail() {
         </Row>
       ) : null}
       {l ? <Button kind="ghost" label="Igualar al saldo de mi banco" onPress={() => setAction('bank')} /> : null}
+      {l && !l.paidOff ? <ConsiderInBudgets commitmentKey={`loan:${account.id}`} name={account.name} /> : null}
       {l && !l.paidOff ? (
         <AutoContributions account={account} rules={data.rules} accounts={data.accounts} suggestedAmountMinor={l.installmentMinor} startOn={l.nextPaymentOn} kind="loan" />
       ) : null}

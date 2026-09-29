@@ -537,6 +537,14 @@ ALTER TABLE shortcut_integrations ADD COLUMN card_accounts TEXT NOT NULL DEFAULT
 ALTER TABLE transaction_imports ADD COLUMN card_name TEXT;
 `,
   },
+  {
+    version: 11,
+    name: 'budget_plan',
+    sql: `
+-- «Recomendar presupuesto»: {"mode":"FULL","savingsBps":1000,"excluded":["loan:…"]} (synced with the account).
+ALTER TABLE workspace_settings ADD COLUMN budget_plan TEXT NOT NULL DEFAULT '{}';
+`,
+  },
 ];
 
 export function migrate(db: SqlDriver, migrations: readonly Migration[] = MIGRATIONS): number[] {

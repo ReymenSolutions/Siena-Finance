@@ -27,6 +27,7 @@ export * from './ledger/transaction-service';
 export * from './ledger/quick-expense';
 export * from './budgets/model';
 export * from './budgets/engine';
+export * from './budgets/recommend';
 export * from './budgets/service';
 export * from './recurring/model';
 export * from './recurring/engine';

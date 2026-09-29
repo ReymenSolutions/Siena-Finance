@@ -276,6 +276,9 @@ const settingsSchema = z.object({
   workspaceId: id,
   protectedReserveMinor: big,
   defaultAccountId: nullableId,
+  budgetPlan: z
+    .object({ mode: z.enum(['FULL', 'INCOME_ONLY']), savingsBps: z.number().int().min(0).max(9000), excluded: z.array(z.string().max(80)).max(200) })
+    .default({ mode: 'FULL', savingsBps: 1000, excluded: [] }),
   ...sync,
 });
 

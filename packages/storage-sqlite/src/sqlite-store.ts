@@ -223,6 +223,7 @@ const SETTINGS = spec<WorkspaceSettings>('workspace_settings', [
   ['workspaceId', 'workspace_id', 'text'],
   ['protectedReserveMinor', 'protected_reserve_minor', 'money'],
   ['defaultAccountId', 'default_account_id', 'text'],
+  ['budgetPlan', 'budget_plan', 'object'],
 ]);
 const AUDIT: TableSpec<AuditEvent> = {
   table: 'audit_events',

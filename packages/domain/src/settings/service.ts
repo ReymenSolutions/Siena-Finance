@@ -14,11 +14,13 @@ import { amountField, currencyField, localDateField } from '../shared/schemas';
 import { newSyncMetadata } from '../shared/sync';
 import { parseInput } from '../shared/validation';
 import type { ExchangeRate, WorkspaceSettings } from './model';
+import { DEFAULT_BUDGET_PLAN, normalizeBudgetPlan } from '../budgets/recommend';
 
 const settingsInput = z
   .object({
     protectedReserve: amountField,
     defaultAccountId: z.string().nullable(),
+    budgetPlan: z.object({ mode: z.enum(['FULL', 'INCOME_ONLY']).optional(), savingsBps: z.number().int().min(0).max(9000).optional(), excluded: z.array(z.string().max(80)).max(200).optional() }),
   })
   .partial();
 
@@ -34,11 +36,13 @@ export class SettingsService {
   async getSettings(ctx: AccessContext): Promise<WorkspaceSettings> {
     requireScope(ctx, 'accounts:read');
     const existing = await this.deps.store.forWorkspace(ctx).settings.get();
+    if (existing) return { ...existing, budgetPlan: normalizeBudgetPlan(existing.budgetPlan) };
     return (
-      existing ?? {
+      {
         workspaceId: ctx.workspaceId,
         protectedReserveMinor: 0n,
         defaultAccountId: null,
+        budgetPlan: DEFAULT_BUDGET_PLAN,
         ...newSyncMetadata(this.deps.clock),
       }
     );
@@ -55,6 +59,11 @@ export class SettingsService {
     if (data.defaultAccountId !== undefined) {
       patch.defaultAccountId = data.defaultAccountId ? (await requireAccount(repos, data.defaultAccountId)).id : null;
     }
+    if (data.budgetPlan !== undefined) patch.budgetPlan = normalizeBudgetPlan({
+        mode: data.budgetPlan.mode ?? current.budgetPlan.mode,
+        savingsBps: data.budgetPlan.savingsBps ?? current.budgetPlan.savingsBps,
+        excluded: data.budgetPlan.excluded ?? current.budgetPlan.excluded,
+      });
     const updated = touch(current, this.deps.clock, patch);
     await repos.settings.save(updated);
     await recordAudit(this.deps, ctx, repos, 'UPDATE', 'settings', ctx.workspaceId);

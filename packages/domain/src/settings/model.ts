@@ -1,3 +1,4 @@
+import type { BudgetPlanPrefs } from '../budgets/recommend';
 import type { LocalDate } from '../shared/dates';
 import type { AccountId, ExchangeRateId, WorkspaceId } from '../shared/ids';
 import type { CurrencyCode } from '../shared/money';
@@ -9,6 +10,8 @@ export interface WorkspaceSettings extends SyncMetadata {
   /** "Reserva mínima protegida" subtracted from Disponible para gastar (spec §11). */
   readonly protectedReserveMinor: bigint;
   readonly defaultAccountId: AccountId | null;
+  /** «Recomendar presupuesto»: mode, savings share and commitments left out (synced with the account). */
+  readonly budgetPlan: BudgetPlanPrefs;
 }
 
 /**

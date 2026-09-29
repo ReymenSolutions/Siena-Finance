@@ -31,17 +31,21 @@ export default function Budgets() {
       {!data ? (
         <Loading />
       ) : data.usages.length === 0 ? (
-        <EmptyState
-          title="Sin presupuestos"
-          message="Define un límite global o por categoría. Un presupuesto global también limita tu Seguro para gastar."
-          action={{ label: 'Crear presupuesto', onPress: () => router.push('/budget/new') }}
-        />
+        <>
+          <EmptyState
+            title="Sin presupuestos"
+            message="Define un límite global o por categoría. Un presupuesto global también limita tu Seguro para gastar."
+            action={{ label: 'Recomendar presupuesto', onPress: () => router.push('/budget/recommend' as never) }}
+          />
+          <Button kind="secondary" icon="plus" label="Crear a mano" onPress={() => router.push('/budget/new')} />
+        </>
       ) : (
         <>
           {data.usages.map((u) => (
             <BudgetCard key={u.budget.id} usage={u} baseCurrency={session.workspace.baseCurrency} />
           ))}
           <WhereItGoes usages={data.usages} breakdown={data.breakdown} categories={data.categories} base={session.workspace.baseCurrency} />
+          <Button kind="secondary" icon="spark" label="Recomendar presupuesto" onPress={() => router.push('/budget/recommend' as never)} />
           <Button kind="secondary" icon="plus" label="Nuevo presupuesto" onPress={() => router.push('/budget/new')} />
           <Text variant="caption" tone="faint">Los gastos se cuentan en tu moneda principal; los reembolsos restan del gasto.</Text>
         </>
