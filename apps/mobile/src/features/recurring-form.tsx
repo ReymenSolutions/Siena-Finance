@@ -123,7 +123,8 @@ export function RecurringForm({ existing, fromTransaction, preset }: { existing?
         <DatePicker value={startOn} onChange={setStartOn} today={day} />
       </Field>
       <Field label={type === 'TRANSFER' ? 'Desde' : 'Cuenta'}>
-        <AccountPicker accounts={data.accounts} value={accountId} onChange={setAccountId} />
+        {/* Transfers can also start at «Me deben»: someone who pays you back on a schedule. */}
+        <AccountPicker accounts={data.accounts} value={accountId} onChange={setAccountId} withPurpose={type === 'TRANSFER'} />
       </Field>
       {type === 'TRANSFER' ? (
         <Field label="Hacia">

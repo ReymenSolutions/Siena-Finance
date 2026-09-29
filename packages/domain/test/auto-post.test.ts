@@ -37,6 +37,31 @@ describe('aportaciones automáticas (descuento por nómina)', () => {
     expect(n.filter((x) => x.title.includes('registrado automáticamente'))).toHaveLength(2);
   });
 
+  it('someone who owes you: charged to your card each month and paid back at month end, both by themselves', async () => {
+    const e = await createTestEnv({ now: '2026-09-29T18:00:00.000Z' });
+    const card = await e.services.accounts.createAccount(e.ctx, { name: 'Tarjeta', type: 'CREDIT_CARD', currency: 'MXN', openingBalance: '0' });
+    const lance = await e.services.accounts.createAccount(e.ctx, { name: 'Lance', type: 'OTHER', currency: 'MXN', purpose: 'RECEIVABLE', openingBalance: '0' });
+    // Claude on your card for him (the 5th) and his payment onto the card (last day of the month).
+    await e.services.recurring.createRule(e.ctx, {
+      name: 'Claude de Lance', type: 'TRANSFER', amount: '400', accountId: card.id, destinationAccountId: lance.id, frequency: 'MONTHLY', startOn: '2026-10-05', autoPost: true,
+    });
+    await e.services.recurring.createRule(e.ctx, {
+      name: 'Lance me paga', type: 'TRANSFER', amount: '400', accountId: lance.id, destinationAccountId: card.id, frequency: 'MONTHLY', dayOfMonth: 'LAST', startOn: '2026-10-31', autoPost: true,
+    });
+    const balances = async () => {
+      const snap = await e.services.finance.snapshot(e.ctx);
+      const v = e.services.finance.valuations(snap);
+      return { card: v.find((x) => x.account.id === card.id)!.totalMinor, lance: v.find((x) => x.account.id === lance.id)!.totalMinor };
+    };
+    await e.services.recurring.postDue(e.ctx, '2026-10-06');
+    expect(await balances()).toEqual({ card: -40_000n, lance: 40_000n });
+    await e.services.recurring.postDue(e.ctx, '2026-10-31');
+    expect(await balances()).toEqual({ card: 0n, lance: 0n });
+    // It is not spending: no budget or expense total sees it.
+    const snap = await e.services.finance.snapshot(e.ctx);
+    expect(snap.transactions.every((t) => t.type === 'TRANSFER')).toBe(true);
+  });
+
   it('never back-fills the past, and a deleted payment is not recreated', async () => {
     const e = await env();
     const late = await e.services.recurring.createRule(e.ctx, {
