@@ -16,7 +16,7 @@ export default async function ({ page, shot, base }) {
   await click(page, 'Empezar', { wait: 2500 });
 
   await click(page, 'Registrar movimiento', { exact: true, wait: 1200 });
-  for (const label of ['Deudas', 'Inversiones']) {
+  for (const label of ['Cuentas', 'Deudas', 'Inversiones']) {
     if ((await page.getByRole('button', { name: label, exact: true }).count()) === 0) throw new Error(`falta «${label}» en el menú +`);
   }
   if ((await page.getByRole('button', { name: 'Me deben', exact: true }).count()) > 0) throw new Error('«Me deben» ya no debería estar en el menú por defecto');
@@ -27,5 +27,16 @@ export default async function ({ page, shot, base }) {
   await click(page, 'Registrar movimiento', { exact: true, wait: 1200 });
   await click(page, 'Inversiones', { exact: true, wait: 2000 });
   if (!page.url().includes('/investments')) throw new Error(`Inversiones debería abrir inversiones: ${page.url()}`);
+  await page.goto(`${base}/`, { waitUntil: 'networkidle' }); await wait(page, 2500);
+  await click(page, 'Registrar movimiento', { exact: true, wait: 1200 });
+  await click(page, 'Cuentas', { exact: true, wait: 2000 });
+  if (!/\/accounts\/?$/.test(new URL(page.url()).pathname)) throw new Error(`Cuentas debería abrir tus cuentas: ${page.url()}`);
+  // Hidden on purpose, it stays hidden (not added back).
+  await page.goto(`${base}/add-menu-settings`, { waitUntil: 'networkidle' }); await wait(page, 1500);
+  await page.getByLabel('Mostrar Cuentas').first().click(); await wait(page, 800);
+  await page.reload({ waitUntil: 'networkidle' }); await wait(page, 2500);
+  await page.goto(`${base}/`, { waitUntil: 'networkidle' }); await wait(page, 2500);
+  await click(page, 'Registrar movimiento', { exact: true, wait: 1200 });
+  if ((await page.getByRole('button', { name: 'Cuentas', exact: true }).count()) > 0) throw new Error('«Cuentas» oculta no debería volver al menú');
   console.log('add-menu-shortcuts ok');
 }

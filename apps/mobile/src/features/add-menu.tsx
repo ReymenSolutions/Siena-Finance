@@ -19,6 +19,7 @@ export const ADD_ACTIONS: readonly AddAction[] = [
   { id: 'expense', label: 'Gasto', glyph: '−', href: '/expense/new' },
   { id: 'income', label: 'Ingreso', glyph: '+', href: '/income/new' },
   { id: 'transfer', label: 'Transferencia', glyph: '⇄', href: '/transfer/new' },
+  { id: 'accounts', label: 'Cuentas', glyph: 'icon:bank', href: '/accounts' },
   { id: 'debts', label: 'Deudas', glyph: 'icon:wallet', href: '/debts' },
   { id: 'investments', label: 'Inversiones', glyph: 'icon:trend', href: '/investments' },
   { id: 'lend', label: 'Me deben', glyph: '↩', href: '/debts/new?kind=RECEIVABLE' },
@@ -34,7 +35,10 @@ export const ADD_ACTIONS: readonly AddAction[] = [
 ];
 
 /** Default layout (spec §7). Dividendo is available but not shown by default. */
-export const DEFAULT_ADD_MENU = ['quickExpense', 'expense', 'income', 'transfer', 'debts', 'investments', 'buy', 'sell', 'quick', 'frequent', 'voice', 'receipt'];
+export const DEFAULT_ADD_MENU = ['quickExpense', 'expense', 'income', 'transfer', 'accounts', 'debts', 'investments', 'buy', 'sell', 'quick', 'frequent', 'voice', 'receipt'];
+
+/** Saved with the menu when «Cuentas» is hidden, so it is not added back. */
+const HIDDEN_ACCOUNTS = '~accounts';
 
 /**
  * A saved menu from before «Deudas» and «Inversiones» existed: where «Me deben»
@@ -44,9 +48,18 @@ export const DEFAULT_ADD_MENU = ['quickExpense', 'expense', 'income', 'transfer'
 export function addMenuOrder(saved: readonly string[] | null): string[] {
   if (!saved) return DEFAULT_ADD_MENU;
   const i = saved.indexOf('lend');
-  if (i < 0 || saved.includes('debts')) return [...saved];
-  const extra = ['debts', ...(saved.includes('investments') ? [] : ['investments'])];
-  return [...saved.slice(0, i), ...extra, ...saved.slice(i + 1)];
+  let order = i < 0 || saved.includes('debts') ? [...saved] : [...saved.slice(0, i), 'debts', ...(saved.includes('investments') ? [] : ['investments']), ...saved.slice(i + 1)];
+  // «Cuentas» arrived later: saved menus get it before «Deudas» unless it was hidden on purpose.
+  if (!order.includes('accounts') && !order.includes(HIDDEN_ACCOUNTS)) {
+    const at = order.indexOf('debts');
+    order = at < 0 ? [...order, 'accounts'] : [...order.slice(0, at), 'accounts', ...order.slice(at)];
+  }
+  return order.filter((id) => id !== HIDDEN_ACCOUNTS);
+}
+
+/** What to store for a menu: remembers that «Cuentas» was hidden on purpose. */
+export function addMenuToSave(order: readonly string[]): string[] {
+  return order.includes('accounts') ? [...order] : [...order, HIDDEN_ACCOUNTS];
 }
 
 /** Visible actions in the user's order (spec §7: "permitir personalizar estas acciones"). */
