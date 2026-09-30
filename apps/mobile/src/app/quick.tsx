@@ -8,6 +8,7 @@ import { errorMessage } from '../data/errors';
 import { formatDay } from '../data/format';
 import { useData, useReady } from '../data/session';
 import { aiParse, useAiAvailable } from '../features/ai';
+import { useAiPaused } from '../features/ai-status';
 import { today } from '../features/lookups';
 import { AccountPicker, CategoryPicker } from '../features/pickers';
 import { hapticSuccess, useToast } from '../ui/feedback';
@@ -33,6 +34,7 @@ export default function QuickEntry() {
   const [error, setError] = useState<string | null>(null);
   const { voice } = useLocalSearchParams<{ voice?: string }>();
   const aiAvailable = useAiAvailable();
+  const aiPaused = useAiPaused();
   const [ai, setAi] = useState<{ text: string; result: ParseResult } | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
   const { data } = useData(async (s) => {
@@ -123,7 +125,15 @@ export default function QuickEntry() {
       <Input value={text} onChangeText={setText} autoFocus placeholder={voice ? 'Dicta tu movimiento…' : '340 gasolina'} accessibilityLabel="Escribe tu movimiento" returnKeyType="done" multiline style={{ fontSize: 20, minHeight: 56 }} />
       {voice && !text ? <Banner tone="accent">Toca el micrófono del teclado y di, por ejemplo: «gasté 250 en Uber y 430 cenando».</Banner> : null}
       {aiAvailable && text.trim() && !usingAi ? (
-        <Button kind={doubtful ? 'primary' : 'secondary'} icon="spark" label="Interpretar con IA" busy={aiBusy} onPress={() => void interpretWithAi()} />
+        aiPaused ? (
+          // Paused by the admin: dimmed with a lock; the local rules keep working.
+          <View style={{ opacity: 0.5, gap: 4 }}>
+            <Button kind="secondary" icon="lock" label="Interpretar con IA · en pausa" disabled onPress={() => undefined} />
+            <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>La IA está en pausa temporalmente. Las reglas locales siguen funcionando.</Text>
+          </View>
+        ) : (
+          <Button kind={doubtful ? 'primary' : 'secondary'} icon="spark" label="Interpretar con IA" busy={aiBusy} onPress={() => void interpretWithAi()} />
+        )
       ) : null}
       {usingAi ? <Text variant="caption" tone="accent">✦ Interpretado con IA · revisa antes de registrar</Text> : null}
       {!text ? (

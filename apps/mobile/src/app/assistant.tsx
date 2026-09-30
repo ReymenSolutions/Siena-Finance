@@ -5,6 +5,8 @@ import { errorMessage } from '../data/errors';
 import { useReady } from '../data/session';
 import type { ChatMessage } from '../features/ai';
 import { aiAsk, buildAssistantContext, useAiAvailable } from '../features/ai';
+import { AiPausedCard } from '../features/ai-lock';
+import { useAiPaused } from '../features/ai-status';
 import { today } from '../features/lookups';
 import { Sheet } from '../ui/feedback';
 import { Banner, Button, Card, Input, Loading, Row, Screen, Text } from '../ui/primitives';
@@ -22,6 +24,7 @@ export default function Assistant() {
   const session = useReady();
   const p = usePalette();
   const available = useAiAvailable();
+  const aiPaused = useAiPaused();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [question, setQuestion] = useState('');
   const [busy, setBusy] = useState(false);
@@ -30,6 +33,13 @@ export default function Assistant() {
   const scroll = useRef<ScrollView>(null);
 
   if (available === null) return <Screen back title="Pregúntale a Siena"><Loading /></Screen>;
+  if (aiPaused) {
+    return (
+      <Screen back title="Pregúntale a Siena">
+        <AiPausedCard onBack={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
+      </Screen>
+    );
+  }
   if (!available) {
     return (
       <Screen back title="Pregúntale a Siena">

@@ -2,6 +2,9 @@ import { router } from 'expo-router';
 import { Linking, View } from 'react-native';
 import { DEV_INSTAGRAM } from '../../features/legal';
 import { useTour } from '../../features/tour';
+import { AiLockBadge } from '../../features/ai-lock';
+import { AI_PAUSED_MESSAGE, useAiPaused } from '../../features/ai-status';
+import { useToast } from '../../ui/feedback';
 import type { IconName } from '../../ui/Icon';
 import { Icon } from '../../ui/Icon';
 import { Card, Divider, ListItem, Screen, SectionTitle, Text } from '../../ui/primitives';
@@ -30,21 +33,28 @@ const ITEMS: { label: string; icon: IconName; href?: string; soon?: string }[] =
 export default function More() {
   const p = usePalette();
   const tour = useTour();
+  const aiPaused = useAiPaused();
+  const toast = useToast();
   return (
     <Screen title="Más">
       <Card>
-        {ITEMS.map((item, i) => (
-          <View key={item.label}>
+        {ITEMS.map((item, i) => {
+          // The assistant spends real AI: dimmed with a lock while an admin has the AI paused.
+          const locked = aiPaused && item.href === '/assistant';
+          return (
+          <View key={item.label} style={locked ? { opacity: 0.5 } : undefined}>
             {i > 0 ? <Divider /> : null}
             <ListItem
               title={item.label}
-              subtitle={item.soon ? `Próximamente · ${item.soon}` : null}
+              subtitle={item.soon ? `Próximamente · ${item.soon}` : locked ? 'En pausa temporalmente' : null}
               disabled={!!item.soon}
-              leading={<Icon name={item.icon} color={item.soon ? p.textFaint : p.accentInk} />}
-              onPress={item.href ? () => router.push(item.href as never) : undefined}
+              leading={<Icon name={item.icon} color={item.soon || locked ? p.textFaint : p.accentInk} />}
+              right={locked ? <AiLockBadge /> : undefined}
+              onPress={locked ? () => toast({ message: AI_PAUSED_MESSAGE }) : item.href ? () => router.push(item.href as never) : undefined}
             />
           </View>
-        ))}
+          );
+        })}
       </Card>
       <Card>
         <ListItem

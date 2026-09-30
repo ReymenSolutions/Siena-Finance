@@ -34,6 +34,7 @@ export default function AiUsageScreen() {
   return (
     <Screen back title="Uso de IA">
       {!data.available ? <Banner tone="warning">Tu servidor aún no tiene la IA configurada.</Banner> : null}
+      {data.paused ? <Banner tone="warning">🔒 La IA está en pausa temporalmente por quien administra el servidor. No se cuenta ningún uso mientras tanto.</Banner> : null}
       <Card>
         <Row style={{ justifyContent: 'space-between' }}>
           <Text variant="label" tone="muted">USO DE IA ESTE MES</Text>

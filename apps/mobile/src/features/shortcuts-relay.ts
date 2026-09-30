@@ -184,6 +184,8 @@ export interface AiUsage {
   readonly costs: { readonly parse: number; readonly receipt: number; readonly ask: number };
   /** Whether the server has the AI configured at all. */
   readonly available: boolean;
+  /** Paused by an administrator for everyone. */
+  readonly paused: boolean;
 }
 
 export async function aiUsage(): Promise<AiUsage> {

@@ -3,7 +3,7 @@ import type { MarketDataProvider } from '@siena/domain';
 import { ACCOUNT_TABLES, checkAccountRow, formatMoneyLabel, isDomainError, parseMoney, parseShortcutEvent, vaultEnvelopeSchema } from '@siena/domain';
 import { z } from 'zod';
 import type { AiEngine } from './ai';
-import { AI_COSTS, monthKey, planOf, quotaOf, quotas, resetsOn, setQuotas, usageOf } from './ai-quota';
+import { AI_COSTS, aiPaused, monthKey, planOf, quotaOf, quotas, resetsOn, setAiPaused, setQuotas, usageOf } from './ai-quota';
 import { AiRefusal } from './ai';
 import { RateLimiter } from './rate-limit';
 import { hashSecret, newId, newSecret, sameHash } from './security';
@@ -759,7 +759,7 @@ export function createRelay(options: RelayOptions) {
     if (path === `${AUTH}/me` && method === 'GET') {
       return send(res, 200, { user: me ? publicUser(me) : null, accounts: store.userCount() > 0, twoFactorAvailable: !!options.secretKey, mail: !!options.sendMail });
     }
-    if (path.startsWith(`${AUTH}/account`) || path.startsWith(`${AUTH}/users`) || path === `${AUTH}/settings/shortcut` || path === `${AUTH}/settings/ai`) {
+    if (path.startsWith(`${AUTH}/account`) || path.startsWith(`${AUTH}/users`) || path === `${AUTH}/settings/shortcut` || path.startsWith(`${AUTH}/settings/ai`)) {
       if (!me) throw new HttpError(403, 'forbidden', 'Este dispositivo no está asociado a una cuenta. Inicia sesión con tu correo.');
       if (path === `${AUTH}/account/password` && method === 'POST') {
         await accounts.changePassword(me, await readJson(req), at, device.id);
@@ -788,7 +788,15 @@ export function createRelay(options: RelayOptions) {
           const row = store.user(u.id)!;
           return { ...u, plan: planOf(row, at.slice(0, 10)), planUntil: row.plan_until, aiQuota: row.ai_quota, aiUsed: used.get(u.id) ?? 0, aiLimit: quotaOf(row, store, at.slice(0, 10)) };
         });
-        return send(res, 200, { ...list, users, aiQuotas: quotas(store), aiResetsOn: resetsOn(month) });
+        return send(res, 200, { ...list, users, aiQuotas: quotas(store), aiResetsOn: resetsOn(month), aiPaused: aiPaused(store) });
+      }
+      // Pause or resume the AI for everyone.
+      if (path === `${AUTH}/settings/ai-pause` && method === 'PUT') {
+        const b = z.object({ paused: z.boolean() }).safeParse(await readJson(req));
+        if (!b.success) throw new HttpError(400, 'invalid_payload', 'Datos inválidos');
+        setAiPaused(store, b.data.paused, at);
+        store.audit(b.data.paused ? 'AI_PAUSED' : 'AI_RESUMED', at, { userId: me.id });
+        return send(res, 200, { ok: true, paused: b.data.paused });
       }
       // The monthly AI allowances of the free plan and Siena+.
       if (path === `${AUTH}/settings/ai` && method === 'PUT') {
@@ -1013,6 +1021,8 @@ export function createRelay(options: RelayOptions) {
       }
       const kind = path.slice(AI.length + 1) as keyof typeof AI_LIMITS;
       if (!(kind in AI_LIMITS)) throw new HttpError(404, 'not_found', 'No encontrado');
+      // Paused by an admin: nobody (admins included) spends AI until it is resumed.
+      if (aiPaused(store)) throw new HttpError(503, 'ai_paused', 'La IA está en pausa temporalmente. Vuelve a intentarlo más tarde.');
       // The month's allowance, checked here (the app cannot skip it); counted only when the AI answers.
       const usage = usageOf(aiUser, store, now(), timeZone);
       const cost = AI_COSTS[kind];

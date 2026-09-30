@@ -8,6 +8,8 @@ import { formatLongDate } from '../data/format';
 import { useData, useReady } from '../data/session';
 import type { ReceiptScan } from '../features/ai';
 import { aiReceipt, useAiAvailable } from '../features/ai';
+import { AiPausedCard } from '../features/ai-lock';
+import { useAiPaused } from '../features/ai-status';
 import { today } from '../features/lookups';
 import { Banner, Button, Card, Divider, Loading, Row, Screen, Text } from '../ui/primitives';
 import { radius, space } from '../ui/theme';
@@ -24,6 +26,7 @@ export default function Receipt() {
   const session = useReady();
   const day = today();
   const available = useAiAvailable();
+  const aiPaused = useAiPaused();
   const { data: categories } = useData(async (s) => (await s.services.finance.snapshot(s.ctx)).categories);
   const [preview, setPreview] = useState<string | null>(null);
   const [scan, setScan] = useState<ReceiptScan | null>(null);
@@ -31,6 +34,13 @@ export default function Receipt() {
   const [error, setError] = useState<string | null>(null);
 
   if (available === null || !categories) return <Screen back title="Escanear recibo"><Loading /></Screen>;
+  if (aiPaused) {
+    return (
+      <Screen back title="Escanear recibo">
+        <AiPausedCard onBack={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
+      </Screen>
+    );
+  }
   if (!available) {
     return (
       <Screen back title="Escanear recibo">

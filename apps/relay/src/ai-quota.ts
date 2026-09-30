@@ -14,6 +14,17 @@ export type AiKind = 'parse' | 'receipt' | 'ask';
 export const AI_COSTS: Record<AiKind, number> = { parse: 1, receipt: 2, ask: 1 };
 export const DEFAULT_AI_QUOTAS = { free: 25, plus: 300 } as const;
 
+/** An admin can pause the AI for everyone (costs under control while starting). */
+const PAUSED_KEY = 'ai.paused';
+
+export function aiPaused(store: RelayStore): boolean {
+  return store.setting(PAUSED_KEY) === '1';
+}
+
+export function setAiPaused(store: RelayStore, paused: boolean, at: string): void {
+  store.setSetting(PAUSED_KEY, paused ? '1' : null, at);
+}
+
 /** Where the admin's choice of quotas is kept (server_settings). */
 const FREE_KEY = 'ai.freeQuota';
 const PLUS_KEY = 'ai.plusQuota';
@@ -67,6 +78,8 @@ export interface AiUsage {
   readonly month: string;
   readonly resetsOn: string;
   readonly costs: Record<AiKind, number>;
+  /** Paused by an admin: no AI for anyone until it is resumed. */
+  readonly paused: boolean;
 }
 
 export function usageOf(user: UserRow | undefined, store: RelayStore, at: Date, timeZone: string): AiUsage {
@@ -80,5 +93,6 @@ export function usageOf(user: UserRow | undefined, store: RelayStore, at: Date, 
     month,
     resetsOn: resetsOn(month),
     costs: AI_COSTS,
+    paused: aiPaused(store),
   };
 }

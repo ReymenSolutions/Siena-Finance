@@ -8,7 +8,8 @@ import { authCall, forgetDevice, remoteMe } from '../features/shortcuts-relay';
 import { CopyButton } from '../ui/copy-button';
 import { ConfirmSheet, Sheet, useToast } from '../ui/feedback';
 import { PasswordInput, passwordStrength, STRENGTH_LABELS } from '../ui/PasswordInput';
-import { Banner, Button, Card, Divider, EmptyState, Field, Input, ListItem, Loading, ProgressBar, Screen, SectionTitle, Text } from '../ui/primitives';
+import { Banner, Button, Card, Divider, EmptyState, Field, Input, ListItem, Loading, ProgressBar, Screen, SectionTitle, Text, Toggle } from '../ui/primitives';
+import { setAiPausedKnown, useAiPaused } from '../features/ai-status';
 import { QrCode } from '../ui/QrCode';
 import type { Passkey } from '../features/passkeys';
 import { addPasskey, listPasskeys, passkeysSupported, removePasskey } from '../features/passkeys';
@@ -79,6 +80,8 @@ export default function Account() {
           <>
             <Divider />
             <ListItem title="Usuarios" subtitle="Invitar personas y administrar cuentas" onPress={() => router.push('/users')} />
+            <Divider />
+            <AiPauseRow />
           </>
         ) : null}
       </Card>
@@ -376,5 +379,35 @@ function TotpOffSheet({ visible, onClose, onDone }: { visible: boolean; onClose:
       {error ? <Banner tone="negative">{error}</Banner> : null}
       <Button kind="danger" label="Desactivar" busy={busy} disabled={!password || !code} onPress={() => void off()} />
     </Sheet>
+  );
+}
+
+/**
+ * Admins: pause the AI for everyone on this server (costs under control while
+ * starting). While paused the server refuses every AI call and the app shows
+ * AI features dimmed with a lock; nothing else changes.
+ */
+function AiPauseRow() {
+  const paused = useAiPaused();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const change = async (next: boolean) => {
+    setBusy(true);
+    try {
+      await authCall('/settings/ai-pause', { method: 'PUT', body: { paused: next } });
+      setAiPausedKnown(next);
+      toast({ message: next ? 'IA en pausa para todos' : 'IA reanudada' });
+    } catch (e) {
+      toast({ message: errorMessage(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <ListItem
+      title="Pausar IA para todos"
+      subtitle={paused ? 'En pausa: nadie puede usar funciones con IA (recibos, asistente, interpretar frases). No se gasta nada.' : 'Activa: cada cuenta usa su límite del mes. Páusala para controlar costos.'}
+      right={<Toggle value={paused} disabled={busy} onValueChange={(v) => void change(v)} accessibilityLabel="Pausar IA para todos" />}
+    />
   );
 }

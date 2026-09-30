@@ -130,6 +130,26 @@ describe('Siena+ y el límite mensual de IA', () => {
     expect((await call('GET', '/api/ai/v1/usage', { cookie: ana })).body).toMatchObject({ plan: 'FREE', used: 0, quota: 1, month: '2026-10' });
   });
 
+  it('an admin pauses the AI for everyone (admins too) and resumes it; members cannot', async () => {
+    const { call, admin, onboard } = await start();
+    const a = await admin();
+    const ana = await onboard('ana@example.com', 'Ana', 'otra frase larga para ana');
+    expect((await call('PUT', '/api/auth/v1/settings/ai-pause', { cookie: ana, body: { paused: true } })).status).toBe(403);
+    expect((await call('PUT', '/api/auth/v1/settings/ai-pause', { cookie: a, body: { paused: true } })).status).toBe(200);
+    expect((await call('GET', '/api/ai/v1/usage', { cookie: ana })).body).toMatchObject({ paused: true });
+    for (const cookie of [ana, a]) {
+      const r = await call('POST', '/api/ai/v1/parse', { cookie, body: parseBody });
+      expect(r.status).toBe(503);
+      expect(r.body).toMatchObject({ error: 'ai_paused' });
+    }
+    // Nothing was counted while paused.
+    expect((await call('GET', '/api/ai/v1/usage', { cookie: ana })).body).toMatchObject({ used: 0 });
+    expect(((await call('GET', '/api/auth/v1/users', { cookie: a })).body as { aiPaused: boolean }).aiPaused).toBe(true);
+    await call('PUT', '/api/auth/v1/settings/ai-pause', { cookie: a, body: { paused: false } });
+    expect((await call('POST', '/api/ai/v1/parse', { cookie: ana, body: parseBody })).status).toBe(200);
+    expect((await call('GET', '/api/ai/v1/usage', { cookie: ana })).body).toMatchObject({ paused: false, used: 1 });
+  });
+
   it('the upstream failing does not use the allowance', async () => {
     const { call, admin, onboard } = await start({ ...fake, parse: async () => { throw new Error('down'); } });
     await call('PUT', '/api/auth/v1/settings/ai', { cookie: await admin(), body: { free: 2, plus: 4 } });

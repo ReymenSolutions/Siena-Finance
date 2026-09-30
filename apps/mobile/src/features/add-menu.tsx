@@ -1,11 +1,13 @@
 import { router } from 'expo-router';
 import { Pressable, View } from 'react-native';
 import { useSession } from '../data/session';
-import { Sheet } from '../ui/feedback';
+import { Sheet, useToast } from '../ui/feedback';
 import type { IconName } from '../ui/Icon';
 import { Icon } from '../ui/Icon';
 import { Button, Text } from '../ui/primitives';
 import { radius, space, usePalette } from '../ui/theme';
+import { AiLockBadge } from './ai-lock';
+import { AI_PAUSED_MESSAGE, useAiPaused } from './ai-status';
 
 export interface AddAction {
   readonly id: string;
@@ -73,21 +75,29 @@ export function useAddMenuActions(): AddAction[] {
 }
 
 /** The central "+" (spec §7). Voice and receipts are shown but clearly not available yet (spec §132). */
+/** What spends real AI (locked while an admin has it paused). */
+const AI_ACTIONS = new Set(['receipt', 'assistant']);
+
 export function AddMenu({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const p = usePalette();
   const actions = useAddMenuActions();
+  const aiPaused = useAiPaused();
+  const toast = useToast();
   return (
     <Sheet visible={visible} onClose={onClose} title="Registrar">
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
-        {actions.map((a) => (
+        {actions.map((a) => {
+          const locked = aiPaused && AI_ACTIONS.has(a.id);
+          return (
           <Pressable
             key={a.id}
             accessibilityRole="button"
-            accessibilityLabel={a.soon ? `${a.label}, disponible en ${a.soon}` : a.label}
-            accessibilityState={{ disabled: !!a.soon }}
+            accessibilityLabel={a.soon ? `${a.label}, disponible en ${a.soon}` : locked ? `${a.label}, en pausa` : a.label}
+            accessibilityState={{ disabled: !!a.soon || locked }}
             disabled={!!a.soon}
             onPress={() => {
               onClose();
+              if (locked) return toast({ message: AI_PAUSED_MESSAGE });
               if (a.href) router.push(a.href as never);
             }}
             style={({ pressed }) => ({
@@ -103,9 +113,14 @@ export function AddMenu({ visible, onClose }: { visible: boolean; onClose: () =>
               justifyContent: 'flex-start',
               paddingTop: space.md,
               gap: space.sm,
-              opacity: a.soon ? 0.45 : pressed ? 0.75 : 1,
+              opacity: a.soon || locked ? 0.45 : pressed ? 0.75 : 1,
             })}
           >
+            {locked ? (
+              <View style={{ position: 'absolute', top: 6, right: 6 }}>
+                <AiLockBadge />
+              </View>
+            ) : null}
             {/* Same height for every icon and two lines for every name: icons line up across the row. */}
             <View style={{ height: 32, alignItems: 'center', justifyContent: 'center' }}>
             {a.glyph === 'bolt' ? (
@@ -121,7 +136,8 @@ export function AddMenu({ visible, onClose }: { visible: boolean; onClose: () =>
               {a.soon ? <Text variant="caption" tone="faint" style={{ textAlign: 'center' }}>{a.soon}</Text> : null}
             </View>
           </Pressable>
-        ))}
+          );
+        })}
       </View>
       <Button
         kind="ghost"
