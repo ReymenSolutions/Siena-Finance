@@ -158,3 +158,58 @@ describe('Siena+ y el límite mensual de IA', () => {
     expect((await call('GET', '/api/ai/v1/usage', { cookie: ana })).body).toMatchObject({ used: 0 });
   });
 });
+
+describe('códigos promocionales de Siena+', () => {
+  it('an admin creates a code; a member redeems it once for days of Siena+, extending from its end', async () => {
+    const { call, admin, onboard } = await start();
+    const a = await admin();
+    const ana = await onboard('ana@example.com', 'Ana', 'otra frase larga para ana');
+    // Members cannot create codes.
+    expect((await call('POST', '/api/auth/v1/promo-codes', { cookie: ana, body: { days: 30 } })).status).toBe(403);
+    const created = await call('POST', '/api/auth/v1/promo-codes', { cookie: a, body: { days: 30, maxUses: 2, note: 'Amigos' } });
+    expect(created.status).toBe(201);
+    const code = (created.body.promo as { code: string }).code;
+    expect(code).toMatch(/^SIENA-[A-HJ-NP-Z2-9]{6}$/);
+    // Typed in lower case with spaces: still works.
+    const r = await call('POST', '/api/auth/v1/account/redeem', { cookie: ana, body: { code: ` ${code.toLowerCase().slice(0, 8)} ${code.toLowerCase().slice(8)} ` } });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ plan: 'PLUS', planUntil: '2026-10-28', days: 30 });
+    expect((await call('GET', '/api/ai/v1/usage', { cookie: ana })).body).toMatchObject({ plan: 'PLUS', quota: 300, plans: { free: 25, plus: 300 } });
+    // Once per account.
+    expect((await call('POST', '/api/auth/v1/account/redeem', { cookie: ana, body: { code } })).body).toMatchObject({ error: 'used' });
+    // A second code adds its days after the current end.
+    const more = ((await call('POST', '/api/auth/v1/promo-codes', { cookie: a, body: { code: 'bienvenida-2026', days: 10 } })).body.promo as { code: string }).code;
+    expect(more).toBe('BIENVENIDA-2026');
+    expect((await call('POST', '/api/auth/v1/account/redeem', { cookie: ana, body: { code: 'Bienvenida-2026' } })).body).toMatchObject({ planUntil: '2026-11-07' });
+    // The list shows uses; a disabled or unknown code gives the same answer.
+    const list = (await call('GET', '/api/auth/v1/promo-codes', { cookie: a })).body.codes as { code: string; uses: number; active: boolean }[];
+    expect(list.find((c) => c.code === code)).toMatchObject({ uses: 1, active: true });
+    await call('DELETE', `/api/auth/v1/promo-codes/${code}`, { cookie: a });
+    const leo = await onboard('leo@example.com', 'Leo', 'la frase larga de leo 2026');
+    const disabled = await call('POST', '/api/auth/v1/account/redeem', { cookie: leo, body: { code } });
+    const unknown = await call('POST', '/api/auth/v1/account/redeem', { cookie: leo, body: { code: 'SIENA-NOEXIS' } });
+    expect(disabled.status).toBe(404);
+    expect(unknown.body.message).toBe(disabled.body.message);
+  });
+
+  it('limits: uses, expiry, Siena+ without end, and tries per hour', async () => {
+    const { call, admin, onboard } = await start();
+    const a = await admin();
+    const once = ((await call('POST', '/api/auth/v1/promo-codes', { cookie: a, body: { days: 7, maxUses: 1 } })).body.promo as { code: string }).code;
+    const old = ((await call('POST', '/api/auth/v1/promo-codes', { cookie: a, body: { days: 7, expiresOn: '2026-09-01' } })).body.promo as { code: string }).code;
+    const ana = await onboard('ana@example.com', 'Ana', 'otra frase larga para ana');
+    const leo = await onboard('leo@example.com', 'Leo', 'la frase larga de leo 2026');
+    expect((await call('POST', '/api/auth/v1/account/redeem', { cookie: ana, body: { code: once } })).status).toBe(200);
+    expect((await call('POST', '/api/auth/v1/account/redeem', { cookie: leo, body: { code: once } })).body).toMatchObject({ error: 'used', message: 'Ese código ya se usó todas las veces permitidas.' });
+    expect((await call('POST', '/api/auth/v1/account/redeem', { cookie: leo, body: { code: old } })).body).toMatchObject({ error: 'expired' });
+    // Siena+ with no end, given by the admin: a code adds nothing.
+    const leoId = ((await call('GET', '/api/auth/v1/users', { cookie: a })).body.users as { id: string; email: string }[]).find((u) => u.email === 'leo@example.com')!.id;
+    await call('PATCH', `/api/auth/v1/users/${leoId}`, { cookie: a, body: { plan: 'PLUS' } });
+    const again = ((await call('POST', '/api/auth/v1/promo-codes', { cookie: a, body: { days: 7 } })).body.promo as { code: string }).code;
+    expect((await call('POST', '/api/auth/v1/account/redeem', { cookie: leo, body: { code: again } })).body).toMatchObject({ error: 'already_plus' });
+    // Guessing: 10 tries an hour.
+    const statuses: number[] = [];
+    for (let i = 0; i < 12; i++) statuses.push((await call('POST', '/api/auth/v1/account/redeem', { cookie: ana, body: { code: `SIENA-XX${i}` } })).status);
+    expect(statuses.slice(-1)[0]).toBe(429);
+  });
+});

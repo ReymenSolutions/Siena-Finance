@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { AiEngine } from './ai';
 import { AI_COSTS, aiPaused, monthKey, planOf, quotaOf, quotas, resetsOn, setAiPaused, setQuotas, usageOf } from './ai-quota';
 import { AiRefusal } from './ai';
+import { createPromo, PromoError, publicPromo, redeemPromo } from './promo';
 import { RateLimiter } from './rate-limit';
 import { hashSecret, newId, newSecret, sameHash } from './security';
 import { ACCESS_REQUEST_ANSWER, AccountError, createAccounts, parseCredentials, publicUser } from './account-routes';
@@ -125,6 +126,16 @@ const inviteBody = z.object({ role: z.enum(['EDITOR', 'VIEWER']).default('EDITOR
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 /** 2026-10-01 → «1 de octubre». */
 const formatDayMonth = (date: string) => `${Number(date.slice(8, 10))} de ${MONTHS[Number(date.slice(5, 7)) - 1]}`;
+
+/** Promo code errors become the API's answers. */
+const promo = <T>(fn: () => T): T => {
+  try {
+    return fn();
+  } catch (error) {
+    if (error instanceof PromoError) throw new HttpError(error.status, error.code, error.message);
+    throw error;
+  }
+};
 
 const AI_LIMITS = { parse: 16 * 1024, receipt: 4 * 1024 * 1024, ask: 32 * 1024 } as const;
 const category = z.object({ id: z.string().max(64), name: z.string().max(60), kind: z.enum(['EXPENSE', 'INCOME']) });
@@ -759,7 +770,7 @@ export function createRelay(options: RelayOptions) {
     if (path === `${AUTH}/me` && method === 'GET') {
       return send(res, 200, { user: me ? publicUser(me) : null, accounts: store.userCount() > 0, twoFactorAvailable: !!options.secretKey, mail: !!options.sendMail });
     }
-    if (path.startsWith(`${AUTH}/account`) || path.startsWith(`${AUTH}/users`) || path === `${AUTH}/settings/shortcut` || path.startsWith(`${AUTH}/settings/ai`)) {
+    if (path.startsWith(`${AUTH}/account`) || path.startsWith(`${AUTH}/users`) || path === `${AUTH}/settings/shortcut` || path.startsWith(`${AUTH}/settings/ai`) || path.startsWith(`${AUTH}/promo-codes`)) {
       if (!me) throw new HttpError(403, 'forbidden', 'Este dispositivo no está asociado a una cuenta. Inicia sesión con tu correo.');
       if (path === `${AUTH}/account/password` && method === 'POST') {
         await accounts.changePassword(me, await readJson(req), at, device.id);
@@ -777,6 +788,12 @@ export function createRelay(options: RelayOptions) {
         await accounts.totpDisable(me, await readJson(req), at, device.id);
         return send(res, 200, { ok: true });
       }
+      // Siena+ with a promo code (at most 10 tries an hour per account: codes cannot be guessed).
+      if (path === `${AUTH}/account/redeem` && method === 'POST') {
+        if (!limiter.allow(`redeem:${me.id}`, 10, 3_600_000)) throw new HttpError(429, 'rate_limited', 'Demasiados intentos. Intenta más tarde.');
+        const body = await readJson(req);
+        return send(res, 200, { ok: true, ...promo(() => redeemPromo(store, me, body, at)) });
+      }
       // --- Administration: only admins, and never across the data itself (it stays encrypted per user).
       if (me.role !== 'ADMIN') throw new HttpError(403, 'forbidden', 'Solo un administrador puede hacer esto');
       if (path === `${AUTH}/users` && method === 'GET') {
@@ -789,6 +806,18 @@ export function createRelay(options: RelayOptions) {
           return { ...u, plan: planOf(row, at.slice(0, 10)), planUntil: row.plan_until, aiQuota: row.ai_quota, aiUsed: used.get(u.id) ?? 0, aiLimit: quotaOf(row, store, at.slice(0, 10)) };
         });
         return send(res, 200, { ...list, users, aiQuotas: quotas(store), aiResetsOn: resetsOn(month), aiPaused: aiPaused(store) });
+      }
+      // Siena+ promo codes.
+      if (path === `${AUTH}/promo-codes` && method === 'GET') return send(res, 200, { codes: store.promoCodes().map((r) => publicPromo(r, at.slice(0, 10))) });
+      if (path === `${AUTH}/promo-codes` && method === 'POST') {
+        const body = await readJson(req);
+        return send(res, 201, { ok: true, promo: promo(() => createPromo(store, me, body, at)) });
+      }
+      const pm = new RegExp(`^${AUTH}/promo-codes/([A-Z0-9-]{4,32})$`).exec(path);
+      if (pm && method === 'DELETE') {
+        store.disablePromoCode(pm[1]!, at);
+        store.audit('PROMO_DISABLED', at, { userId: me.id });
+        return send(res, 200, { ok: true });
       }
       // Pause or resume the AI for everyone.
       if (path === `${AUTH}/settings/ai-pause` && method === 'PUT') {
@@ -1013,7 +1042,7 @@ export function createRelay(options: RelayOptions) {
 
     // --- Siena AI: the phone sends the minimum; nothing is stored or logged (only how many uses).
     const aiUser = device.user_id ? store.user(device.user_id) : undefined;
-    if (path === `${AI}/usage` && method === 'GET') return send(res, 200, { ...usageOf(aiUser, store, now(), timeZone), available: !!options.ai });
+    if (path === `${AI}/usage` && method === 'GET') return send(res, 200, { ...usageOf(aiUser, store, now(), timeZone), available: !!options.ai, plans: quotas(store) });
     if (path.startsWith(`${AI}/`) && method === 'POST') {
       if (!options.ai) throw new HttpError(503, 'ai_unavailable', 'Este servidor no tiene la IA configurada');
       if (!limiter.allow(`ai:${device.id}:m`, limits.aiPerDeviceMinute, 60_000) || !limiter.allow(`ai:${device.id}:d`, limits.aiPerDeviceDay, 86_400_000)) {
@@ -1027,7 +1056,7 @@ export function createRelay(options: RelayOptions) {
       const usage = usageOf(aiUser, store, now(), timeZone);
       const cost = AI_COSTS[kind];
       if (usage.quota !== null && usage.used + cost > usage.quota) {
-        throw new HttpError(402, 'ai_quota', `Usaste tus ${usage.quota} usos de IA de este mes. Se renuevan el ${formatDayMonth(usage.resetsOn)}.${usage.plan === 'FREE' ? ' Con Siena+ tienes más; pídelo a quien administra tu servidor.' : ''}`);
+        throw new HttpError(402, 'ai_quota', `Usaste tus ${usage.quota} usos de IA de este mes. Se renuevan el ${formatDayMonth(usage.resetsOn)}.${usage.plan === 'FREE' ? ' Con Siena+ tienes más: canjea un código en Más → Siena+ o pídelo a quien administra tu servidor.' : ''}`);
       }
       const charge = <T>(result: T): T => {
         if (aiUser) store.addAiUsage(aiUser.id, usage.month, cost);

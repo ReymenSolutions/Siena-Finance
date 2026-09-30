@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { View } from 'react-native';
 import { errorMessage } from '../data/errors';
 import { formatShortDate } from '../data/format';
@@ -5,7 +6,7 @@ import { useData } from '../data/session';
 import { aiUsage } from '../features/shortcuts-relay';
 import type { IconName } from '../ui/Icon';
 import { Icon } from '../ui/Icon';
-import { Banner, Card, Divider, Loading, ProgressBar, Row, Screen, SectionTitle, Text } from '../ui/primitives';
+import { Banner, Button, Card, Divider, Loading, ProgressBar, Row, Screen, SectionTitle, Text } from '../ui/primitives';
 import { radius, space, usePalette } from '../ui/theme';
 
 /**
@@ -90,7 +91,8 @@ export default function AiUsageScreen() {
             <Icon name="spark" color={p.accentInk} />
             <Text variant="heading">Siena+</Text>
           </Row>
-          <Text tone="muted">Más usos de IA cada mes para registrar por frase, escanear recibos y preguntarle a Siena. Por ahora lo da quien administra tu servidor: pídeselo.</Text>
+          <Text tone="muted">Más usos de IA cada mes para registrar por frase, escanear recibos y preguntarle a Siena.</Text>
+          <Button icon="spark" label="Conocer Siena+" onPress={() => router.push('/siena-plus' as never)} />
         </Card>
       ) : null}
     </Screen>

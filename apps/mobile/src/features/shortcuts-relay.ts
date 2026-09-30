@@ -186,6 +186,23 @@ export interface AiUsage {
   readonly available: boolean;
   /** Paused by an administrator for everyone. */
   readonly paused: boolean;
+  /** Uses a month of each plan on this server. */
+  readonly plans?: { readonly free: number; readonly plus: number };
+}
+
+/** Siena+ with a promo code: until when it lasts now. */
+export const redeemPromoCode = (code: string) => authCall<{ plan: 'PLUS'; planUntil: string | null; days: number }>('/account/redeem', { method: 'POST', body: { code } });
+
+export interface PromoCode {
+  readonly code: string;
+  readonly days: number;
+  readonly maxUses: number | null;
+  readonly uses: number;
+  readonly expiresOn: string | null;
+  readonly note: string | null;
+  readonly createdAt: string;
+  readonly active: boolean;
+  readonly disabled: boolean;
 }
 
 export async function aiUsage(): Promise<AiUsage> {

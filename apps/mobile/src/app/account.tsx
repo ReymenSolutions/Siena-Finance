@@ -81,6 +81,8 @@ export default function Account() {
             <Divider />
             <ListItem title="Usuarios" subtitle="Invitar personas y administrar cuentas" onPress={() => router.push('/users')} />
             <Divider />
+            <ListItem title="Códigos promocionales" subtitle="Regala días de Siena+ con un código" onPress={() => router.push('/promo-codes' as never)} />
+            <Divider />
             <AiPauseRow />
           </>
         ) : null}

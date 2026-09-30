@@ -185,6 +185,25 @@ CREATE TABLE IF NOT EXISTS ai_usage (
   units INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (user_id, month)
 );
+-- Siena+ promo codes an admin hands out: each gives days of Siena+, a limited number of times.
+CREATE TABLE IF NOT EXISTS promo_codes (
+  code TEXT PRIMARY KEY,
+  days INTEGER NOT NULL CHECK (days > 0),
+  max_uses INTEGER CHECK (max_uses IS NULL OR max_uses > 0),
+  uses INTEGER NOT NULL DEFAULT 0,
+  expires_on TEXT,
+  note TEXT,
+  created_by TEXT,
+  created_at TEXT NOT NULL,
+  disabled_at TEXT
+);
+-- Who used which code (once per account).
+CREATE TABLE IF NOT EXISTS promo_redemptions (
+  code TEXT NOT NULL REFERENCES promo_codes (code),
+  user_id TEXT NOT NULL REFERENCES users (id),
+  at TEXT NOT NULL,
+  PRIMARY KEY (code, user_id)
+);
 CREATE TABLE IF NOT EXISTS server_settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL,
@@ -262,6 +281,9 @@ export type RelayAuditAction =
   | 'AI_QUOTAS_CHANGED'
   | 'AI_PAUSED'
   | 'AI_RESUMED'
+  | 'PROMO_CREATED'
+  | 'PROMO_DISABLED'
+  | 'PROMO_REDEEMED'
   | 'USER_DELETED'
   | 'PASSWORD_CHANGED'
   | 'PASSWORD_RESET_REQUESTED'
@@ -309,6 +331,18 @@ export interface UserRow {
   plan: 'FREE' | 'PLUS';
   plan_until: string | null;
   ai_quota: number | null;
+}
+
+export interface PromoCodeRow {
+  code: string;
+  days: number;
+  max_uses: number | null;
+  uses: number;
+  expires_on: string | null;
+  note: string | null;
+  created_by: string | null;
+  created_at: string;
+  disabled_at: string | null;
 }
 
 export interface UserTokenRow {
@@ -379,6 +413,44 @@ export class RelayStore {
       this.db.exec(SCHEMA);
       this.db.exec(`INSERT OR IGNORE INTO vaults (space_id, version, device_id, device_name, size, envelope, created_at)
         SELECT '', version, device_id, device_name, size, envelope, created_at FROM vault; DROP TABLE vault;`);
+    }
+  }
+
+  insertPromoCode(row: { code: string; days: number; maxUses: number | null; expiresOn: string | null; note: string | null; createdBy: string; at: string }): void {
+    this.db
+      .prepare('INSERT INTO promo_codes (code, days, max_uses, expires_on, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(row.code, row.days, row.maxUses, row.expiresOn, row.note, row.createdBy, row.at);
+  }
+
+  promoCode(code: string): PromoCodeRow | undefined {
+    return this.db.prepare('SELECT * FROM promo_codes WHERE code = ?').get(code) as PromoCodeRow | undefined;
+  }
+
+  promoCodes(): PromoCodeRow[] {
+    return this.db.prepare('SELECT * FROM promo_codes ORDER BY created_at DESC').all() as unknown as PromoCodeRow[];
+  }
+
+  disablePromoCode(code: string, at: string): void {
+    this.db.prepare('UPDATE promo_codes SET disabled_at = ? WHERE code = ? AND disabled_at IS NULL').run(at, code);
+  }
+
+  /** Records a use (once per account); false if this account already used it or no uses are left. */
+  redeemPromoCode(code: string, userId: string, at: string): boolean {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const row = this.promoCode(code);
+      const used = this.db.prepare('SELECT 1 FROM promo_redemptions WHERE code = ? AND user_id = ?').get(code, userId);
+      if (!row || used || (row.max_uses !== null && row.uses >= row.max_uses)) {
+        this.db.exec('ROLLBACK');
+        return false;
+      }
+      this.db.prepare('INSERT INTO promo_redemptions (code, user_id, at) VALUES (?, ?, ?)').run(code, userId, at);
+      this.db.prepare('UPDATE promo_codes SET uses = uses + 1 WHERE code = ?').run(code);
+      this.db.exec('COMMIT');
+      return true;
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
     }
   }
 
@@ -544,6 +616,7 @@ export class RelayStore {
       this.db.prepare('DELETE FROM user_tokens WHERE user_id = ?').run(id);
       this.db.prepare('DELETE FROM user_passkeys WHERE user_id = ?').run(id);
       this.db.prepare('DELETE FROM ai_usage WHERE user_id = ?').run(id);
+      this.db.prepare('DELETE FROM promo_redemptions WHERE user_id = ?').run(id);
       this.db.prepare('UPDATE devices SET user_id = NULL WHERE user_id = ?').run(id);
       this.db.prepare('UPDATE audit SET user_id = NULL WHERE user_id = ?').run(id);
       this.db.prepare('DELETE FROM users WHERE id = ?').run(id);
