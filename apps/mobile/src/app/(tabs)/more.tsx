@@ -10,6 +10,7 @@ import { usePalette } from '../../ui/theme';
 const ITEMS: { label: string; icon: IconName; href?: string; soon?: string }[] = [
   { label: 'Inversiones', icon: 'trend', href: '/investments' },
   { label: 'Pregúntale a Siena', icon: 'spark', href: '/assistant' },
+  { label: 'Uso de IA', icon: 'spark', href: '/ai-usage' },
   { label: 'Espacios compartidos', icon: 'users', href: '/spaces' },
   { label: 'Deudas · Me deben y Debo', icon: 'wallet', href: '/debts' },
   { label: 'Metas', icon: 'spark', href: '/goals' },

@@ -29,7 +29,12 @@ CREATE TABLE IF NOT EXISTS users (
   password_changed_at TEXT NOT NULL,
   created_at TEXT NOT NULL,
   last_login_at TEXT,
-  disabled_at TEXT
+  disabled_at TEXT,
+  -- Siena+ (phase 1: given by an admin). plan_until: last day (YYYY-MM-DD), null = no end.
+  plan TEXT NOT NULL DEFAULT 'FREE' CHECK (plan IN ('FREE', 'PLUS')),
+  plan_until TEXT,
+  -- AI uses a month set by an admin for this account (null: the plan's).
+  ai_quota INTEGER
 );
 -- Single-use links: password reset and invitations. Only hashes are stored.
 CREATE TABLE IF NOT EXISTS user_tokens (
@@ -173,6 +178,13 @@ CREATE TABLE IF NOT EXISTS access_requests (
   decided_by TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS access_requests_pending ON access_requests (email) WHERE status = 'PENDING';
+-- AI uses per account and month (the server's month): only counts, never what was asked.
+CREATE TABLE IF NOT EXISTS ai_usage (
+  user_id TEXT NOT NULL REFERENCES users (id),
+  month TEXT NOT NULL,
+  units INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, month)
+);
 CREATE TABLE IF NOT EXISTS server_settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL,
@@ -246,6 +258,8 @@ export type RelayAuditAction =
   | 'USER_DISABLED'
   | 'USER_ENABLED'
   | 'USER_EMAIL_CHANGED'
+  | 'USER_PLAN_CHANGED'
+  | 'AI_QUOTAS_CHANGED'
   | 'USER_DELETED'
   | 'PASSWORD_CHANGED'
   | 'PASSWORD_RESET_REQUESTED'
@@ -290,6 +304,9 @@ export interface UserRow {
   created_at: string;
   last_login_at: string | null;
   disabled_at: string | null;
+  plan: 'FREE' | 'PLUS';
+  plan_until: string | null;
+  ai_quota: number | null;
 }
 
 export interface UserTokenRow {
@@ -348,6 +365,9 @@ export class RelayStore {
     if (columns('audit').length > 0 && !columns('audit').includes('user_id')) this.db.exec('ALTER TABLE audit ADD COLUMN user_id TEXT');
     // Purchases are leased to the device downloading them, so two open devices never both record one.
     if (columns('inbox').length > 0 && !columns('inbox').includes('leased_until')) this.db.exec('ALTER TABLE inbox ADD COLUMN leased_by TEXT; ALTER TABLE inbox ADD COLUMN leased_until TEXT;');
+    if (columns('users').length > 0 && !columns('users').includes('plan')) {
+      this.db.exec("ALTER TABLE users ADD COLUMN plan TEXT NOT NULL DEFAULT 'FREE' CHECK (plan IN ('FREE', 'PLUS')); ALTER TABLE users ADD COLUMN plan_until TEXT; ALTER TABLE users ADD COLUMN ai_quota INTEGER;");
+    }
     if (columns('devices').length > 0 && !columns('devices').includes('push_discreet')) this.db.exec('ALTER TABLE devices ADD COLUMN push_discreet INTEGER NOT NULL DEFAULT 1');
     if (columns('space_members').length > 0 && !columns('space_members').includes('role')) {
       this.db.exec("ALTER TABLE space_members ADD COLUMN role TEXT NOT NULL DEFAULT 'EDITOR' CHECK (role IN ('EDITOR', 'VIEWER'))");
@@ -358,6 +378,21 @@ export class RelayStore {
       this.db.exec(`INSERT OR IGNORE INTO vaults (space_id, version, device_id, device_name, size, envelope, created_at)
         SELECT '', version, device_id, device_name, size, envelope, created_at FROM vault; DROP TABLE vault;`);
     }
+  }
+
+  /** AI uses of an account in a month. */
+  aiUsage(userId: string, month: string): number {
+    return Number((this.db.prepare('SELECT units FROM ai_usage WHERE user_id = ? AND month = ?').get(userId, month) as { units: number } | undefined)?.units ?? 0);
+  }
+
+  addAiUsage(userId: string, month: string, units: number): void {
+    this.db.prepare('INSERT INTO ai_usage (user_id, month, units) VALUES (?, ?, ?) ON CONFLICT (user_id, month) DO UPDATE SET units = units + excluded.units').run(userId, month, units);
+  }
+
+  /** Everyone's uses in a month (the admin's list of users). */
+  aiUsageByUser(month: string): Map<string, number> {
+    const rows = this.db.prepare('SELECT user_id, units FROM ai_usage WHERE month = ?').all(month) as { user_id: string; units: number }[];
+    return new Map(rows.map((r) => [r.user_id, Number(r.units)]));
   }
 
   setting(key: string): string | null {
@@ -463,6 +498,9 @@ export class RelayStore {
       recoveryCodes: string | null;
       lastLoginAt: string;
       disabledAt: string | null;
+      plan: 'FREE' | 'PLUS';
+      planUntil: string | null;
+      aiQuota: number | null;
     }>,
   ): void {
     const map: Record<string, string> = {
@@ -479,6 +517,9 @@ export class RelayStore {
       recoveryCodes: 'recovery_codes',
       lastLoginAt: 'last_login_at',
       disabledAt: 'disabled_at',
+      plan: 'plan',
+      planUntil: 'plan_until',
+      aiQuota: 'ai_quota',
     };
     const entries = Object.entries(patch).filter(([, v]) => v !== undefined);
     if (entries.length === 0) return;
@@ -500,6 +541,7 @@ export class RelayStore {
     try {
       this.db.prepare('DELETE FROM user_tokens WHERE user_id = ?').run(id);
       this.db.prepare('DELETE FROM user_passkeys WHERE user_id = ?').run(id);
+      this.db.prepare('DELETE FROM ai_usage WHERE user_id = ?').run(id);
       this.db.prepare('UPDATE devices SET user_id = NULL WHERE user_id = ?').run(id);
       this.db.prepare('UPDATE audit SET user_id = NULL WHERE user_id = ?').run(id);
       this.db.prepare('DELETE FROM users WHERE id = ?').run(id);

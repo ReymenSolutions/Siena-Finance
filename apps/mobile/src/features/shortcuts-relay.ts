@@ -45,6 +45,12 @@ export interface RemoteUser {
   readonly lastLoginAt: string | null;
   /** Last time they used Siena (any session); only in the admin's list of users. */
   readonly lastActiveAt?: string | null;
+  /** Siena+ and AI uses this month; only in the admin's list of users. */
+  readonly plan?: 'FREE' | 'PLUS';
+  readonly planUntil?: string | null;
+  readonly aiQuota?: number | null;
+  readonly aiUsed?: number;
+  readonly aiLimit?: number | null;
   readonly disabled: boolean;
 }
 
@@ -165,6 +171,25 @@ export async function aiCall<T>(path: string, body: unknown): Promise<T> {
   const creds = await readCredentials();
   if (!creds) throw new RelayError(401, 'Este teléfono aún no está conectado al servidor de Siena');
   return request<T>(`${creds.relayUrl}/api/ai/v1${path}`, { method: 'POST', body: JSON.stringify(body), timeoutMs: 150_000, ...authFor(creds) });
+}
+
+/** This account's AI uses this month and its allowance (null quota: unlimited). */
+export interface AiUsage {
+  readonly plan: 'FREE' | 'PLUS';
+  readonly planUntil: string | null;
+  readonly used: number;
+  readonly quota: number | null;
+  readonly month: string;
+  readonly resetsOn: string;
+  readonly costs: { readonly parse: number; readonly receipt: number; readonly ask: number };
+  /** Whether the server has the AI configured at all. */
+  readonly available: boolean;
+}
+
+export async function aiUsage(): Promise<AiUsage> {
+  const creds = await readCredentials();
+  if (!creds) throw new RelayError(401, 'Este dispositivo aún no está conectado al servidor de Siena');
+  return request<AiUsage>(`${creds.relayUrl}/api/ai/v1/usage`, authFor(creds));
 }
 
 /** The phone's own server credential (from pairing), if any. */

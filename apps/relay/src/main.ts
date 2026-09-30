@@ -127,6 +127,8 @@ const handle = createRelay({
   ...(sendMail ? { sendMail } : {}),
   secretKey,
   breachCheck: process.env.SIENA_PASSWORD_BREACH_CHECK !== '0',
+  // The month of the AI allowance (TZ of the server's people; the container runs in UTC).
+  timeZone: process.env.SIENA_TIMEZONE || 'America/Mexico_City',
   ...(publicOrigin ? { publicOrigin } : {}),
   allowHttp,
 });

@@ -3,6 +3,7 @@ import type { MarketDataProvider } from '@siena/domain';
 import { ACCOUNT_TABLES, checkAccountRow, formatMoneyLabel, isDomainError, parseMoney, parseShortcutEvent, vaultEnvelopeSchema } from '@siena/domain';
 import { z } from 'zod';
 import type { AiEngine } from './ai';
+import { AI_COSTS, monthKey, planOf, quotaOf, quotas, resetsOn, setQuotas, usageOf } from './ai-quota';
 import { AiRefusal } from './ai';
 import { RateLimiter } from './rate-limit';
 import { hashSecret, newId, newSecret, sameHash } from './security';
@@ -47,6 +48,8 @@ export interface RelayOptions {
   readonly publicOrigin?: string;
   /** Siena AI (Alpha 0.2), for paired phones only. */
   readonly ai?: AiEngine;
+  /** Time zone of the monthly AI allowance («se reinicia el día 1»). Default America/Mexico_City. */
+  readonly timeZone?: string;
 }
 
 export const DEFAULT_LIMITS = {
@@ -119,6 +122,10 @@ const joinBody = z.object({ code: z.string().regex(/^inv_[A-Za-z0-9_-]{43}$/), n
 const INVITE_TTL_MS = 7 * 86_400_000;
 const roleBody = z.object({ role: z.enum(['EDITOR', 'VIEWER']) });
 const inviteBody = z.object({ role: z.enum(['EDITOR', 'VIEWER']).default('EDITOR') });
+const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+/** 2026-10-01 → «1 de octubre». */
+const formatDayMonth = (date: string) => `${Number(date.slice(8, 10))} de ${MONTHS[Number(date.slice(5, 7)) - 1]}`;
+
 const AI_LIMITS = { parse: 16 * 1024, receipt: 4 * 1024 * 1024, ask: 32 * 1024 } as const;
 const category = z.object({ id: z.string().max(64), name: z.string().max(60), kind: z.enum(['EXPENSE', 'INCOME']) });
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -248,6 +255,7 @@ export function createRelay(options: RelayOptions) {
 
   const secureCookies = !options.allowHttp;
   const cookieName = sessionCookieName(secureCookies);
+  const timeZone = options.timeZone ?? 'America/Mexico_City';
   const locks = new Map<string, number>();
 
   // A server that had a single web password: its owner becomes the first administrator,
@@ -751,7 +759,7 @@ export function createRelay(options: RelayOptions) {
     if (path === `${AUTH}/me` && method === 'GET') {
       return send(res, 200, { user: me ? publicUser(me) : null, accounts: store.userCount() > 0, twoFactorAvailable: !!options.secretKey, mail: !!options.sendMail });
     }
-    if (path.startsWith(`${AUTH}/account`) || path.startsWith(`${AUTH}/users`) || path === `${AUTH}/settings/shortcut`) {
+    if (path.startsWith(`${AUTH}/account`) || path.startsWith(`${AUTH}/users`) || path === `${AUTH}/settings/shortcut` || path === `${AUTH}/settings/ai`) {
       if (!me) throw new HttpError(403, 'forbidden', 'Este dispositivo no está asociado a una cuenta. Inicia sesión con tu correo.');
       if (path === `${AUTH}/account/password` && method === 'POST') {
         await accounts.changePassword(me, await readJson(req), at, device.id);
@@ -771,7 +779,25 @@ export function createRelay(options: RelayOptions) {
       }
       // --- Administration: only admins, and never across the data itself (it stays encrypted per user).
       if (me.role !== 'ADMIN') throw new HttpError(403, 'forbidden', 'Solo un administrador puede hacer esto');
-      if (path === `${AUTH}/users` && method === 'GET') return send(res, 200, accounts.listUsers(at));
+      if (path === `${AUTH}/users` && method === 'GET') {
+        // With each account's plan and AI uses this month, and the server's allowances.
+        const list = accounts.listUsers(at);
+        const month = monthKey(now(), timeZone);
+        const used = store.aiUsageByUser(month);
+        const users = list.users.map((u) => {
+          const row = store.user(u.id)!;
+          return { ...u, plan: planOf(row, at.slice(0, 10)), planUntil: row.plan_until, aiQuota: row.ai_quota, aiUsed: used.get(u.id) ?? 0, aiLimit: quotaOf(row, store, at.slice(0, 10)) };
+        });
+        return send(res, 200, { ...list, users, aiQuotas: quotas(store), aiResetsOn: resetsOn(month) });
+      }
+      // The monthly AI allowances of the free plan and Siena+.
+      if (path === `${AUTH}/settings/ai` && method === 'PUT') {
+        const b = z.object({ free: z.number().int().min(0).max(10_000), plus: z.number().int().min(0).max(100_000) }).safeParse(await readJson(req));
+        if (!b.success) throw new HttpError(400, 'invalid_payload', 'Escribe números enteros de usos al mes');
+        setQuotas(store, b.data, at);
+        store.audit('AI_QUOTAS_CHANGED', at, { userId: me.id });
+        return send(res, 200, { ok: true, aiQuotas: quotas(store) });
+      }
       // The Apple Pay Shortcut to install in one tap (shared from an iPhone as an iCloud link, without a token).
       if (path === `${AUTH}/settings/shortcut` && method === 'PUT') {
         const b = z.object({ url: z.string().trim().regex(ICLOUD_SHORTCUT, 'Pega un enlace de iCloud de Atajos (https://www.icloud.com/shortcuts/…)').nullable() }).safeParse(await readJson(req));
@@ -977,7 +1003,9 @@ export function createRelay(options: RelayOptions) {
       throw new HttpError(404, 'not_found', 'No encontrado');
     }
 
-    // --- Siena AI: the phone sends the minimum; nothing is stored or logged.
+    // --- Siena AI: the phone sends the minimum; nothing is stored or logged (only how many uses).
+    const aiUser = device.user_id ? store.user(device.user_id) : undefined;
+    if (path === `${AI}/usage` && method === 'GET') return send(res, 200, { ...usageOf(aiUser, store, now(), timeZone), available: !!options.ai });
     if (path.startsWith(`${AI}/`) && method === 'POST') {
       if (!options.ai) throw new HttpError(503, 'ai_unavailable', 'Este servidor no tiene la IA configurada');
       if (!limiter.allow(`ai:${device.id}:m`, limits.aiPerDeviceMinute, 60_000) || !limiter.allow(`ai:${device.id}:d`, limits.aiPerDeviceDay, 86_400_000)) {
@@ -985,20 +1013,30 @@ export function createRelay(options: RelayOptions) {
       }
       const kind = path.slice(AI.length + 1) as keyof typeof AI_LIMITS;
       if (!(kind in AI_LIMITS)) throw new HttpError(404, 'not_found', 'No encontrado');
+      // The month's allowance, checked here (the app cannot skip it); counted only when the AI answers.
+      const usage = usageOf(aiUser, store, now(), timeZone);
+      const cost = AI_COSTS[kind];
+      if (usage.quota !== null && usage.used + cost > usage.quota) {
+        throw new HttpError(402, 'ai_quota', `Usaste tus ${usage.quota} usos de IA de este mes. Se renuevan el ${formatDayMonth(usage.resetsOn)}.${usage.plan === 'FREE' ? ' Con Siena+ tienes más; pídelo a quien administra tu servidor.' : ''}`);
+      }
+      const charge = <T>(result: T): T => {
+        if (aiUser) store.addAiUsage(aiUser.id, usage.month, cost);
+        return result;
+      };
       const body = await readJson(req, AI_LIMITS[kind]);
       try {
-        if (kind === 'parse') return send(res, 200, await options.ai.parse(parse(parseBody, body)));
+        if (kind === 'parse') return send(res, 200, charge(await options.ai.parse(parse(parseBody, body))));
         if (kind === 'receipt') {
           const receipt = parse(receiptBody, body);
           // Trust the bytes, not the declared type: a real JPEG/PNG/WebP or nothing.
           if (!matchesImageType(receipt.imageBase64, receipt.mediaType)) throw new HttpError(400, 'invalid_payload', 'La imagen no es JPEG, PNG ni WebP');
-          return send(res, 200, await options.ai.receipt(receipt));
+          return send(res, 200, charge(await options.ai.receipt(receipt)));
         }
         const ask = parse(askBody, body);
         // The conversation must start with the user.
         const first = ask.history.findIndex((m) => m.role === 'user');
         const history = first === -1 ? [] : ask.history.slice(first);
-        return send(res, 200, await options.ai.ask({ ...ask, history }));
+        return send(res, 200, charge(await options.ai.ask({ ...ask, history })));
       } catch (error) {
         if (error instanceof HttpError) throw error;
         if (error instanceof AiRefusal) throw new HttpError(422, 'refused', error.message);

@@ -397,7 +397,17 @@ export function createAccounts(deps: AccountDeps) {
 
   function updateUser(admin: UserRow, id: string, body: unknown, at: string): void {
     const b = z
-      .object({ role: z.enum(['ADMIN', 'MEMBER']).optional(), disabled: z.boolean().optional(), name: z.string().trim().min(1).max(60).optional(), email: emailField.optional() })
+      .object({
+        role: z.enum(['ADMIN', 'MEMBER']).optional(),
+        disabled: z.boolean().optional(),
+        name: z.string().trim().min(1).max(60).optional(),
+        email: emailField.optional(),
+        // Siena+ given by an admin (phase 1, no payments): until a day, or with no end (null).
+        plan: z.enum(['FREE', 'PLUS']).optional(),
+        planUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha inválida (AAAA-MM-DD)').nullable().optional(),
+        // AI uses a month just for this account (null: the plan's).
+        aiQuota: z.number().int().min(0).max(100_000).nullable().optional(),
+      })
       .safeParse(body);
     if (!b.success) throw new AccountError(400, 'invalid_payload', b.error.issues[0]?.message ?? 'Datos inválidos');
     const target = store.user(id);
@@ -414,6 +424,15 @@ export function createAccounts(deps: AccountDeps) {
     if (losesAdmin && admins().filter((u) => u.id !== target.id).length === 0) throw new AccountError(400, 'last_admin', 'Debe quedar al menos un administrador.');
     if (target.id === admin.id && (b.data.disabled || b.data.role === 'MEMBER')) throw new AccountError(400, 'self', 'No puedes quitarte permisos ni desactivarte a ti mismo.');
     store.updateUser(id, { ...(b.data.role ? { role: b.data.role as UserRole } : {}), ...(b.data.name ? { name: b.data.name } : {}) });
+    if (b.data.plan !== undefined || b.data.planUntil !== undefined || b.data.aiQuota !== undefined) {
+      store.updateUser(id, {
+        ...(b.data.plan ? { plan: b.data.plan } : {}),
+        // Back to the free plan: no end date left behind.
+        ...(b.data.plan === 'FREE' ? { planUntil: null } : b.data.planUntil !== undefined ? { planUntil: b.data.planUntil } : {}),
+        ...(b.data.aiQuota !== undefined ? { aiQuota: b.data.aiQuota } : {}),
+      });
+      store.audit('USER_PLAN_CHANGED', at, { userId: id });
+    }
     if (b.data.disabled === true && !target.disabled_at) {
       store.updateUser(id, { disabledAt: at });
       store.revokeUserDevices(id, at);

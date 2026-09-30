@@ -18,6 +18,8 @@ interface UsersResponse {
   /** «Solicitar acceso» from the sign-in page, waiting for an admin. */
   requests?: { id: string; email: string; name: string; message: string | null; createdAt: string }[];
   mail: boolean;
+  /** AI uses a month of the free plan and of Siena+ on this server. */
+  aiQuotas?: { free: number; plus: number };
 }
 
 type Tab = 'users' | 'requests' | 'invites';
@@ -43,6 +45,7 @@ export default function Users() {
   const [inviting, setInviting] = useState(false);
   const [selected, setSelected] = useState<RemoteUser | null>(null);
   const [link, setLink] = useState<{ title: string; url: string; emailed: boolean } | null>(null);
+  const [editingQuotas, setEditingQuotas] = useState(false);
   const reload = () => setVersion((v) => v + 1);
   const [deciding, setDeciding] = useState<string | null>(null);
   const decide = async (id: string, name: string, action: 'approve' | 'reject') => {
@@ -115,6 +118,15 @@ export default function Users() {
             </Card>
           )}
           <Button icon="plus" label="Invitar a alguien" onPress={() => setInviting(true)} />
+          {data.aiQuotas ? (
+            <Card>
+              <ListItem
+                title="Límites de IA"
+                subtitle={`Gratis: ${data.aiQuotas.free} usos al mes · Siena+: ${data.aiQuotas.plus} · Los administradores no tienen límite`}
+                onPress={() => setEditingQuotas(true)}
+              />
+            </Card>
+          ) : null}
         </>
       ) : null}
 
@@ -187,6 +199,17 @@ export default function Users() {
           }}
         />
       ) : null}
+      {editingQuotas && data.aiQuotas ? (
+        <QuotasSheet
+          current={data.aiQuotas}
+          onClose={() => setEditingQuotas(false)}
+          onDone={() => {
+            setEditingQuotas(false);
+            reload();
+            toast({ message: 'Límites de IA actualizados' });
+          }}
+        />
+      ) : null}
       <Sheet visible={link !== null} onClose={() => setLink(null)} title={link?.title ?? ''}>
         {link?.emailed ? <Banner tone="accent">Le enviamos el enlace por correo. También puedes compartirlo tú.</Banner> : null}
         <Text variant="caption" tone="muted">Compártelo solo con esa persona, por un medio privado. Funciona una sola vez.</Text>
@@ -207,7 +230,16 @@ function UserRow({ user: u, isMe, onPress }: { user: RemoteUser; isMe: boolean; 
   return (
     <ListItem
       title={`${u.name}${isMe ? ' (tú)' : ''}`}
-      subtitle={[u.email, u.role === 'ADMIN' ? 'Administrador' : 'Miembro', u.twoFactor ? '2 pasos' : null, u.disabled ? null : (u.lastActiveAt ?? u.lastLoginAt) ? `Entró ${formatTimeAgo((u.lastActiveAt ?? u.lastLoginAt)!).toLowerCase()}` : 'Aún no entra'].filter(Boolean).join(' · ')}
+      subtitle={[
+        u.email,
+        u.role === 'ADMIN' ? 'Administrador' : 'Miembro',
+        u.plan === 'PLUS' ? 'Siena+' : null,
+        u.twoFactor ? '2 pasos' : null,
+        u.aiUsed !== undefined ? `IA ${u.aiUsed}${u.aiLimit === null ? '' : `/${u.aiLimit}`}` : null,
+        u.disabled ? null : (u.lastActiveAt ?? u.lastLoginAt) ? `Entró ${formatTimeAgo((u.lastActiveAt ?? u.lastLoginAt)!).toLowerCase()}` : 'Aún no entra',
+      ]
+        .filter(Boolean)
+        .join(' · ')}
       accessibilityLabel={`${u.name}, ${status}. Editar`}
       right={
         <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: u.disabled ? p.surface2 : p.accentSoft }}>
@@ -273,6 +305,9 @@ function UserSheet({
   const [name, setName] = useState(user.name);
   const [email, setEmail] = useState(user.email);
   const [role, setRole] = useState(user.role);
+  const [plan, setPlan] = useState<'FREE' | 'PLUS'>(user.plan ?? 'FREE');
+  const [planUntil, setPlanUntil] = useState(user.planUntil ?? '');
+  const [aiQuota, setAiQuota] = useState(user.aiQuota === null || user.aiQuota === undefined ? '' : String(user.aiQuota));
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<'delete' | 'disable' | null>(null);
@@ -288,7 +323,12 @@ function UserSheet({
     ...(name.trim() && name.trim() !== user.name ? { name: name.trim() } : {}),
     ...(email.trim() && email.trim().toLowerCase() !== user.email ? { email: email.trim() } : {}),
     ...(role !== user.role ? { role } : {}),
+    ...(plan !== (user.plan ?? 'FREE') ? { plan } : {}),
+    ...(plan === 'PLUS' && planUntil.trim() !== (user.planUntil ?? '') ? { planUntil: planUntil.trim() || null } : {}),
+    ...(aiQuota.trim() !== (user.aiQuota === null || user.aiQuota === undefined ? '' : String(user.aiQuota)) ? { aiQuota: aiQuota.trim() === '' ? null : Number(aiQuota.trim()) } : {}),
   };
+  const quotaInvalid = aiQuota.trim() !== '' && !/^\d{1,6}$/.test(aiQuota.trim());
+  const untilInvalid = plan === 'PLUS' && planUntil.trim() !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(planUntil.trim());
   const dirty = Object.keys(changes).length > 0;
 
   return (
@@ -313,8 +353,24 @@ function UserSheet({
           </ChipGroup>
         </Field>
       ) : null}
+      <Field label="Plan" hint={user.aiUsed !== undefined ? `IA este mes: ${user.aiUsed}${user.aiLimit === null ? ' (sin límite)' : ` de ${user.aiLimit} usos`}` : undefined}>
+        <ChipGroup>
+          <Chip label="Gratis" selected={plan === 'FREE'} onPress={() => setPlan('FREE')} />
+          <Chip label="Siena+" selected={plan === 'PLUS'} onPress={() => setPlan('PLUS')} />
+        </ChipGroup>
+      </Field>
+      {plan === 'PLUS' ? (
+        <Field label="Siena+ hasta (opcional)" hint="AAAA-MM-DD. Vacío: sin fecha de fin." error={untilInvalid ? 'Usa el formato AAAA-MM-DD' : undefined}>
+          <Input value={planUntil} onChangeText={setPlanUntil} placeholder="2026-12-31" autoCapitalize="none" accessibilityLabel="Siena+ hasta" />
+        </Field>
+      ) : null}
+      {role !== 'ADMIN' ? (
+        <Field label="Límite de IA propio (opcional)" hint="Usos al mes solo para esta cuenta. Vacío: el de su plan." error={quotaInvalid ? 'Escribe un número entero' : undefined}>
+          <Input value={aiQuota} onChangeText={setAiQuota} keyboardType="number-pad" placeholder="Del plan" accessibilityLabel="Límite de IA propio" />
+        </Field>
+      ) : null}
       {error ? <Banner tone="negative">{error}</Banner> : null}
-      <Button label="Guardar cambios" busy={busy === 'save'} disabled={!dirty || busy !== null} onPress={() => act('save', () => authCall(`/users/${user.id}`, { method: 'PATCH', body: changes }), 'Cambios guardados')} />
+      <Button label="Guardar cambios" busy={busy === 'save'} disabled={!dirty || quotaInvalid || untilInvalid || busy !== null} onPress={() => act('save', () => authCall(`/users/${user.id}`, { method: 'PATCH', body: changes }), 'Cambios guardados')} />
 
       {!isMe ? (
         <>
@@ -367,6 +423,42 @@ function UserSheet({
           act('delete', () => authCall(`/users/${user.id}`, { method: 'DELETE' }), 'Cuenta eliminada');
         }}
       />
+    </Sheet>
+  );
+}
+
+/** The AI uses a month of each plan on this server (admins are never limited). */
+function QuotasSheet({ current, onClose, onDone }: { current: { free: number; plus: number }; onClose: () => void; onDone: () => void }) {
+  const [free, setFree] = useState(String(current.free));
+  const [plus, setPlus] = useState(String(current.plus));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const valid = /^\d{1,6}$/.test(free.trim()) && /^\d{1,6}$/.test(plus.trim());
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await authCall('/settings/ai', { method: 'PUT', body: { free: Number(free.trim()), plus: Number(plus.trim()) } });
+      onDone();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet visible onClose={onClose} title="Límites de IA">
+      <Text variant="caption" tone="muted">
+        Usos de IA al mes por cuenta. Una frase o una pregunta cuenta 1 y un recibo 2. Se reinician el día 1. Los administradores no tienen límite.
+      </Text>
+      <Field label="Plan gratis">
+        <Input value={free} onChangeText={setFree} keyboardType="number-pad" accessibilityLabel="Usos al mes del plan gratis" />
+      </Field>
+      <Field label="Siena+">
+        <Input value={plus} onChangeText={setPlus} keyboardType="number-pad" accessibilityLabel="Usos al mes de Siena+" />
+      </Field>
+      {error ? <Banner tone="negative">{error}</Banner> : null}
+      <Button label="Guardar" busy={busy} disabled={!valid || busy} onPress={() => void save()} />
     </Sheet>
   );
 }

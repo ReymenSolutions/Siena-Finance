@@ -51,6 +51,7 @@ services:
       # Correo de la cuenta (enlaces para restablecer contraseña, invitaciones, avisos de seguridad). Opcional.
       SIENA_SMTP_URL: ${SIENA_SMTP_URL:-}
       SIENA_MAIL_FROM: ${SIENA_MAIL_FROM:-}
+      SIENA_TIMEZONE: ${SIENA_TIMEZONE:-America/Mexico_City}
       # 0 desactiva la revisión de contraseñas filtradas (Have I Been Pwned, sin enviar la contraseña).
       SIENA_PASSWORD_BREACH_CHECK: ${SIENA_PASSWORD_BREACH_CHECK:-1}
       # https://tu-dominio — browsers' Origin must match it.
