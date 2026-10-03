@@ -724,6 +724,12 @@ export function createRelay(options: RelayOptions) {
       return;
     }
 
+    // A server without accounts (the owner's alone): a browser that is not paired is not «signed out»,
+    // it simply keeps its data on the device. Servers with accounts keep answering 401 (sign in).
+    if (path === `${AUTH}/me` && method === 'GET' && store.userCount() === 0 && !req.headers.authorization && !readCookie(req, cookieName)) {
+      return send(res, 200, { user: null, accounts: false, twoFactorAvailable: !!options.secretKey, mail: !!options.sendMail });
+    }
+
     // --- Everything else is for paired phones and signed-in browsers only.
     const device = authDevice(req, res);
 

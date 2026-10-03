@@ -117,6 +117,15 @@ describe('relay: Shortcut transactions', () => {
     expect(r.store.auditTrail().filter((a) => a.action === 'SHORTCUT_TRANSACTION_REJECTED')).toHaveLength(6);
   });
 
+  it('a server without accounts tells an unpaired browser that there are no accounts (not «signed out»)', async () => {
+    const r = await start();
+    const res = await r.call('GET', '/../../auth/v1/me', { headers: { 'x-siena-request': '1' } });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ user: null, accounts: false });
+    // Wrong credentials are still refused.
+    expect((await r.call('GET', '/../../auth/v1/me', { auth: 'Device 00000000-0000-0000-0000-000000000000.sdk_' + 'x'.repeat(43) })).status).toBe(401);
+  });
+
   it('the app sees why the last purchase was refused (without amounts), until one is accepted', async () => {
     const r = await start();
     const device = await r.pair();
