@@ -20,7 +20,10 @@ const fake: AiEngine = {
   parse: async (req) => ({ entries: [], unparsed: [req.text] }),
   receipt: async () => ({ entry: null, items: [] }),
   ask: async () => ({ answer: 'ok' }),
+  statement: async (req) =>
+    Buffer.from(req.pdfBase64, 'base64').toString().includes('una foto') ? { isStatement: false, rows: [] } : { isStatement: true, rows: [{ date: '2026-09-15', description: 'OXXO', amount: '-85.50' }] },
 };
+const pdf = (text: string) => Buffer.from(`%PDF-1.7\n${text}`.padEnd(200, ' ')).toString('base64');
 const parseBody = { text: 'café 45', today: '2026-09-15', baseCurrency: 'MXN', categories: [], assets: [] };
 const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 1)]).toString('base64');
 const receiptBody = { imageBase64: jpeg, mediaType: 'image/jpeg', today: '2026-09-15', baseCurrency: 'MXN', categories: [] };
@@ -89,7 +92,7 @@ describe('Siena+ y el límite mensual de IA', () => {
     const a = await admin();
     expect((await call('PUT', '/api/auth/v1/settings/ai', { cookie: a, body: { free: 3, plus: 10 } })).status).toBe(200);
     const ana = await onboard('ana@example.com', 'Ana', 'otra frase larga para ana');
-    expect((await call('GET', '/api/ai/v1/usage', { cookie: ana })).body).toMatchObject({ plan: 'FREE', used: 0, quota: 3, month: '2026-09', resetsOn: '2026-10-01', costs: { parse: 1, receipt: 2, ask: 1 }, available: true });
+    expect((await call('GET', '/api/ai/v1/usage', { cookie: ana })).body).toMatchObject({ plan: 'FREE', used: 0, quota: 3, month: '2026-09', resetsOn: '2026-10-01', costs: { parse: 1, receipt: 2, ask: 1, statement: 5 }, available: true });
     expect((await call('POST', '/api/ai/v1/parse', { cookie: ana, body: parseBody })).status).toBe(200);
     expect((await call('POST', '/api/ai/v1/receipt', { cookie: ana, body: receiptBody })).status).toBe(200);
     expect((await call('GET', '/api/ai/v1/usage', { cookie: ana })).body).toMatchObject({ used: 3, quota: 3 });
@@ -101,6 +104,20 @@ describe('Siena+ y el límite mensual de IA', () => {
     // The admin runs the server: not limited.
     for (let i = 0; i < 5; i++) expect((await call('POST', '/api/ai/v1/parse', { cookie: a, body: parseBody })).status).toBe(200);
     expect((await call('GET', '/api/ai/v1/usage', { cookie: a })).body).toMatchObject({ quota: null });
+  });
+
+  it('a PDF statement costs 5 uses; a document that is not a statement costs nothing', async () => {
+    const { call, admin, onboard } = await start();
+    await call('PUT', '/api/auth/v1/settings/ai', { cookie: await admin(), body: { free: 10, plus: 20 } });
+    const ana = await onboard('ana@example.com', 'Ana', 'otra frase larga para ana');
+    const body = { pdfBase64: pdf('estado de cuenta'), today: '2026-09-28', accountKind: 'BANK', currency: 'MXN' };
+    expect((await call('POST', '/api/ai/v1/statement', { cookie: ana, body })).body).toEqual({ isStatement: true, rows: [{ date: '2026-09-15', description: 'OXXO', amount: '-85.50' }] });
+    expect((await call('GET', '/api/ai/v1/usage', { cookie: ana })).body).toMatchObject({ used: 5 });
+    expect((await call('POST', '/api/ai/v1/statement', { cookie: ana, body: { ...body, pdfBase64: pdf('una foto') } })).body).toEqual({ isStatement: false, rows: [] });
+    expect((await call('GET', '/api/ai/v1/usage', { cookie: ana })).body).toMatchObject({ used: 5 });
+    // Another one would go over the month's 10.
+    await call('POST', '/api/ai/v1/statement', { cookie: ana, body });
+    expect((await call('POST', '/api/ai/v1/statement', { cookie: ana, body })).status).toBe(402);
   });
 
   it('an admin gives Siena+ (until a date) or a custom allowance; the list shows plan and uses', async () => {

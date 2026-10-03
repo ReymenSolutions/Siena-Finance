@@ -59,6 +59,18 @@ const ai: AiEngine = {
     const month = (req.context as { mesActual?: { gastos?: string } }).mesActual;
     return { answer: `Este mes llevas $${month?.gastos ?? '0'} en gastos.` };
   },
+  async statement(req) {
+    // A card statement: two purchases and a payment.
+    const day = (d: number) => `${req.today.slice(0, 8)}${String(d).padStart(2, '0')}`;
+    return {
+      isStatement: true,
+      rows: [
+        { date: day(1), description: 'AMAZON MX', amount: '-1299.00' },
+        { date: day(1), description: 'STARBUCKS REFORMA', amount: '-95.00' },
+        { date: day(1), description: 'PAGO RECIBIDO GRACIAS', amount: '5000.00' },
+      ],
+    };
+  },
 };
 // SIENA_E2E_ADMIN_PASSWORD: accounts mode, like production: login page, session check before the app
 // (nginx auth_request) and an admin «admin@siena.test». Emails are kept in memory at /__e2e/mails.

@@ -133,3 +133,19 @@ export function buildAssistantContext(s: WorkspaceSnapshot, valuations: Paramete
       .map((l) => ({ deuda: l.account.name, monto: formatMinor(l.owedMinor, l.account.currency), pagoMensual: l.installmentMinor === null ? null : formatMinor(l.installmentMinor, l.account.currency) })),
   };
 }
+
+/**
+ * A bank statement PDF read by Siena's AI: its movements, signed from the
+ * account's side (negative: money out). Nothing is saved: the person reviews
+ * them like any imported statement.
+ */
+export async function aiStatement(pdfBase64: string, input: { today: LocalDate; accountKind: 'CREDIT_CARD' | 'BANK'; currency: string }): Promise<{ isStatement: boolean; rows: { date: string; description: string; amount: string }[] }> {
+  const raw = await aiCall<{ isStatement?: unknown; rows?: unknown }>('/statement', { pdfBase64, ...input });
+  const rows = Array.isArray(raw.rows) ? raw.rows : [];
+  return {
+    isStatement: raw.isStatement === true,
+    rows: rows
+      .filter((r): r is { date: string; description: string; amount: string } => !!r && typeof r === 'object' && typeof r.date === 'string' && typeof r.description === 'string' && typeof r.amount === 'string')
+      .slice(0, 2000),
+  };
+}

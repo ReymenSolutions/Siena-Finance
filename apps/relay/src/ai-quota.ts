@@ -4,14 +4,14 @@ import type { RelayStore, UserRow } from './store';
  * Siena+ and the monthly AI allowance (phase 1: no payments; an admin gives
  * Siena+). The AI is the only thing that costs the server money per use, so
  * each account gets a number of «uses» a month, counted here on the server
- * (the app cannot skip it). Reading a receipt costs more (it sends an image).
+ * (the app cannot skip it). Reading a receipt or a PDF statement costs more (images and pages).
  * Admins are not limited: they run the server and pay its AI.
  */
 
 export type Plan = 'FREE' | 'PLUS';
-export type AiKind = 'parse' | 'receipt' | 'ask';
+export type AiKind = 'parse' | 'receipt' | 'ask' | 'statement';
 
-export const AI_COSTS: Record<AiKind, number> = { parse: 1, receipt: 2, ask: 1 };
+export const AI_COSTS: Record<AiKind, number> = { parse: 1, receipt: 2, ask: 1, statement: 5 };
 export const DEFAULT_AI_QUOTAS = { free: 25, plus: 300 } as const;
 
 /** An admin can pause the AI for everyone (costs under control while starting). */

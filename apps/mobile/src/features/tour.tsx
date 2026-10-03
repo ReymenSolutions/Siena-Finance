@@ -170,6 +170,11 @@ export function TourProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const close = useCallback(() => {
+    markTourDone();
+    setSteps(null);
+  }, []);
+
   // Where the current step's element is, measured again while the tour is open (the screen
   // may move under it: a sync that redraws it, the keyboard, rotating the phone).
   const step = steps?.[index] ?? null;
@@ -184,8 +189,9 @@ export function TourProvider({ children }: { children: ReactNode }) {
         misses = 0;
         setRect((old) => (old && old.x === r.x && old.y === r.y && old.width === r.width && old.height === r.height ? old : r));
       } else if (++misses >= 6) {
-        // The element is gone for good: on to the next step.
-        setIndex((i) => i + 1);
+        // The element is gone for good: on to the next step (or done).
+        if (steps && index + 1 < steps.length) setIndex(index + 1);
+        else close();
       }
     };
     void update();
@@ -194,7 +200,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
       alive = false;
       clearInterval(timer);
     };
-  }, [step]);
+  }, [step, steps, index, close]);
 
   const api = useMemo<TourApi>(
     () => ({
@@ -224,16 +230,6 @@ export function TourProvider({ children }: { children: ReactNode }) {
     }),
     [start],
   );
-
-  const close = useCallback(() => {
-    markTourDone();
-    setSteps(null);
-  }, []);
-
-  // Past the last step (its element disappeared): done.
-  useEffect(() => {
-    if (steps && index >= steps.length) close();
-  }, [steps, index, close]);
 
   return (
     <TourContext.Provider value={api}>

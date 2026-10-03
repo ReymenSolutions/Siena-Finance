@@ -137,7 +137,8 @@ const promo = <T>(fn: () => T): T => {
   }
 };
 
-const AI_LIMITS = { parse: 16 * 1024, receipt: 4 * 1024 * 1024, ask: 32 * 1024 } as const;
+// statement: a PDF of up to ~3.6 MB in base64 (the proxy in front accepts 5 MB for /api/ai/).
+const AI_LIMITS = { parse: 16 * 1024, receipt: 4 * 1024 * 1024, ask: 32 * 1024, statement: 5 * 1024 * 1024 } as const;
 const category = z.object({ id: z.string().max(64), name: z.string().max(60), kind: z.enum(['EXPENSE', 'INCOME']) });
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const currency3 = z.string().regex(/^[A-Z]{3}$/);
@@ -154,6 +155,13 @@ const receiptBody = z.object({
   today: day,
   baseCurrency: currency3,
   categories: z.array(category).max(300),
+});
+const statementBody = z.object({
+  // A real PDF («%PDF-» is «JVBERi0» in base64), not just the declared type.
+  pdfBase64: z.string().min(100).max(4_900_000).regex(/^JVBERi0[A-Za-z0-9+/=]+$/),
+  today: day,
+  accountKind: z.enum(['CREDIT_CARD', 'BANK']),
+  currency: currency3,
 });
 const askBody = z.object({
   question: z.string().trim().min(1).max(500),
@@ -1075,6 +1083,11 @@ export function createRelay(options: RelayOptions) {
           // Trust the bytes, not the declared type: a real JPEG/PNG/WebP or nothing.
           if (!matchesImageType(receipt.imageBase64, receipt.mediaType)) throw new HttpError(400, 'invalid_payload', 'La imagen no es JPEG, PNG ni WebP');
           return send(res, 200, charge(await options.ai.receipt(receipt)));
+        }
+        if (kind === 'statement') {
+          const result = await options.ai.statement(parse(statementBody, body));
+          // Not a statement: nothing is charged.
+          return send(res, 200, result.isStatement ? charge(result) : result);
         }
         const ask = parse(askBody, body);
         // The conversation must start with the user.

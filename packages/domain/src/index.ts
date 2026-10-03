@@ -64,6 +64,7 @@ export { containsCardNumber } from './shared/schemas';
 export * from './imports/merchant';
 export * from './imports/service';
 export * from './imports/statement';
+export * from './imports/statement-file';
 export * from './imports/statement-service';
 export * from './market/provider';
 export * from './market/service';

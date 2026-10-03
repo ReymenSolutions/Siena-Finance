@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AiEngine } from '../src/ai';
-import { AiRefusal, toParseResult, toReceiptResult } from '../src/ai';
+import { AiRefusal, toParseResult, toReceiptResult, toStatementResult } from '../src/ai';
 import { createRelay } from '../src/app';
 import { RelayStore } from '../src/store';
 
@@ -45,6 +45,27 @@ describe('AI output is validated before it leaves the server', () => {
   });
 });
 
+describe('statement rows read from a PDF', () => {
+  it('keeps signed decimal amounts and ISO dates up to today; drops totals, zeros and future dates', () => {
+    const r = toStatementResult(
+      {
+        isStatement: true,
+        rows: [
+          { date: '2026-09-01', description: '  COMPRA   OXXO ', amount: '-$1,234.50' },
+          { date: '2026-09-02', description: 'SPEI RECIBIDO', amount: '16000' },
+          { date: '02/09/2026', description: 'fecha mala', amount: '-10' },
+          { date: '2026-09-03', description: 'cero', amount: '0.00' },
+          { date: '2026-12-01', description: 'futuro', amount: '-5' },
+          { date: '2026-09-04', description: 'sin monto', amount: 'mucho' },
+        ],
+      },
+      { today: '2026-09-15' },
+    );
+    expect(r).toEqual({ isStatement: true, rows: [{ date: '2026-09-01', description: 'COMPRA OXXO', amount: '-1234.50' }, { date: '2026-09-02', description: 'SPEI RECIBIDO', amount: '16000' }] });
+    expect(toStatementResult({ isStatement: false, rows: [{ date: '2026-09-01', description: 'x', amount: '1' }] }, { today: '2026-09-15' })).toEqual({ isStatement: false, rows: [] });
+  });
+});
+
 describe('relay AI endpoints', () => {
   async function start(ai?: AiEngine) {
     const store = new RelayStore(':memory:');
@@ -70,6 +91,7 @@ describe('relay AI endpoints', () => {
     parse: async (req) => (seen.push(req), { entries: [], unparsed: [req.text] }),
     receipt: async () => ({ entry: null, items: [] }),
     ask: async (req) => (seen.push(req), { answer: `Recibí ${req.history.length} mensajes previos` }),
+    statement: async () => ({ isStatement: true, rows: [] }),
   };
   const parseBody = { text: 'café 45', today: '2026-09-15', baseCurrency: 'MXN', categories, assets: [] };
 
@@ -86,6 +108,10 @@ describe('relay AI endpoints', () => {
     expect((await call('/api/ai/v1/receipt', { imageBase64: realJpeg, mediaType: 'image/jpeg', today: '2026-09-15', baseCurrency: 'MXN', categories }, device)).status).toBe(200);
     const ask = await call('/api/ai/v1/ask', { question: '¿Cuánto gasté?', context: { mes: 'sep' }, history: [{ role: 'assistant', content: 'Hola' }, { role: 'user', content: 'hola' }, { role: 'assistant', content: 'dime' }] }, device);
     expect(ask.body).toEqual({ answer: 'Recibí 2 mensajes previos' });
+    // A statement must really be a PDF.
+    const statement = { pdfBase64: Buffer.from('%PDF-1.7\n'.padEnd(200, ' ')).toString('base64'), today: '2026-09-15', accountKind: 'CREDIT_CARD', currency: 'MXN' };
+    expect((await call('/api/ai/v1/statement', statement, device)).status).toBe(200);
+    expect((await call('/api/ai/v1/statement', { ...statement, pdfBase64: fakeJpeg }, device)).status).toBe(400);
     expect((await call('/api/ai/v1/nope', {}, device)).status).toBe(404);
   });
 

@@ -1,6 +1,6 @@
 import type { StatementMapping, StatementPreviewItem } from '@siena/domain';
-import { detectMapping, parseCsv, readStatement } from '@siena/domain';
-import { useLocalSearchParams } from 'expo-router';
+import { detectMapping, readStatement, readStatementFile } from '@siena/domain';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { errorMessage } from '../data/errors';
@@ -8,7 +8,11 @@ import { formatShortDate } from '../data/format';
 import { useData, useReady } from '../data/session';
 import { goBack } from '../features/navigation';
 import { AccountPicker, CategoryPicker } from '../features/pickers';
-import { pickTextFile } from '../features/pick-file';
+import { aiStatement, useAiAvailable } from '../features/ai';
+import { AiLockBadge } from '../features/ai-lock';
+import { AI_PAUSED_MESSAGE, useAiPaused } from '../features/ai-status';
+import { today } from '../features/lookups';
+import { pickFile, toBase64 } from '../features/pick-file';
 import { hapticSuccess, Sheet, useToast } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
 import { Amount } from '../ui/money';
@@ -16,11 +20,26 @@ import { Banner, Button, Card, Chip, ChipGroup, Divider, Field, Loading, Row, Sc
 import { radius, space, usePalette } from '../ui/theme';
 
 const SHOWN = 300;
+/** A PDF sent to the AI: up to ~3.6 MB (statements are usually far smaller). */
+const MAX_PDF_BYTES = 3_600_000;
+/** What the AI's movements look like as a table: ISO dates and amounts already signed. */
+const AI_MAPPING: StatementMapping = { headerRow: 0, date: 0, description: 1, amount: 2, debit: null, credit: null, dateOrder: 'YMD', decimalComma: false, positiveIsExpense: false };
+const FILE_TYPES = [
+  'application/pdf',
+  'text/csv',
+  'text/comma-separated-values',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-excel',
+  'application/x-ofx',
+  'text/plain',
+  '*/*',
+];
 
 /**
- * «Importar estado de cuenta»: choose a CSV exported from the bank, check
- * which column is which, review every movement (category, duplicates) and
- * save the ones you keep. Nothing is saved before «Importar».
+ * «Importar estado de cuenta»: the file the bank's app or website downloads —
+ * PDF (read by Siena's AI), Excel, CSV or OFX — then check which column is
+ * which, review every movement (category, duplicates) and save the ones you
+ * keep. Nothing is saved before «Importar».
  */
 export default function ImportStatement() {
   const params = useLocalSearchParams<{ account?: string }>();
@@ -32,7 +51,11 @@ export default function ImportStatement() {
     return { accounts: snap.accounts.filter((a) => a.purpose === null && a.type !== 'BROKERAGE' && a.type !== 'INVESTMENT'), categories: snap.categories };
   });
   const [accountId, setAccountId] = useState<string | null>(params.account ?? null);
-  const [file, setFile] = useState<{ name: string; rows: string[][] } | null>(null);
+  const [file, setFile] = useState<{ name: string; rows: string[][]; fromAi?: boolean } | null>(null);
+  /** A PDF waiting to be read by the AI (it costs uses, so only when asked). */
+  const [pdf, setPdf] = useState<{ name: string; base64: string } | null>(null);
+  const aiAvailable = useAiAvailable();
+  const aiPaused = useAiPaused();
   const [mapping, setMapping] = useState<StatementMapping | null>(null);
   const [preview, setPreview] = useState<{ items: StatementPreviewItem[]; problems: { line: number; message: string }[] } | null>(null);
   const [included, setIncluded] = useState<Set<string>>(new Set());
@@ -48,40 +71,78 @@ export default function ImportStatement() {
   const choose = async () => {
     setError(null);
     try {
-      const picked = await pickTextFile(['text/csv', 'text/comma-separated-values', 'application/vnd.ms-excel', 'text/plain', '*/*']);
+      const picked = await pickFile(FILE_TYPES);
       if (!picked) return;
-      const rows = parseCsv(picked.text);
-      const detected = detectMapping(rows);
-      setFile({ name: picked.name, rows });
+      const read = readStatementFile(picked.bytes);
       setPreview(null);
-      if (!detected) {
-        setMapping(null);
-        setError('No encontramos las columnas de fecha y monto. Exporta el estado de cuenta como CSV desde la banca en línea (no PDF).');
+      setPdf(null);
+      setFile(null);
+      setMapping(null);
+      if (read.kind === 'unsupported') return setError(read.message);
+      if (read.kind === 'pdf') {
+        if (read.encrypted) {
+          return setError(
+            'Este PDF tiene contraseña y no se puede leer. En el iPhone: ábrelo, toca Compartir → Imprimir, y en la vista previa vuelve a tocar Compartir → Guardar en Archivos; esa copia ya no tiene contraseña. O descarga los movimientos en Excel o CSV.',
+          );
+        }
+        if (picked.bytes.length > MAX_PDF_BYTES) return setError('El PDF es muy pesado (máximo 3.5 MB). Descarga solo el periodo que quieres importar, o los movimientos en Excel o CSV.');
+        setPdf({ name: picked.name, base64: toBase64(picked.bytes) });
         return;
       }
-      // Credit card exports usually list purchases as positive amounts.
-      setMapping({ ...detected, positiveIsExpense: detected.amount !== null && isCard });
+      const detected = detectMapping(read.rows);
+      setFile({ name: picked.name, rows: read.rows });
+      if (!detected) {
+        setError('No encontramos las columnas de fecha y monto en este archivo. Prueba con el PDF del estado de cuenta o con los movimientos en Excel o CSV.');
+        return;
+      }
+      // Credit card exports usually list purchases as positive amounts (OFX already comes signed).
+      setMapping({ ...detected, positiveIsExpense: read.format !== 'OFX' && detected.amount !== null && isCard });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No pudimos leer el archivo');
     }
   };
 
-  const review = async () => {
-    if (!account || !file || !mapping) return;
+  /** The PDF goes to Siena's AI, which lists its movements; then the usual review. */
+  const readPdf = async () => {
+    if (!account || !pdf) return;
     setBusy(true);
     setError(null);
     try {
-      const parsed = readStatement(file.rows, mapping, account.currency);
-      if (parsed.rows.length === 0) throw new Error('No encontramos movimientos con esas columnas. Revisa la columna de fecha y la de monto.');
-      const items = await session.services.statements.preview(session.ctx, account.id, parsed.rows);
-      setPreview({ items, problems: parsed.problems });
-      setIncluded(new Set(items.filter((i) => i.status === 'NEW').map((i) => i.id)));
-      setCategories(new Map(items.map((i) => [i.id, i.categoryId])));
+      const r = await aiStatement(pdf.base64, { today: today(), accountKind: isCard ? 'CREDIT_CARD' : 'BANK', currency: account.currency });
+      if (!r.isStatement || r.rows.length === 0) throw new Error('No encontramos movimientos en este PDF. ¿Es tu estado de cuenta? También puedes importar los movimientos en Excel o CSV.');
+      const rows = [['Fecha', 'Descripción', 'Importe'], ...r.rows.map((x) => [x.date, x.description, x.amount])];
+      setFile({ name: pdf.name, rows, fromAi: true });
+      setMapping(AI_MAPPING);
+      setPdf(null);
+      await reviewRows(rows, AI_MAPPING);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
       setBusy(false);
     }
+  };
+
+  const review = async () => {
+    if (!file || !mapping) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await reviewRows(file.rows, mapping);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const reviewRows = async (rows: string[][], columns: StatementMapping) => {
+    if (!account) return;
+    const parsed = readStatement(rows, columns, account.currency);
+    if (parsed.rows.length === 0) throw new Error('No encontramos movimientos con esas columnas. Revisa la columna de fecha y la de monto.');
+    const items = await session.services.statements.preview(session.ctx, account.id, parsed.rows);
+    setPreview({ items, problems: parsed.problems });
+    setIncluded(new Set(items.filter((i) => i.status === 'NEW').map((i) => i.id)));
+    setCategories(new Map(items.map((i) => [i.id, i.categoryId])));
   };
 
   const save = async () => {
@@ -145,19 +206,54 @@ export default function ImportStatement() {
       footer={
         preview ? (
           <Button label={included.size === 0 ? 'Nada que importar' : `Importar ${included.size} ${included.size === 1 ? 'movimiento' : 'movimientos'}`} busy={busy} disabled={included.size === 0} onPress={save} />
+        ) : pdf && account ? (
+          <Button
+            icon="spark"
+            label={busy ? 'Leyendo el PDF…' : 'Leer PDF con IA'}
+            busy={busy}
+            disabled={aiPaused || aiAvailable !== true}
+            onPress={() => void readPdf()}
+          />
         ) : file && mapping && account ? (
           <Button label="Revisar movimientos" busy={busy} onPress={review} />
         ) : undefined
       }
     >
-      <Text tone="muted">Descarga de tu banca en línea el estado de cuenta o los movimientos en formato CSV (o Excel guardado como CSV). Revisas todo antes de guardar y Siena detecta lo que ya tenías.</Text>
+      <Text tone="muted">
+        Elige el archivo que descargaste de la app o la banca en línea de tu banco: el estado de cuenta en PDF, o los movimientos en Excel, CSV u OFX. Revisas todo antes de guardar y Siena detecta lo que ya tenías.
+      </Text>
       <Field label="Cuenta">
         <AccountPicker accounts={data.accounts} value={accountId} onChange={(id) => (setAccountId(id), setPreview(null))} />
       </Field>
-      <Button kind={file ? 'secondary' : 'primary'} icon="download" label={file ? `Archivo: ${file.name}` : 'Elegir archivo CSV'} disabled={!account} onPress={choose} />
+      <Button kind={file || pdf ? 'secondary' : 'primary'} icon="download" label={file || pdf ? `Archivo: ${(file ?? pdf)!.name}` : 'Elegir archivo'} disabled={!account || busy} onPress={choose} />
       {error ? <Banner tone="negative">{error}</Banner> : null}
 
-      {mapping && !preview ? (
+      {pdf ? (
+        <Card>
+          <Row gap={space.sm}>
+            <Icon name="spark" color={p.accentInk} />
+            <Text variant="heading" style={{ flex: 1 }}>
+              Estado de cuenta en PDF
+            </Text>
+            {aiPaused ? <AiLockBadge /> : null}
+          </Row>
+          {aiPaused ? (
+            <Text tone="muted">{AI_PAUSED_MESSAGE} Mientras, puedes importar los movimientos en Excel o CSV.</Text>
+          ) : aiAvailable === false ? (
+            <>
+              <Text tone="muted">Para leer un PDF, Siena usa su IA: conecta tu servidor Siena y activa «IA en la nube». O importa los movimientos en Excel o CSV.</Text>
+              <Button kind="secondary" label="Ir a Servidor Siena" onPress={() => router.push('/server')} />
+            </>
+          ) : (
+            <Text tone="muted">
+              Siena IA lee los movimientos del PDF{busy ? ' (puede tardar hasta un minuto)' : ''}; cuesta 5 usos de IA de tu mes. El archivo se procesa en tu servidor y no se guarda.
+            </Text>
+          )}
+        </Card>
+      ) : null}
+      {file?.fromAi && !preview ? <Banner tone="accent">Movimientos leídos con IA de {file.name}.</Banner> : null}
+
+      {mapping && !preview && !file?.fromAi ? (
         <>
           <SectionTitle title="Columnas" />
           <Card>
@@ -247,7 +343,7 @@ export default function ImportStatement() {
             })}
           </Card>
           {preview.items.length > SHOWN ? <Text variant="caption" tone="muted">Y {preview.items.length - SHOWN} más (se importan igual si están marcados).</Text> : null}
-          <Button kind="ghost" label="Cambiar columnas" onPress={() => setPreview(null)} />
+          {file?.fromAi ? null : <Button kind="ghost" label="Cambiar columnas" onPress={() => setPreview(null)} />}
         </>
       ) : null}
 

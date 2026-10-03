@@ -30,6 +30,7 @@ export default function AiUsageScreen() {
     { icon: 'spark', title: 'Registro por frase', body: 'Escribe o dicta varios movimientos a la vez.', cost: data.costs.parse },
     { icon: 'doc', title: 'Escanear recibo', body: 'Foto de un ticket o factura (envía una imagen).', cost: data.costs.receipt },
     { icon: 'spark', title: 'Pregúntale a Siena', body: 'Cada pregunta al asistente.', cost: data.costs.ask },
+    ...(data.costs.statement ? [{ icon: 'download' as IconName, title: 'Estado de cuenta en PDF', body: 'Leer los movimientos del PDF que descargas de tu banco.', cost: data.costs.statement }] : []),
   ];
 
   return (

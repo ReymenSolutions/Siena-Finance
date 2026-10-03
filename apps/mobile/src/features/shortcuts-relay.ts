@@ -181,7 +181,7 @@ export interface AiUsage {
   readonly quota: number | null;
   readonly month: string;
   readonly resetsOn: string;
-  readonly costs: { readonly parse: number; readonly receipt: number; readonly ask: number };
+  readonly costs: { readonly parse: number; readonly receipt: number; readonly ask: number; readonly statement?: number };
   /** Whether the server has the AI configured at all. */
   readonly available: boolean;
   /** Paused by an administrator for everyone. */

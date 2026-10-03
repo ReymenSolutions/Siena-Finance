@@ -139,12 +139,18 @@ const MONTHS: Record<string, number> = {
   ene: 1, jan: 1, feb: 2, mar: 3, abr: 4, apr: 4, may: 5, jun: 6, jul: 7, ago: 8, aug: 8, sep: 9, set: 9, oct: 10, nov: 11, dic: 12, dec: 12,
 };
 
-/** «15/09/2026», «15-09-26», «2026-09-15», «15/sep/2026», «15 SEP 2026». Null when it is not a date. */
+/** «15/09/2026», «15-09-26», «2026-09-15», «15/sep/2026», «15 SEP 2026», an Excel serial. Null when it is not a date. */
 export function parseStatementDate(raw: string, order: StatementMapping['dateOrder']): LocalDate | null {
   const s = fold(raw).replace(/\s+\d{1,2}:\d{2}(:\d{2})?.*$/, '');
   let y: number;
   let m: number;
   let d: number;
+  // An Excel date (days since 1899-12-30), as .xlsx files store them.
+  if (/^\d{5}(\.\d+)?$/.test(s)) {
+    const serial = Math.floor(Number(s));
+    if (serial < 25569 || serial > 73050) return null;
+    return new Date(Date.UTC(1899, 11, 30) + serial * 86_400_000).toISOString().slice(0, 10) as LocalDate;
+  }
   let match = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(s);
   if (match) [y, m, d] = [Number(match[1]), Number(match[2]), Number(match[3])];
   else if ((match = /^(\d{1,2})[-/. ]([a-z]{3})[a-z]*\.?[-/. ](\d{2,4})$/.exec(s))) {

@@ -43,7 +43,7 @@ export default async function ({ page, shot, base }) {
     await go('/import-statement');
     await click('BBVA', { exact: true, wait: 300 });
     const chooser = page.waitForEvent('filechooser');
-    await click('Elegir archivo CSV', { wait: 0 });
+    await click('Elegir archivo', { wait: 0 });
     await (await chooser).setFiles({ name: 'bbva-septiembre.csv', mimeType: 'text/csv', buffer: Buffer.from(CSV) });
     await page.waitForTimeout(1200);
     await click('Revisar movimientos', { wait: 1500 });
