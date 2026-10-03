@@ -94,6 +94,7 @@ export const publicUser = (u: UserRow) => ({
   createdAt: u.created_at,
   lastLoginAt: u.last_login_at,
   disabled: !!u.disabled_at,
+  tourDone: !!u.tour_done_at,
 });
 
 export function createAccounts(deps: AccountDeps) {

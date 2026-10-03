@@ -70,7 +70,7 @@ export default function Home() {
   const isAdmin = useIsAdmin();
   // First time after creating the account: the guided tour of this screen.
   const tour = useTour();
-  const ready = !!data?.overview.hasAccounts;
+  const ready = !!data;
   useEffect(() => {
     if (ready) tour?.startIfPending();
   }, [ready, tour]);

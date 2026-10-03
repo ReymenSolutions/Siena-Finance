@@ -146,6 +146,14 @@ describe('accounts: each person sees only their own data', { timeout: 30_000 }, 
     expect(row.lastActiveAt).toBe(now().toISOString());
   });
 
+  it('the guided tour is pending for a new account until it is seen on any device', async () => {
+    const { call, onboard } = await start();
+    const ana = await onboard('ana@example.com', 'Ana', 'otra frase larga para ana');
+    expect((await call('GET', '/api/auth/v1/me', { cookie: ana })).body.user).toMatchObject({ tourDone: false });
+    expect((await call('POST', '/api/auth/v1/account/tour-done', { cookie: ana })).status).toBe(200);
+    expect((await call('GET', '/api/auth/v1/me', { cookie: ana })).body.user).toMatchObject({ tourDone: true });
+  });
+
   it('a phone signs in with the account and belongs to that user', async () => {
     const { call, onboard, store } = await start();
     await onboard('ana@example.com', 'Ana', 'otra frase larga para ana');

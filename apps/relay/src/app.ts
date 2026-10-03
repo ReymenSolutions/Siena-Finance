@@ -788,6 +788,11 @@ export function createRelay(options: RelayOptions) {
         await accounts.totpDisable(me, await readJson(req), at, device.id);
         return send(res, 200, { ok: true });
       }
+      // The guided tour was seen or skipped (on any device): it is not shown again on the others.
+      if (path === `${AUTH}/account/tour-done` && method === 'POST') {
+        if (!me.tour_done_at) store.updateUser(me.id, { tourDoneAt: at });
+        return send(res, 200, { ok: true });
+      }
       // Siena+ with a promo code (at most 10 tries an hour per account: codes cannot be guessed).
       if (path === `${AUTH}/account/redeem` && method === 'POST') {
         if (!limiter.allow(`redeem:${me.id}`, 10, 3_600_000)) throw new HttpError(429, 'rate_limited', 'Demasiados intentos. Intenta más tarde.');

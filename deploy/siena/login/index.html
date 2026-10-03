@@ -46,6 +46,7 @@
 
       <!-- Ask for an account: an admin approves it and sends an invitation -->
       <form id="request" data-view="request" hidden novalidate>
+        <div class="fields">
         <p class="lead">Siena es privado: quien administra este servidor aprueba cada cuenta. Déjale tus datos y, si te da acceso, te llegará una invitación para crear tu contraseña.</p>
         <label for="request-name">Nombre</label>
         <input id="request-name" name="name" type="text" autocomplete="name" required maxlength="60" />
@@ -55,6 +56,15 @@
         <input id="request-message" name="message" type="text" maxlength="300" placeholder="Ej. Soy Diego, amigo de Reynol" />
         <button type="submit">Solicitar acceso</button>
         <p class="message" role="alert" aria-live="polite"></p>
+        </div>
+        <!-- Shown once the request is sent, so it is clear it went through (and not sent twice by doubt). -->
+        <div class="sent" role="status" aria-live="polite" hidden>
+          <div class="check" aria-hidden="true"></div>
+          <h2>Acceso solicitado</h2>
+          <p>Le avisamos a quien administra este servidor. Si te da acceso, te llegará a <strong class="sent-email"></strong> una invitación para crear tu contraseña.</p>
+          <p class="hint">No necesitas volver a enviarla. Si pasan unos días sin respuesta, puedes solicitarlo de nuevo.</p>
+          <button type="button" class="secondary again">Solicitar de nuevo</button>
+        </div>
         <a href="#" class="link">Volver a iniciar sesión</a>
       </form>
 

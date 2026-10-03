@@ -34,7 +34,9 @@ CREATE TABLE IF NOT EXISTS users (
   plan TEXT NOT NULL DEFAULT 'FREE' CHECK (plan IN ('FREE', 'PLUS')),
   plan_until TEXT,
   -- AI uses a month set by an admin for this account (null: the plan's).
-  ai_quota INTEGER
+  ai_quota INTEGER,
+  -- When the person saw (or skipped) the guided tour «Conoce Siena»; null: not yet, on any device.
+  tour_done_at TEXT
 );
 -- Single-use links: password reset and invitations. Only hashes are stored.
 CREATE TABLE IF NOT EXISTS user_tokens (
@@ -331,6 +333,7 @@ export interface UserRow {
   plan: 'FREE' | 'PLUS';
   plan_until: string | null;
   ai_quota: number | null;
+  tour_done_at: string | null;
 }
 
 export interface PromoCodeRow {
@@ -404,6 +407,8 @@ export class RelayStore {
     if (columns('users').length > 0 && !columns('users').includes('plan')) {
       this.db.exec("ALTER TABLE users ADD COLUMN plan TEXT NOT NULL DEFAULT 'FREE' CHECK (plan IN ('FREE', 'PLUS')); ALTER TABLE users ADD COLUMN plan_until TEXT; ALTER TABLE users ADD COLUMN ai_quota INTEGER;");
     }
+    // Accounts from before the tour already know Siena: only new ones get it.
+    if (columns('users').length > 0 && !columns('users').includes('tour_done_at')) this.db.exec("ALTER TABLE users ADD COLUMN tour_done_at TEXT; UPDATE users SET tour_done_at = created_at;");
     if (columns('devices').length > 0 && !columns('devices').includes('push_discreet')) this.db.exec('ALTER TABLE devices ADD COLUMN push_discreet INTEGER NOT NULL DEFAULT 1');
     if (columns('space_members').length > 0 && !columns('space_members').includes('role')) {
       this.db.exec("ALTER TABLE space_members ADD COLUMN role TEXT NOT NULL DEFAULT 'EDITOR' CHECK (role IN ('EDITOR', 'VIEWER'))");
@@ -575,6 +580,7 @@ export class RelayStore {
       plan: 'FREE' | 'PLUS';
       planUntil: string | null;
       aiQuota: number | null;
+      tourDoneAt: string | null;
     }>,
   ): void {
     const map: Record<string, string> = {
@@ -594,6 +600,7 @@ export class RelayStore {
       plan: 'plan',
       planUntil: 'plan_until',
       aiQuota: 'ai_quota',
+      tourDoneAt: 'tour_done_at',
     };
     const entries = Object.entries(patch).filter(([, v]) => v !== undefined);
     if (entries.length === 0) return;

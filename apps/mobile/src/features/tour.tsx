@@ -3,13 +3,14 @@ import type { StyleProp, ViewStyle } from 'react-native';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Modal, Platform, Pressable, View, useWindowDimensions } from 'react-native';
 import { kv } from '../data/kv';
+import { authCall } from './shortcuts-relay';
 import { Button, Text } from '../ui/primitives';
 import { radius, space, usePalette } from '../ui/theme';
 
 /**
  * «Conoce Siena»: a short guided tour of the home screen the first time after
- * creating an account (not on every device that signs in, nor for accounts
- * that already existed). Each step darkens the screen except the real element
+ * creating an account, on whichever device it first opens (the server keeps
+ * whether it was seen; accounts from before the tour never get it). Each step darkens the screen except the real element
  * it talks about. «Siguiente» / «Omitir»; it can be replayed from Más.
  */
 
@@ -67,7 +68,7 @@ const STEPS: readonly Step[] = [
 /** How far the dim reaches around the hole (beyond any screen). */
 const SPREAD = 3000;
 
-/** Stored with the account on this device: 'pending' right after creating it, 'done' once seen or skipped. */
+/** This device's copy (works offline): 'pending' right after creating the account, 'done' once seen or skipped. */
 const KEY = 'siena.tour.home';
 
 type Rect = { x: number; y: number; width: number; height: number };
@@ -90,11 +91,31 @@ export function markTourPending(): void {
   }
 }
 
-function markTourDone(): void {
+function markTourDoneLocally(): void {
   try {
     kv.setItemSync(KEY, 'done');
   } catch {
     // Nothing to do.
+  }
+}
+
+function markTourDone(): void {
+  markTourDoneLocally();
+  // Also on the account, so the person's other devices do not show it again.
+  authCall('/account/tour-done', { method: 'POST' }).catch(() => undefined);
+}
+
+/**
+ * Whether the account has seen the tour on any device: false for a new account that has not
+ * (e.g. it first opened Siena in Safari and now in the installed app); null without a server.
+ */
+async function seenOnAccount(): Promise<boolean | null> {
+  try {
+    const me = await authCall<{ user: { tourDone?: boolean } | null }>('/me');
+    return typeof me.user?.tourDone === 'boolean' ? me.user.tourDone : null;
+  } catch {
+    // No server, or unreachable: only this device's own flag counts.
+    return null;
   }
 }
 
@@ -122,25 +143,58 @@ const measure = (view: View | null): Promise<Rect | null> =>
 
 export function TourProvider({ children }: { children: ReactNode }) {
   const targets = useRef(new Map<TourTargetId, RefObject<View | null>>());
-  const [steps, setSteps] = useState<readonly (Step & { rect: Rect })[] | null>(null);
+  const [steps, setSteps] = useState<readonly Step[] | null>(null);
   const [index, setIndex] = useState(0);
+  const [rect, setRect] = useState<Rect | null>(null);
   const starting = useRef(false);
 
   const start = useCallback(async () => {
     if (starting.current) return;
     starting.current = true;
-    // Let the screen settle (fonts, cards) before measuring.
-    await new Promise((r) => setTimeout(r, 700));
-    const found: (Step & { rect: Rect })[] = [];
-    for (const step of STEPS) {
-      const rect = await measure(targets.current.get(step.target)?.current ?? null);
-      if (rect) found.push({ ...step, rect });
+    try {
+      // Right after creating the account the home screen can still be loading or be redrawn
+      // (the first sync with the server, slower phones): wait until it is really there.
+      for (let attempt = 0; attempt < 24; attempt++) {
+        await new Promise((r) => setTimeout(r, attempt === 0 ? 700 : 500));
+        const found: Step[] = [];
+        for (const step of STEPS) if (await measure(targets.current.get(step.target)?.current ?? null)) found.push(step);
+        if (found.length >= 3) {
+          setIndex(0);
+          setRect(null);
+          setSteps(found);
+          return;
+        }
+      }
+    } finally {
+      starting.current = false;
     }
-    starting.current = false;
-    if (found.length === 0) return;
-    setIndex(0);
-    setSteps(found);
   }, []);
+
+  // Where the current step's element is, measured again while the tour is open (the screen
+  // may move under it: a sync that redraws it, the keyboard, rotating the phone).
+  const step = steps?.[index] ?? null;
+  useEffect(() => {
+    if (!step) return;
+    let alive = true;
+    let misses = 0;
+    const update = async () => {
+      const r = await measure(targets.current.get(step.target)?.current ?? null);
+      if (!alive) return;
+      if (r) {
+        misses = 0;
+        setRect((old) => (old && old.x === r.x && old.y === r.y && old.width === r.width && old.height === r.height ? old : r));
+      } else if (++misses >= 6) {
+        // The element is gone for good: on to the next step.
+        setIndex((i) => i + 1);
+      }
+    };
+    void update();
+    const timer = setInterval(() => void update(), 400);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [step]);
 
   const api = useMemo<TourApi>(
     () => ({
@@ -153,29 +207,39 @@ export function TourProvider({ children }: { children: ReactNode }) {
       startIfPending: () => {
         // Automated browser tests that do not test the tour.
         if ((globalThis as { __sienaSkipTour?: boolean }).__sienaSkipTour) return;
-        let pending = false;
+        let local: string | null = null;
         try {
-          pending = kv.getItemSync(KEY) === 'pending';
+          local = kv.getItemSync(KEY);
         } catch {
-          pending = false;
+          local = null;
         }
-        if (pending) void start();
+        if (local === 'done') return;
+        void seenOnAccount().then((seen) => {
+          if (seen === false || (seen === null && local === 'pending')) void start();
+          // Seen on another device of the same account: not here either.
+          else if (seen) markTourDoneLocally();
+        });
       },
       replay: () => void start(),
     }),
     [start],
   );
 
-  const close = () => {
+  const close = useCallback(() => {
     markTourDone();
     setSteps(null);
-  };
+  }, []);
+
+  // Past the last step (its element disappeared): done.
+  useEffect(() => {
+    if (steps && index >= steps.length) close();
+  }, [steps, index, close]);
 
   return (
     <TourContext.Provider value={api}>
       {children}
-      {steps ? (
-        <TourOverlay step={steps[index]!} index={index} count={steps.length} onNext={() => (index + 1 < steps.length ? setIndex(index + 1) : close())} onSkip={close} />
+      {steps && step && rect ? (
+        <TourOverlay step={{ ...step, rect }} index={index} count={steps.length} onNext={() => (index + 1 < steps.length ? setIndex(index + 1) : close())} onSkip={close} />
       ) : null}
     </TourContext.Provider>
   );

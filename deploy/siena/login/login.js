@@ -308,9 +308,25 @@ request.addEventListener('submit', (event) => {
     const email = request.email.value.trim();
     if (!name || !email) return say(request, 'Escribe tu nombre y tu correo.');
     const r = await post('/access-requests', { name, email, message: request.message.value.trim() || undefined });
-    if (r.ok) request.reset();
-    say(request, r.data.message || 'No se pudo enviar. Intenta más tarde.', r.ok ? 'info' : 'error');
+    if (!r.ok) return say(request, r.data.message || 'No se pudo enviar. Intenta más tarde.');
+    request.reset();
+    showRequested(email);
   });
+});
+
+// The confirmation replaces the form: it went through, no need to send it again.
+const requested = $('.sent', request);
+function showRequested(email) {
+  document.activeElement?.blur();
+  say(request, '');
+  $('.sent-email', requested).textContent = email;
+  $('.fields', request).hidden = true;
+  requested.hidden = false;
+}
+$('.again', requested).addEventListener('click', () => {
+  requested.hidden = true;
+  $('.fields', request).hidden = false;
+  request.name.focus();
 });
 
 // --- Reset (from the emailed link).

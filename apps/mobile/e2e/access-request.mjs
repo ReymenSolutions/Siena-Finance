@@ -18,7 +18,14 @@ export default async function ({ page, shot, base, newDevice }) {
   await shot('ar1-request', friend);
   await friend.locator('#request button[type="submit"]').click();
   await wait(friend);
-  if (!(await friend.locator('#request .message').innerText()).includes('Le avisamos')) throw new Error('la solicitud debería confirmarse');
+  // A screen of its own says it went through (no doubt, no second request by mistake).
+  if (!(await friend.locator('#request .sent').isVisible())) throw new Error('debería mostrarse «Acceso solicitado»');
+  const sentText = await friend.locator('#request .sent').innerText();
+  if (!sentText.includes('Acceso solicitado') || !sentText.includes('diego@siena.test')) throw new Error(`confirmación incompleta: ${sentText}`);
+  if (await friend.locator('#request-name').isVisible()) throw new Error('el formulario debería ocultarse');
+  await shot('ar1b-requested', friend);
+  await friend.getByRole('button', { name: 'Solicitar de nuevo' }).click();
+  if (!(await friend.locator('#request-name').isVisible()) || (await friend.locator('#request .sent').isVisible())) throw new Error('«Solicitar de nuevo» debería volver al formulario');
 
   // The admin approves it.
   await page.goto(`${base}/login/`, { waitUntil: 'networkidle' });
