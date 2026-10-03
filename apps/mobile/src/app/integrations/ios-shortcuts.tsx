@@ -358,6 +358,11 @@ function Connected({
         <StatusRow label="Token" value={integration.tokenPreview ? `•••• ${integration.tokenPreview}` : '—'} tone="muted" />
         {relayUrl ? <Text variant="caption" tone="faint">Servidor: {relayUrl}</Text> : null}
         {remoteError ? <Text variant="caption" tone="warning">{remoteError}</Text> : null}
+        {remote?.lastError ? (
+          <Banner tone="warning">
+            El servidor rechazó la última compra{remote.lastError.at ? ` (${formatTimeAgo(remote.lastError.at)})` : ''}: {remote.lastError.message}. Revisa en tu automatización que «amount» use la variable «Amount» de la transacción, con tipo Texto.
+          </Banner>
+        ) : null}
         <Divider />
         <Button kind="secondary" label="Enviar gasto de prueba" icon="check" busy={busy === 'test'} onPress={onTest} />
         {testResult === 'ok' ? (

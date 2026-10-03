@@ -117,6 +117,23 @@ describe('relay: Shortcut transactions', () => {
     expect(r.store.auditTrail().filter((a) => a.action === 'SHORTCUT_TRANSACTION_REJECTED')).toHaveLength(6);
   });
 
+  it('the app sees why the last purchase was refused (without amounts), until one is accepted', async () => {
+    const r = await start();
+    const device = await r.pair();
+    const { id, token } = await r.connect(device);
+    expect((await r.purchase(token, { amount: '', merchant: 'OXXO' })).status).toBe(422);
+    let status = (await r.call('GET', `/integrations/${id}`, { auth: device })).body;
+    expect(status.lastError).toMatchObject({ message: 'Falta el importe o no se entiende («amount» llegó vacío: la variable del atajo no tenía valor)', at: '2026-09-15T18:00:00.000Z' });
+    await r.purchase(token, { amount: 'Amount' });
+    status = (await r.call('GET', `/integrations/${id}`, { auth: device })).body;
+    expect((status.lastError as { message: string }).message).toContain('«amount» llegó como «Amount»');
+    await r.purchase(token, { amount: { value: 3 } });
+    expect(((await r.call('GET', `/integrations/${id}`, { auth: device })).body.lastError as { message: string }).message).toContain('diccionario');
+    // Wallet's own formats are accepted, and clear the error.
+    for (const amount of ['$795.30', 'MX$795.30', '795.30 MXN', '$1,234.50', 23]) expect((await r.purchase(token, { amount, merchant: 'Oriental Wok' })).status).toBe(202);
+    expect((await r.call('GET', `/integrations/${id}`, { auth: device })).body.lastError).toBeNull();
+  });
+
   it('6. the same event is idempotent, even after the phone downloaded it (replay)', async () => {
     const r = await start();
     const device = await r.pair();

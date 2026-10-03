@@ -83,7 +83,10 @@ CREATE TABLE IF NOT EXISTS integrations (
   notify INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL,
   last_used_at TEXT,
-  revoked_at TEXT
+  revoked_at TEXT,
+  -- Why the last call was refused (no amounts or merchants), to diagnose a Shortcut from the app.
+  last_error TEXT,
+  last_error_at TEXT
 );
 CREATE TABLE IF NOT EXISTS inbox (
   id TEXT PRIMARY KEY,
@@ -250,6 +253,8 @@ export interface IntegrationRow {
   created_at: string;
   last_used_at: string | null;
   revoked_at: string | null;
+  last_error: string | null;
+  last_error_at: string | null;
 }
 
 export type RelayAuditAction =
@@ -407,6 +412,7 @@ export class RelayStore {
     if (columns('users').length > 0 && !columns('users').includes('plan')) {
       this.db.exec("ALTER TABLE users ADD COLUMN plan TEXT NOT NULL DEFAULT 'FREE' CHECK (plan IN ('FREE', 'PLUS')); ALTER TABLE users ADD COLUMN plan_until TEXT; ALTER TABLE users ADD COLUMN ai_quota INTEGER;");
     }
+    if (columns('integrations').length > 0 && !columns('integrations').includes('last_error')) this.db.exec('ALTER TABLE integrations ADD COLUMN last_error TEXT; ALTER TABLE integrations ADD COLUMN last_error_at TEXT;');
     // Accounts from before the tour already know Siena: only new ones get it.
     if (columns('users').length > 0 && !columns('users').includes('tour_done_at')) this.db.exec("ALTER TABLE users ADD COLUMN tour_done_at TEXT; UPDATE users SET tour_done_at = created_at;");
     if (columns('devices').length > 0 && !columns('devices').includes('push_discreet')) this.db.exec('ALTER TABLE devices ADD COLUMN push_discreet INTEGER NOT NULL DEFAULT 1');
@@ -880,9 +886,9 @@ export class RelayStore {
     return this.db.prepare('SELECT * FROM integrations WHERE token_hash = ?').get(hash) as IntegrationRow | undefined;
   }
 
-  updateIntegration(id: string, patch: { tokenHash?: string; saveLocation?: boolean; notify?: boolean; revokedAt?: string; lastUsedAt?: string }): void {
+  updateIntegration(id: string, patch: { tokenHash?: string; saveLocation?: boolean; notify?: boolean; revokedAt?: string; lastUsedAt?: string; lastError?: { message: string; at: string } | null }): void {
     const sets: string[] = [];
-    const params: (string | number)[] = [];
+    const params: (string | number | null)[] = [];
     const set = (column: string, value: string | number) => {
       sets.push(`${column} = ?`);
       params.push(value);
@@ -892,6 +898,10 @@ export class RelayStore {
     if (patch.notify !== undefined) set('notify', patch.notify ? 1 : 0);
     if (patch.revokedAt !== undefined) set('revoked_at', patch.revokedAt);
     if (patch.lastUsedAt !== undefined) set('last_used_at', patch.lastUsedAt);
+    if (patch.lastError !== undefined) {
+      sets.push('last_error = ?', 'last_error_at = ?');
+      params.push(...(patch.lastError ? [patch.lastError.message, patch.lastError.at] : [null, null]));
+    }
     if (sets.length === 0) return;
     this.db.prepare(`UPDATE integrations SET ${sets.join(', ')} WHERE id = ?`).run(...params, id);
   }

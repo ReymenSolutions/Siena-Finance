@@ -349,6 +349,8 @@ export interface RemoteIntegration {
   readonly notify: boolean;
   readonly createdAt: string;
   readonly lastUsedAt: string | null;
+  /** Why the server refused the last call (cleared when one is accepted). */
+  readonly lastError?: { readonly message: string; readonly at: string | null } | null;
   readonly revoked: boolean;
 }
 

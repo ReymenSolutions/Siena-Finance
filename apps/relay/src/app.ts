@@ -179,6 +179,25 @@ function matchesImageType(base64: string, mediaType: 'image/jpeg' | 'image/png' 
   return head.subarray(0, 4).toString('latin1') === 'RIFF' && head.subarray(8, 12).toString('latin1') === 'WEBP';
 }
 
+/**
+ * How the Shortcut's «amount» arrived, for the diagnosis («llegó vacío», «llegó el texto "Amount"»):
+ * text without any digit is shown (it holds no amount); anything with digits only by its kind.
+ */
+export function describeAmountField(body: unknown): string {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return ' (el cuerpo no es JSON con campos)';
+  const fields = Object.keys(body).slice(0, 12);
+  if (!('amount' in body)) return ` (no llegó el campo «amount»; llegaron: ${fields.join(', ') || 'ninguno'})`;
+  const amount = (body as Record<string, unknown>).amount;
+  if (amount === null) return ' («amount» llegó nulo)';
+  if (typeof amount === 'string') {
+    if (amount.trim() === '') return ' («amount» llegó vacío: la variable del atajo no tenía valor)';
+    if (!/\d/.test(amount)) return ` («amount» llegó como «${amount.slice(0, 30).replace(/[^\p{L}\p{N} $.,_-]/gu, '?')}»)`;
+    return ' («amount» llegó como texto)';
+  }
+  if (typeof amount === 'number') return ' («amount» llegó como número)';
+  return ` («amount» llegó como ${Array.isArray(amount) ? 'lista' : typeof amount === 'object' ? 'diccionario' : typeof amount})`;
+}
+
 class HttpError extends Error {
   constructor(
     readonly status: number,
@@ -418,6 +437,7 @@ export function createRelay(options: RelayOptions) {
     createdAt: i.created_at,
     lastUsedAt: i.last_used_at,
     revoked: i.revoked_at !== null,
+    lastError: i.last_error ? { message: i.last_error, at: i.last_error_at } : null,
   });
 
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -446,7 +466,12 @@ export function createRelay(options: RelayOptions) {
         event = parseShortcutEvent(body, { now: now(), ...(options.maxAmount ? { maxAmount: options.maxAmount } : {}) });
       } catch (error) {
         store.audit('SHORTCUT_TRANSACTION_REJECTED', at, { deviceId: integration.device_id, integrationId: integration.id });
-        throw new HttpError(422, 'invalid_payload', isDomainError(error) ? error.message : 'Datos inválidos');
+        const message = isDomainError(error) ? error.message : 'Datos inválidos';
+        // What arrived, without amounts or merchants: enough to see a Shortcut variable that did not resolve.
+        const reason = `${message}${describeAmountField(body)}`;
+        store.updateIntegration(integration.id, { lastError: { message: reason, at } });
+        console.warn(`Atajo «${integration.name}» rechazado: ${reason}`);
+        throw new HttpError(422, 'invalid_payload', message);
       }
       // Minimal, validated copy. Location only if this integration allows it.
       const payload = {
@@ -461,7 +486,7 @@ export function createRelay(options: RelayOptions) {
         ...(integration.save_location === 1 && event.location ? { location: event.location } : {}),
       };
       const { duplicate } = store.enqueueOnce({ inboxId: newId(), integrationId: integration.id, eventId: event.eventId, payload: JSON.stringify(payload), at });
-      store.updateIntegration(integration.id, { lastUsedAt: at });
+      store.updateIntegration(integration.id, { lastUsedAt: at, lastError: null });
       store.audit(duplicate ? 'SHORTCUT_TRANSACTION_DUPLICATE' : 'SHORTCUT_TRANSACTION_RECEIVED', at, { deviceId: integration.device_id, integrationId: integration.id });
       const label = labelFor(event.amount, event.currency);
       const message = event.isTest
