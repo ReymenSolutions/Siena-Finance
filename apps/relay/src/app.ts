@@ -3,7 +3,8 @@ import type { MarketDataProvider } from '@siena/domain';
 import { ACCOUNT_TABLES, checkAccountRow, formatMoneyLabel, isDomainError, parseMoney, parseShortcutEvent, vaultEnvelopeSchema } from '@siena/domain';
 import { z } from 'zod';
 import type { AiEngine } from './ai';
-import { AI_COSTS, aiPaused, monthKey, planOf, quotaOf, quotas, resetsOn, setAiPaused, setQuotas, usageOf } from './ai-quota';
+import { AI_COSTS, aiPaused, monthKey, quotas, resetsOn, setAiPaused, setQuotas, usageOf } from './ai-quota';
+import { entitlementsOf, publicSubscription } from './billing';
 import { AiRefusal } from './ai';
 import { createPromo, PromoError, publicPromo, redeemPromo } from './promo';
 import { RateLimiter } from './rate-limit';
@@ -839,11 +840,19 @@ export function createRelay(options: RelayOptions) {
         const list = accounts.listUsers(at);
         const month = monthKey(now(), timeZone);
         const used = store.aiUsageByUser(month);
+        const q = quotas(store);
         const users = list.users.map((u) => {
           const row = store.user(u.id)!;
-          return { ...u, plan: planOf(row, at.slice(0, 10)), planUntil: row.plan_until, aiQuota: row.ai_quota, aiUsed: used.get(u.id) ?? 0, aiLimit: quotaOf(row, store, at.slice(0, 10)) };
+          const e = entitlementsOf(row, store, at.slice(0, 10), q);
+          return { ...u, plan: e.plan, planUntil: e.planUntil, planSource: e.source, aiQuota: row.ai_quota, aiBlocked: row.ai_blocked === 1, aiUsed: used.get(u.id) ?? 0, aiLimit: e.ai.monthlyUses };
         });
         return send(res, 200, { ...list, users, aiQuotas: quotas(store), aiResetsOn: resetsOn(month), aiPaused: aiPaused(store) });
+      }
+      // An account's Siena+ periods (who gave them, until when).
+      const subs = new RegExp(`^${AUTH}/users/([A-Za-z0-9_-]{1,64})/subscriptions$`).exec(path);
+      if (subs && method === 'GET') {
+        if (!store.user(subs[1]!)) throw new HttpError(404, 'not_found', 'Usuario no encontrado');
+        return send(res, 200, { subscriptions: store.subscriptionsOf(subs[1]!).reverse().map(publicSubscription) });
       }
       // Siena+ promo codes.
       if (path === `${AUTH}/promo-codes` && method === 'GET') return send(res, 200, { codes: store.promoCodes().map((r) => publicPromo(r, at.slice(0, 10))) });
@@ -1092,6 +1101,7 @@ export function createRelay(options: RelayOptions) {
       if (aiPaused(store)) throw new HttpError(503, 'ai_paused', 'La IA está en pausa temporalmente. Vuelve a intentarlo más tarde.');
       // The month's allowance, checked here (the app cannot skip it); counted only when the AI answers.
       const usage = usageOf(aiUser, store, now(), timeZone);
+      if (usage.blocked) throw new HttpError(403, 'ai_blocked', 'Quien administra el servidor desactivó la IA para tu cuenta.');
       const cost = AI_COSTS[kind];
       if (usage.quota !== null && usage.used + cost > usage.quota) {
         throw new HttpError(402, 'ai_quota', `Usaste tus ${usage.quota} usos de IA de este mes. Se renuevan el ${formatDayMonth(usage.resetsOn)}.${usage.plan === 'FREE' ? ' Con Siena+ tienes más: canjea un código en Más → Siena+ o pídelo a quien administra tu servidor.' : ''}`);

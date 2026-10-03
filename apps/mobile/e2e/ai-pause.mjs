@@ -25,8 +25,8 @@ export default async function ({ page, shot, base }) {
   await page.goto(`${base}/add-menu-settings`, { waitUntil: 'networkidle' }); await wait(1500);
   await page.getByLabel('Mostrar Escanear recibo').first().click(); await wait(800);
 
-  // Pause from Mi cuenta.
-  await page.goto(`${base}/account`, { waitUntil: 'networkidle' }); await wait(2500);
+  // Pause from Administración.
+  await page.goto(`${base}/admin`, { waitUntil: 'networkidle' }); await wait(2500);
   await page.getByLabel('Pausar IA para todos').click(); await wait(1500);
   await expectText('IA en pausa para todos', 'confirmación de pausa');
   await shot('ap1-account-paused');
@@ -50,7 +50,7 @@ export default async function ({ page, shot, base }) {
   await expectText('La IA está en pausa temporalmente por quien administra el servidor', 'aviso en Uso de IA');
 
   // Resume.
-  await page.goto(`${base}/account`, { waitUntil: 'networkidle' }); await wait(2500);
+  await page.goto(`${base}/admin`, { waitUntil: 'networkidle' }); await wait(2500);
   await page.getByLabel('Pausar IA para todos').click(); await wait(1500);
   await expectText('IA reanudada', 'confirmación de reanudar');
   if ((await parse()).status() !== 200) throw new Error('al reanudar la IA debería funcionar');

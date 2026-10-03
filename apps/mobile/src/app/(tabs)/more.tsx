@@ -3,7 +3,8 @@ import { Linking, View } from 'react-native';
 import { DEV_INSTAGRAM } from '../../features/legal';
 import { useTour } from '../../features/tour';
 import { AiLockBadge } from '../../features/ai-lock';
-import { AI_PAUSED_MESSAGE, useAiPaused } from '../../features/ai-status';
+import { aiLockMessage, useAiPaused } from '../../features/ai-status';
+import { useIsAdmin } from '../../features/shortcuts-relay';
 import { useToast } from '../../ui/feedback';
 import type { IconName } from '../../ui/Icon';
 import { Icon } from '../../ui/Icon';
@@ -36,8 +37,19 @@ export default function More() {
   const tour = useTour();
   const aiPaused = useAiPaused();
   const toast = useToast();
+  const isAdmin = useIsAdmin();
   return (
     <Screen title="Más">
+      {isAdmin ? (
+        <Card>
+          <ListItem
+            title="Administración"
+            subtitle="Usuarios, solicitudes, IA y Siena+"
+            leading={<Icon name="shield" color={p.accentInk} />}
+            onPress={() => router.push('/admin' as never)}
+          />
+        </Card>
+      ) : null}
       <Card>
         {ITEMS.map((item, i) => {
           // The assistant spends real AI: dimmed with a lock while an admin has the AI paused.
@@ -51,7 +63,7 @@ export default function More() {
               disabled={!!item.soon}
               leading={<Icon name={item.icon} color={item.soon || locked ? p.textFaint : p.accentInk} />}
               right={locked ? <AiLockBadge /> : undefined}
-              onPress={locked ? () => toast({ message: AI_PAUSED_MESSAGE }) : item.href ? () => router.push(item.href as never) : undefined}
+              onPress={locked ? () => toast({ message: aiLockMessage() }) : item.href ? () => router.push(item.href as never) : undefined}
             />
           </View>
           );

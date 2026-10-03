@@ -13,6 +13,7 @@ import {
   totpUri,
   verifyTotp,
 } from './accounts';
+import { grantByAdmin, revokeAll } from './billing';
 import type { SendMail } from './mailer';
 import type { RateLimiter } from './rate-limit';
 import { hashSecret, newId, newSecret } from './security';
@@ -357,7 +358,7 @@ export function createAccounts(deps: AccountDeps) {
     // One alert per admin (their notification center), and an email when the server has mail.
     for (const admin of admins()) {
       store.audit('ACCESS_REQUESTED', at, { userId: admin.id });
-      mail(admin.email, 'Siena: alguien pidió acceso', `${b.data.name} (${email}) pidió una cuenta en tu Siena.\n\nRevísalo en la app: Mi cuenta → Usuarios. Si no lo conoces, recházalo.`);
+      mail(admin.email, 'Siena: alguien pidió acceso', `${b.data.name} (${email}) pidió una cuenta en tu Siena.\n\nRevísalo en la app: Más → Administración. Si no lo conoces, recházalo.`);
     }
   }
 
@@ -408,6 +409,8 @@ export function createAccounts(deps: AccountDeps) {
         planUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha inválida (AAAA-MM-DD)').nullable().optional(),
         // AI uses a month just for this account (null: the plan's).
         aiQuota: z.number().int().min(0).max(100_000).nullable().optional(),
+        // Block this account's AI (whatever its plan).
+        aiBlocked: z.boolean().optional(),
       })
       .safeParse(body);
     if (!b.success) throw new AccountError(400, 'invalid_payload', b.error.issues[0]?.message ?? 'Datos inválidos');
@@ -424,15 +427,18 @@ export function createAccounts(deps: AccountDeps) {
     const losesAdmin = target.role === 'ADMIN' && (b.data.role === 'MEMBER' || b.data.disabled === true);
     if (losesAdmin && admins().filter((u) => u.id !== target.id).length === 0) throw new AccountError(400, 'last_admin', 'Debe quedar al menos un administrador.');
     if (target.id === admin.id && (b.data.disabled || b.data.role === 'MEMBER')) throw new AccountError(400, 'self', 'No puedes quitarte permisos ni desactivarte a ti mismo.');
+    if (b.data.aiBlocked && (b.data.role ?? target.role) === 'ADMIN') throw new AccountError(400, 'admin_ai', 'Un administrador siempre puede usar la IA.');
     store.updateUser(id, { ...(b.data.role ? { role: b.data.role as UserRole } : {}), ...(b.data.name ? { name: b.data.name } : {}) });
+    // Siena+ is a subscription given by the admin (src/billing.ts); FREE ends every period now.
+    if (b.data.plan === 'FREE') revokeAll(store, id, at);
+    else if (b.data.plan === 'PLUS' || b.data.planUntil !== undefined) grantByAdmin(store, id, b.data.planUntil ?? null, admin.id, at);
     if (b.data.plan !== undefined || b.data.planUntil !== undefined || b.data.aiQuota !== undefined) {
-      store.updateUser(id, {
-        ...(b.data.plan ? { plan: b.data.plan } : {}),
-        // Back to the free plan: no end date left behind.
-        ...(b.data.plan === 'FREE' ? { planUntil: null } : b.data.planUntil !== undefined ? { planUntil: b.data.planUntil } : {}),
-        ...(b.data.aiQuota !== undefined ? { aiQuota: b.data.aiQuota } : {}),
-      });
+      if (b.data.aiQuota !== undefined) store.updateUser(id, { aiQuota: b.data.aiQuota });
       store.audit('USER_PLAN_CHANGED', at, { userId: id });
+    }
+    if (b.data.aiBlocked !== undefined && b.data.aiBlocked !== (target.ai_blocked === 1)) {
+      store.updateUser(id, { aiBlocked: b.data.aiBlocked });
+      store.audit(b.data.aiBlocked ? 'USER_AI_BLOCKED' : 'USER_AI_UNBLOCKED', at, { userId: id });
     }
     if (b.data.disabled === true && !target.disabled_at) {
       store.updateUser(id, { disabledAt: at });

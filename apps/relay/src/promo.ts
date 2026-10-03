@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { z } from 'zod';
+import { coverage, grantFromPromo } from './billing';
 import type { RelayStore, UserRow } from './store';
 
 /**
@@ -61,7 +62,6 @@ export function createPromo(store: RelayStore, admin: UserRow, body: unknown, at
   return publicPromo(store.promoCode(code)!, at.slice(0, 10));
 }
 
-const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T12:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
 /** Redeems a code for this account: Siena+ for its days, from today or from the current end. */
 export function redeemPromo(store: RelayStore, user: UserRow, body: unknown, at: string): { plan: 'PLUS'; planUntil: string | null; days: number } {
@@ -74,13 +74,11 @@ export function redeemPromo(store: RelayStore, user: UserRow, body: unknown, at:
   if (!row || row.disabled_at) throw new PromoError(404, 'invalid_code', 'Ese código no es válido. Revisa que esté bien escrito.');
   if (row.expires_on && row.expires_on < today) throw new PromoError(410, 'expired', 'Ese código ya venció.');
   // Siena+ with no end date already: nothing to add.
-  if (user.plan === 'PLUS' && !user.plan_until) throw new PromoError(409, 'already_plus', 'Ya tienes Siena+ sin fecha de fin.');
+  if (coverage(store, user.id, today).plan === 'PLUS' && coverage(store, user.id, today).until === null) throw new PromoError(409, 'already_plus', 'Ya tienes Siena+ sin fecha de fin.');
   if (!store.redeemPromoCode(code, user.id, at)) {
     throw new PromoError(409, 'used', row.max_uses !== null && row.uses >= row.max_uses ? 'Ese código ya se usó todas las veces permitidas.' : 'Ya usaste este código.');
   }
-  const from = user.plan === 'PLUS' && user.plan_until && user.plan_until >= today ? user.plan_until : today;
-  const planUntil = addDays(from, row.days);
-  store.updateUser(user.id, { plan: 'PLUS', planUntil });
+  const planUntil = grantFromPromo(store, user.id, code, row.days, at)!.until;
   store.audit('PROMO_REDEEMED', at, { userId: user.id });
   return { plan: 'PLUS', planUntil, days: row.days };
 }

@@ -1,3 +1,5 @@
+import { entitlementsOf } from './billing';
+import type { PlanId } from './billing';
 import type { RelayStore, UserRow } from './store';
 
 /**
@@ -8,7 +10,7 @@ import type { RelayStore, UserRow } from './store';
  * Admins are not limited: they run the server and pay its AI.
  */
 
-export type Plan = 'FREE' | 'PLUS';
+export type Plan = PlanId;
 export type AiKind = 'parse' | 'receipt' | 'ask' | 'statement';
 
 export const AI_COSTS: Record<AiKind, number> = { parse: 1, receipt: 2, ask: 1, statement: 5 };
@@ -57,19 +59,6 @@ export function setQuotas(store: RelayStore, value: { free: number; plus: number
   store.setSetting(PLUS_KEY, String(value.plus), at);
 }
 
-/** Siena+ while it lasts (no end date: until an admin takes it away). */
-export function planOf(user: UserRow, today: string): Plan {
-  return user.plan === 'PLUS' && (!user.plan_until || user.plan_until >= today) ? 'PLUS' : 'FREE';
-}
-
-/** Uses per month for this account; null: unlimited (admins, and the owner from before accounts). */
-export function quotaOf(user: UserRow | undefined, store: RelayStore, today: string): number | null {
-  if (!user || user.role === 'ADMIN') return null;
-  if (user.ai_quota !== null) return user.ai_quota;
-  const q = quotas(store);
-  return planOf(user, today) === 'PLUS' ? q.plus : q.free;
-}
-
 export interface AiUsage {
   readonly plan: Plan;
   readonly planUntil: string | null;
@@ -80,19 +69,24 @@ export interface AiUsage {
   readonly costs: Record<AiKind, number>;
   /** Paused by an admin: no AI for anyone until it is resumed. */
   readonly paused: boolean;
+  /** An admin blocked this account's AI. */
+  readonly blocked: boolean;
 }
 
+/** This account's AI this month, from its entitlements (src/billing.ts). */
 export function usageOf(user: UserRow | undefined, store: RelayStore, at: Date, timeZone: string): AiUsage {
   const month = monthKey(at, timeZone);
   const today = at.toISOString().slice(0, 10);
+  const e = entitlementsOf(user, store, today, quotas(store));
   return {
-    plan: user ? planOf(user, today) : 'PLUS',
-    planUntil: user?.plan_until ?? null,
+    plan: e.plan,
+    planUntil: e.planUntil,
     used: user ? store.aiUsage(user.id, month) : 0,
-    quota: quotaOf(user, store, today),
+    quota: e.ai.monthlyUses,
     month,
     resetsOn: resetsOn(month),
     costs: AI_COSTS,
     paused: aiPaused(store),
+    blocked: !e.ai.allowed,
   };
 }

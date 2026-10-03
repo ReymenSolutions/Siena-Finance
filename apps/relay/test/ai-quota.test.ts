@@ -4,6 +4,10 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { AiEngine } from '../src/ai';
 import { monthKey, resetsOn } from '../src/ai-quota';
 import { createRelay } from '../src/app';
+import { coverage } from '../src/billing';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { RelayStore } from '../src/store';
 import { hashPassword } from '../src/web-auth';
 
@@ -228,5 +232,68 @@ describe('códigos promocionales de Siena+', () => {
     const statuses: number[] = [];
     for (let i = 0; i < 12; i++) statuses.push((await call('POST', '/api/auth/v1/account/redeem', { cookie: ana, body: { code: `SIENA-XX${i}` } })).status);
     expect(statuses.slice(-1)[0]).toBe(429);
+  });
+});
+
+describe('plans, subscriptions and entitlements', () => {
+  it('Siena+ is kept as subscriptions: admin grants replace each other, a code chains after them, FREE ends all', async () => {
+    const { call, admin, onboard, store } = await start();
+    const a = await admin();
+    await onboard('ana@example.com', 'Ana', 'otra frase larga para ana');
+    const anaId = store.userByEmail('ana@example.com')!.id;
+    const row = async () => ((await call('GET', '/api/auth/v1/users', { cookie: a })).body.users as { email: string; plan: string; planUntil: string | null; planSource: string | null }[]).find((u) => u.email === 'ana@example.com')!;
+    expect(await row()).toMatchObject({ plan: 'FREE', planUntil: null, planSource: null });
+    await call('PATCH', `/api/auth/v1/users/${anaId}`, { cookie: a, body: { plan: 'PLUS', planUntil: '2026-10-31' } });
+    await call('PATCH', `/api/auth/v1/users/${anaId}`, { cookie: a, body: { plan: 'PLUS', planUntil: '2026-10-15' } });
+    expect(await row()).toMatchObject({ plan: 'PLUS', planUntil: '2026-10-15', planSource: 'ADMIN' });
+    // A code: its days after the admin's period.
+    const promo = await call('POST', '/api/auth/v1/promo-codes', { cookie: a, body: { code: 'AMIGOS-30', days: 30 } });
+    expect(promo.status).toBe(201);
+    const ana = await call('POST', '/api/auth/v1/login', { body: { email: 'ana@example.com', password: 'otra frase larga para ana' } });
+    expect((await call('POST', '/api/auth/v1/account/redeem', { cookie: ana.cookie!, body: { code: 'amigos-30' } })).body).toMatchObject({ planUntil: '2026-11-14' });
+    expect(await row()).toMatchObject({ plan: 'PLUS', planUntil: '2026-11-14' });
+    const history = (await call('GET', `/api/auth/v1/users/${anaId}/subscriptions`, { cookie: a })).body.subscriptions as { source: string; status: string; startsOn: string; endsOn: string; ref: string | null }[];
+    expect(history.map((h) => [h.source, h.status, h.startsOn, h.endsOn, h.ref])).toEqual([
+      ['PROMO', 'ACTIVE', '2026-10-16', '2026-11-14', 'AMIGOS-30'],
+      ['ADMIN', 'ACTIVE', '2026-09-28', '2026-10-15', null],
+      ['ADMIN', 'CANCELED', '2026-09-28', '2026-10-31', null],
+    ]);
+    await call('PATCH', `/api/auth/v1/users/${anaId}`, { cookie: a, body: { plan: 'FREE' } });
+    expect(await row()).toMatchObject({ plan: 'FREE', planUntil: null });
+  });
+
+  it('an admin blocks one account’s AI (not an admin’s); the server refuses its AI calls', async () => {
+    const { call, admin, onboard, store } = await start();
+    const a = await admin();
+    const ana = await onboard('ana@example.com', 'Ana', 'otra frase larga para ana');
+    const anaId = store.userByEmail('ana@example.com')!.id;
+    expect((await call('PATCH', `/api/auth/v1/users/${anaId}`, { cookie: a, body: { aiBlocked: true } })).status).toBe(200);
+    expect((await call('GET', '/api/ai/v1/usage', { cookie: ana })).body).toMatchObject({ blocked: true });
+    const r = await call('POST', '/api/ai/v1/parse', { cookie: ana, body: parseBody });
+    expect(r.status).toBe(403);
+    expect(r.body).toMatchObject({ error: 'ai_blocked' });
+    expect((await call('GET', '/api/ai/v1/usage', { cookie: ana })).body).toMatchObject({ used: 0 });
+    await call('PATCH', `/api/auth/v1/users/${anaId}`, { cookie: a, body: { aiBlocked: false } });
+    expect((await call('POST', '/api/ai/v1/parse', { cookie: ana, body: parseBody })).status).toBe(200);
+    const adminId = store.userByEmail('reynol@example.com')!.id;
+    expect((await call('PATCH', `/api/auth/v1/users/${adminId}`, { cookie: a, body: { aiBlocked: true } })).status).toBe(400);
+  });
+
+  it('Siena+ given before subscriptions existed becomes one when the server updates', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'siena-subs-')), 'relay.db');
+    let store = new RelayStore(file);
+    store.insertUser({ id: 'u-ana', email: 'ana@example.com', name: 'Ana', passwordHash: 'x', role: 'MEMBER', personalSpace: 'sp-ana', at: '2026-09-01T10:00:00.000Z' });
+    // As an older server left it: the plan on the user, no subscriptions yet.
+    store.updateUser('u-ana', { plan: 'PLUS', planUntil: '2026-12-31' });
+    store.setSetting('migration.subscriptions', null, '2026-09-01T10:00:00.000Z');
+    store.close();
+    store = new RelayStore(file);
+    expect(store.subscriptionsOf('u-ana').map((s) => [s.source, s.status, s.starts_on, s.ends_on])).toEqual([['ADMIN', 'ACTIVE', '2026-09-01', '2026-12-31']]);
+    expect(coverage(store, 'u-ana', '2026-10-01')).toEqual({ plan: 'PLUS', until: '2026-12-31', source: 'ADMIN' });
+    // Only once.
+    store.close();
+    store = new RelayStore(file);
+    expect(store.subscriptionsOf('u-ana')).toHaveLength(1);
+    store.close();
   });
 });

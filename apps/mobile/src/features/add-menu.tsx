@@ -7,7 +7,7 @@ import { Icon } from '../ui/Icon';
 import { Button, Text } from '../ui/primitives';
 import { radius, space, usePalette } from '../ui/theme';
 import { AiLockBadge } from './ai-lock';
-import { AI_PAUSED_MESSAGE, useAiPaused } from './ai-status';
+import { aiLockMessage, useAiPaused } from './ai-status';
 
 export interface AddAction {
   readonly id: string;
@@ -97,7 +97,7 @@ export function AddMenu({ visible, onClose }: { visible: boolean; onClose: () =>
             disabled={!!a.soon}
             onPress={() => {
               onClose();
-              if (locked) return toast({ message: AI_PAUSED_MESSAGE });
+              if (locked) return toast({ message: aiLockMessage() });
               if (a.href) router.push(a.href as never);
             }}
             style={({ pressed }) => ({

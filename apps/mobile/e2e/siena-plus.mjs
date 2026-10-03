@@ -21,8 +21,9 @@ export default async function ({ page, shot, base, newDevice }) {
   await wait(page, 3000);
   await start(page, 'BBVA');
 
-  // Admin: a code for 30 days, 5 uses, from Mi cuenta → Códigos promocionales.
-  await page.goto(`${base}/account`, { waitUntil: 'networkidle' }); await wait(page, 2500);
+  // Admin: a code for 30 days, 5 uses, from Más → Administración → Códigos promocionales.
+  await page.goto(`${base}/more`, { waitUntil: 'networkidle' }); await wait(page, 2000);
+  await click(page, 'Administración', { wait: 2500 });
   await click(page, 'Códigos promocionales', { wait: 2000 });
   await click(page, 'Crear código');
   await click(page, '30 días', { exact: true, wait: 300 });

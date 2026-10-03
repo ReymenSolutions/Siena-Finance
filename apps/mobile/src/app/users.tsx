@@ -8,8 +8,9 @@ import { SavedFiltersBar, useSavedFilters } from '../features/saved-filters';
 import type { RemoteUser } from '../features/shortcuts-relay';
 import { authCall } from '../features/shortcuts-relay';
 import { CopyButton } from '../ui/copy-button';
+import { QuotasSheet } from '../features/admin';
 import { ConfirmSheet, Sheet, useToast } from '../ui/feedback';
-import { Banner, Button, Card, Chip, ChipGroup, Divider, EmptyState, Field, Input, ListItem, Loading, Row, Screen, Segmented, Text } from '../ui/primitives';
+import { Banner, Button, Card, Chip, ChipGroup, Divider, EmptyState, Field, Input, ListItem, Loading, Row, Screen, Segmented, Text, Toggle } from '../ui/primitives';
 import { space, usePalette } from '../ui/theme';
 
 interface UsersResponse {
@@ -23,6 +24,18 @@ interface UsersResponse {
 }
 
 type Tab = 'users' | 'requests' | 'invites';
+
+interface Subscription {
+  id: string;
+  source: 'ADMIN' | 'PROMO' | 'APP_STORE' | 'STRIPE';
+  status: 'ACTIVE' | 'CANCELED';
+  startsOn: string;
+  endsOn: string | null;
+  ref: string | null;
+}
+/** «3 de octubre de 2026»: Siena+ periods can span years. */
+const dayWithYear = (d: string) => `${formatShortDate(d)} de ${d.slice(0, 4)}`;
+const SOURCE_LABEL: Record<Subscription['source'], string> = { ADMIN: 'Dado por un admin', PROMO: 'Código', APP_STORE: 'App Store', STRIPE: 'Pago con tarjeta' };
 type Filter = 'all' | 'active' | 'inactive';
 
 /**
@@ -234,6 +247,7 @@ function UserRow({ user: u, isMe, onPress }: { user: RemoteUser; isMe: boolean; 
         u.email,
         u.role === 'ADMIN' ? 'Administrador' : 'Miembro',
         u.plan === 'PLUS' ? 'Siena+' : null,
+        u.aiBlocked ? 'IA bloqueada' : null,
         u.twoFactor ? '2 pasos' : null,
         u.aiUsed !== undefined ? `IA ${u.aiUsed}${u.aiLimit === null ? '' : `/${u.aiLimit}`}` : null,
         u.disabled ? null : (u.lastActiveAt ?? u.lastLoginAt) ? `Entró ${formatTimeAgo((u.lastActiveAt ?? u.lastLoginAt)!).toLowerCase()}` : 'Aún no entra',
@@ -308,6 +322,8 @@ function UserSheet({
   const [plan, setPlan] = useState<'FREE' | 'PLUS'>(user.plan ?? 'FREE');
   const [planUntil, setPlanUntil] = useState(user.planUntil ?? '');
   const [aiQuota, setAiQuota] = useState(user.aiQuota === null || user.aiQuota === undefined ? '' : String(user.aiQuota));
+  const [aiBlocked, setAiBlocked] = useState(!!user.aiBlocked);
+  const { data: history } = useData(() => authCall<{ subscriptions: Subscription[] }>(`/users/${user.id}/subscriptions`).then((r) => r.subscriptions), []);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<'delete' | 'disable' | null>(null);
@@ -326,6 +342,7 @@ function UserSheet({
     ...(plan !== (user.plan ?? 'FREE') ? { plan } : {}),
     ...(plan === 'PLUS' && planUntil.trim() !== (user.planUntil ?? '') ? { planUntil: planUntil.trim() || null } : {}),
     ...(aiQuota.trim() !== (user.aiQuota === null || user.aiQuota === undefined ? '' : String(user.aiQuota)) ? { aiQuota: aiQuota.trim() === '' ? null : Number(aiQuota.trim()) } : {}),
+    ...(aiBlocked !== !!user.aiBlocked ? { aiBlocked } : {}),
   };
   const quotaInvalid = aiQuota.trim() !== '' && !/^\d{1,6}$/.test(aiQuota.trim());
   const untilInvalid = plan === 'PLUS' && planUntil.trim() !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(planUntil.trim());
@@ -364,7 +381,28 @@ function UserSheet({
           <Input value={planUntil} onChangeText={setPlanUntil} placeholder="2026-12-31" autoCapitalize="none" accessibilityLabel="Siena+ hasta" />
         </Field>
       ) : null}
+      {history && history.length > 0 ? (
+        <Card style={{ gap: 4 }}>
+          <Text variant="label" tone="muted">Historial de Siena+</Text>
+          {history.slice(0, 6).map((h) => (
+            <Text key={h.id} variant="caption" tone={h.status === 'CANCELED' ? 'faint' : 'muted'}>
+              {SOURCE_LABEL[h.source]}
+              {h.ref ? ` ${h.ref}` : ''} · {dayWithYear(h.startsOn)} → {h.endsOn ? dayWithYear(h.endsOn) : 'sin fin'}
+              {h.status === 'CANCELED' ? ' · cancelado' : ''}
+            </Text>
+          ))}
+        </Card>
+      ) : null}
       {role !== 'ADMIN' ? (
+        <Row style={{ justifyContent: 'space-between' }} gap={space.md}>
+          <View style={{ flex: 1 }}>
+            <Text>Puede usar la IA</Text>
+            <Text variant="caption" tone="muted">{aiBlocked ? 'Bloqueada: sus funciones con IA se ven con candado y el servidor las rechaza.' : 'Registro por frase, recibos, estados de cuenta en PDF y el asistente, con su límite del mes.'}</Text>
+          </View>
+          <Toggle value={!aiBlocked} onValueChange={(v) => setAiBlocked(!v)} accessibilityLabel="Puede usar la IA" />
+        </Row>
+      ) : null}
+      {role !== 'ADMIN' && !aiBlocked ? (
         <Field label="Límite de IA propio (opcional)" hint="Usos al mes solo para esta cuenta. Vacío: el de su plan." error={quotaInvalid ? 'Escribe un número entero' : undefined}>
           <Input value={aiQuota} onChangeText={setAiQuota} keyboardType="number-pad" placeholder="Del plan" accessibilityLabel="Límite de IA propio" />
         </Field>
@@ -423,42 +461,6 @@ function UserSheet({
           act('delete', () => authCall(`/users/${user.id}`, { method: 'DELETE' }), 'Cuenta eliminada');
         }}
       />
-    </Sheet>
-  );
-}
-
-/** The AI uses a month of each plan on this server (admins are never limited). */
-function QuotasSheet({ current, onClose, onDone }: { current: { free: number; plus: number }; onClose: () => void; onDone: () => void }) {
-  const [free, setFree] = useState(String(current.free));
-  const [plus, setPlus] = useState(String(current.plus));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const valid = /^\d{1,6}$/.test(free.trim()) && /^\d{1,6}$/.test(plus.trim());
-  const save = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await authCall('/settings/ai', { method: 'PUT', body: { free: Number(free.trim()), plus: Number(plus.trim()) } });
-      onDone();
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Sheet visible onClose={onClose} title="Límites de IA">
-      <Text variant="caption" tone="muted">
-        Usos de IA al mes por cuenta. Una frase o una pregunta cuenta 1 y un recibo 2. Se reinician el día 1. Los administradores no tienen límite.
-      </Text>
-      <Field label="Plan gratis">
-        <Input value={free} onChangeText={setFree} keyboardType="number-pad" accessibilityLabel="Usos al mes del plan gratis" />
-      </Field>
-      <Field label="Siena+">
-        <Input value={plus} onChangeText={setPlus} keyboardType="number-pad" accessibilityLabel="Usos al mes de Siena+" />
-      </Field>
-      {error ? <Banner tone="negative">{error}</Banner> : null}
-      <Button label="Guardar" busy={busy} disabled={!valid || busy} onPress={() => void save()} />
     </Sheet>
   );
 }

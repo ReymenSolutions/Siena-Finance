@@ -36,7 +36,9 @@ CREATE TABLE IF NOT EXISTS users (
   -- AI uses a month set by an admin for this account (null: the plan's).
   ai_quota INTEGER,
   -- When the person saw (or skipped) the guided tour «Conoce Siena»; null: not yet, on any device.
-  tour_done_at TEXT
+  tour_done_at TEXT,
+  -- An admin blocked this account's use of the AI (an entitlement override, whatever the plan).
+  ai_blocked INTEGER NOT NULL DEFAULT 0
 );
 -- Single-use links: password reset and invitations. Only hashes are stored.
 CREATE TABLE IF NOT EXISTS user_tokens (
@@ -209,6 +211,24 @@ CREATE TABLE IF NOT EXISTS promo_redemptions (
   at TEXT NOT NULL,
   PRIMARY KEY (code, user_id)
 );
+-- Siena+ periods (billing, src/billing.ts): who gave them (an admin, a promo code, later the App
+-- Store or a card payment), from when and until when. The plan of an account is derived from these.
+CREATE TABLE IF NOT EXISTS subscriptions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users (id),
+  plan TEXT NOT NULL CHECK (plan IN ('PLUS')),
+  source TEXT NOT NULL CHECK (source IN ('ADMIN', 'PROMO', 'APP_STORE', 'STRIPE')),
+  status TEXT NOT NULL CHECK (status IN ('ACTIVE', 'CANCELED')),
+  -- Days (YYYY-MM-DD) in the server's calendar; ends_on null: no end.
+  starts_on TEXT NOT NULL,
+  ends_on TEXT,
+  -- The promo code, or the store's transaction id.
+  external_ref TEXT,
+  created_by TEXT,
+  created_at TEXT NOT NULL,
+  canceled_at TEXT
+);
+CREATE INDEX IF NOT EXISTS subscriptions_user ON subscriptions (user_id, status);
 CREATE TABLE IF NOT EXISTS server_settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL,
@@ -291,6 +311,10 @@ export type RelayAuditAction =
   | 'PROMO_CREATED'
   | 'PROMO_DISABLED'
   | 'PROMO_REDEEMED'
+  | 'SUBSCRIPTION_GRANTED'
+  | 'SUBSCRIPTION_CANCELED'
+  | 'USER_AI_BLOCKED'
+  | 'USER_AI_UNBLOCKED'
   | 'USER_DELETED'
   | 'PASSWORD_CHANGED'
   | 'PASSWORD_RESET_REQUESTED'
@@ -339,6 +363,21 @@ export interface UserRow {
   plan_until: string | null;
   ai_quota: number | null;
   tour_done_at: string | null;
+  ai_blocked: number;
+}
+
+export interface SubscriptionRow {
+  id: string;
+  user_id: string;
+  plan: 'PLUS';
+  source: 'ADMIN' | 'PROMO' | 'APP_STORE' | 'STRIPE';
+  status: 'ACTIVE' | 'CANCELED';
+  starts_on: string;
+  ends_on: string | null;
+  external_ref: string | null;
+  created_by: string | null;
+  created_at: string;
+  canceled_at: string | null;
 }
 
 export interface PromoCodeRow {
@@ -394,6 +433,7 @@ export class RelayStore {
     this.db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
     this.migrate();
     this.db.exec(SCHEMA);
+    this.migrateSubscriptions();
   }
 
   /** Relay databases created before shared spaces. */
@@ -413,6 +453,7 @@ export class RelayStore {
       this.db.exec("ALTER TABLE users ADD COLUMN plan TEXT NOT NULL DEFAULT 'FREE' CHECK (plan IN ('FREE', 'PLUS')); ALTER TABLE users ADD COLUMN plan_until TEXT; ALTER TABLE users ADD COLUMN ai_quota INTEGER;");
     }
     if (columns('integrations').length > 0 && !columns('integrations').includes('last_error')) this.db.exec('ALTER TABLE integrations ADD COLUMN last_error TEXT; ALTER TABLE integrations ADD COLUMN last_error_at TEXT;');
+    if (columns('users').length > 0 && !columns('users').includes('ai_blocked')) this.db.exec('ALTER TABLE users ADD COLUMN ai_blocked INTEGER NOT NULL DEFAULT 0');
     // Accounts from before the tour already know Siena: only new ones get it.
     if (columns('users').length > 0 && !columns('users').includes('tour_done_at')) this.db.exec("ALTER TABLE users ADD COLUMN tour_done_at TEXT; UPDATE users SET tour_done_at = created_at;");
     if (columns('devices').length > 0 && !columns('devices').includes('push_discreet')) this.db.exec('ALTER TABLE devices ADD COLUMN push_discreet INTEGER NOT NULL DEFAULT 1');
@@ -425,6 +466,48 @@ export class RelayStore {
       this.db.exec(`INSERT OR IGNORE INTO vaults (space_id, version, device_id, device_name, size, envelope, created_at)
         SELECT '', version, device_id, device_name, size, envelope, created_at FROM vault; DROP TABLE vault;`);
     }
+  }
+
+  /** Siena+ given before subscriptions existed (users.plan / plan_until) becomes a subscription, once. */
+  private migrateSubscriptions(): void {
+    if (this.setting('migration.subscriptions') === '1') return;
+    const at = new Date().toISOString();
+    const plus = this.db.prepare("SELECT id, plan_until, created_at FROM users WHERE plan = 'PLUS'").all() as { id: string; plan_until: string | null; created_at: string }[];
+    for (const u of plus) {
+      const promo = this.db.prepare('SELECT code FROM promo_redemptions WHERE user_id = ? ORDER BY at DESC LIMIT 1').get(u.id) as { code: string } | undefined;
+      this.insertSubscription({
+        id: `sub-migrated-${u.id}`,
+        userId: u.id,
+        source: promo ? 'PROMO' : 'ADMIN',
+        startsOn: u.created_at.slice(0, 10),
+        endsOn: u.plan_until,
+        externalRef: promo?.code ?? null,
+        createdBy: null,
+        at,
+      });
+    }
+    this.setSetting('migration.subscriptions', '1', at);
+  }
+
+  insertSubscription(s: { id: string; userId: string; source: SubscriptionRow['source']; startsOn: string; endsOn: string | null; externalRef: string | null; createdBy: string | null; at: string }): void {
+    this.db
+      .prepare("INSERT OR IGNORE INTO subscriptions (id, user_id, plan, source, status, starts_on, ends_on, external_ref, created_by, created_at) VALUES (?, ?, 'PLUS', ?, 'ACTIVE', ?, ?, ?, ?, ?)")
+      .run(s.id, s.userId, s.source, s.startsOn, s.endsOn, s.externalRef, s.createdBy, s.at);
+  }
+
+  subscriptionsOf(userId: string): SubscriptionRow[] {
+    return this.db.prepare('SELECT * FROM subscriptions WHERE user_id = ? ORDER BY starts_on, created_at, rowid').all(userId) as unknown as SubscriptionRow[];
+  }
+
+  /** Active subscriptions of everyone (the admin's list). */
+  activeSubscriptions(): SubscriptionRow[] {
+    return this.db.prepare("SELECT * FROM subscriptions WHERE status = 'ACTIVE' ORDER BY starts_on, created_at, rowid").all() as unknown as SubscriptionRow[];
+  }
+
+  /** Ends them now (an admin takes Siena+ away, or replaces what they gave). Only the given sources when listed. */
+  cancelSubscriptions(userId: string, at: string, sources?: readonly SubscriptionRow['source'][]): void {
+    const filter = sources ? ` AND source IN (${sources.map(() => '?').join(', ')})` : '';
+    this.db.prepare(`UPDATE subscriptions SET status = 'CANCELED', canceled_at = ? WHERE user_id = ? AND status = 'ACTIVE'${filter}`).run(at, userId, ...(sources ?? []));
   }
 
   insertPromoCode(row: { code: string; days: number; maxUses: number | null; expiresOn: string | null; note: string | null; createdBy: string; at: string }): void {
@@ -587,6 +670,7 @@ export class RelayStore {
       planUntil: string | null;
       aiQuota: number | null;
       tourDoneAt: string | null;
+      aiBlocked: boolean;
     }>,
   ): void {
     const map: Record<string, string> = {
@@ -607,10 +691,11 @@ export class RelayStore {
       planUntil: 'plan_until',
       aiQuota: 'ai_quota',
       tourDoneAt: 'tour_done_at',
+      aiBlocked: 'ai_blocked',
     };
     const entries = Object.entries(patch).filter(([, v]) => v !== undefined);
     if (entries.length === 0) return;
-    this.db.prepare(`UPDATE users SET ${entries.map(([k]) => `${map[k]} = ?`).join(', ')} WHERE id = ?`).run(...entries.map(([, v]) => v as string | number | null), id);
+    this.db.prepare(`UPDATE users SET ${entries.map(([k]) => `${map[k]} = ?`).join(', ')} WHERE id = ?`).run(...entries.map(([, v]) => (typeof v === 'boolean' ? Number(v) : (v as string | number | null))), id);
   }
 
   /** Counts a wrong password; returns the new count. */

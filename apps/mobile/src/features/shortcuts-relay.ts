@@ -51,6 +51,10 @@ export interface RemoteUser {
   readonly aiQuota?: number | null;
   readonly aiUsed?: number;
   readonly aiLimit?: number | null;
+  /** An admin blocked this account's AI. */
+  readonly aiBlocked?: boolean;
+  /** Where its Siena+ comes from (ADMIN, PROMO; later APP_STORE, STRIPE). */
+  readonly planSource?: string | null;
   readonly disabled: boolean;
 }
 
@@ -186,6 +190,8 @@ export interface AiUsage {
   readonly available: boolean;
   /** Paused by an administrator for everyone. */
   readonly paused: boolean;
+  /** Blocked by an administrator for this account. */
+  readonly blocked?: boolean;
   /** Uses a month of each plan on this server. */
   readonly plans?: { readonly free: number; readonly plus: number };
 }

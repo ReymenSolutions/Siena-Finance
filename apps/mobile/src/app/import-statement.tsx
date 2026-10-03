@@ -10,7 +10,7 @@ import { goBack } from '../features/navigation';
 import { AccountPicker, CategoryPicker } from '../features/pickers';
 import { aiStatement, useAiAvailable } from '../features/ai';
 import { AiLockBadge } from '../features/ai-lock';
-import { AI_PAUSED_MESSAGE, useAiPaused } from '../features/ai-status';
+import { aiLockMessage, useAiPaused } from '../features/ai-status';
 import { today } from '../features/lookups';
 import { pickFile, toBase64 } from '../features/pick-file';
 import { hapticSuccess, Sheet, useToast } from '../ui/feedback';
@@ -238,7 +238,7 @@ export default function ImportStatement() {
             {aiPaused ? <AiLockBadge /> : null}
           </Row>
           {aiPaused ? (
-            <Text tone="muted">{AI_PAUSED_MESSAGE} Mientras, puedes importar los movimientos en Excel o CSV.</Text>
+            <Text tone="muted">{aiLockMessage()} Mientras, puedes importar los movimientos en Excel o CSV.</Text>
           ) : aiAvailable === false ? (
             <>
               <Text tone="muted">Para leer un PDF, Siena usa su IA: conecta tu servidor Siena y activa «IA en la nube». O importa los movimientos en Excel o CSV.</Text>
