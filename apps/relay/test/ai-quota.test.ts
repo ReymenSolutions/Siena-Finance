@@ -296,4 +296,19 @@ describe('plans, subscriptions and entitlements', () => {
     expect(store.subscriptionsOf('u-ana')).toHaveLength(1);
     store.close();
   });
+
+  it('«IA en la nube» is a choice of the account: on by default, off refuses its AI calls from any device', async () => {
+    const { call, onboard } = await start();
+    const ana = await onboard('ana@example.com', 'Ana', 'otra frase larga para ana');
+    expect((await call('GET', '/api/auth/v1/me', { cookie: ana })).body.user).toMatchObject({ aiCloud: true });
+    expect((await call('POST', '/api/ai/v1/parse', { cookie: ana, body: parseBody })).status).toBe(200);
+    expect((await call('PATCH', '/api/auth/v1/account', { cookie: ana, body: { aiCloud: false } })).status).toBe(200);
+    expect((await call('GET', '/api/auth/v1/me', { cookie: ana })).body.user).toMatchObject({ aiCloud: false, name: 'Ana' });
+    const off = await call('POST', '/api/ai/v1/parse', { cookie: ana, body: parseBody });
+    expect(off.status).toBe(403);
+    expect(off.body).toMatchObject({ error: 'ai_cloud_off' });
+    expect((await call('GET', '/api/ai/v1/usage', { cookie: ana })).body).toMatchObject({ used: 1 });
+    await call('PATCH', '/api/auth/v1/account', { cookie: ana, body: { aiCloud: true } });
+    expect((await call('POST', '/api/ai/v1/parse', { cookie: ana, body: parseBody })).status).toBe(200);
+  });
 });

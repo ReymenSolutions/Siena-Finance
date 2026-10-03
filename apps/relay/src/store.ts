@@ -38,7 +38,9 @@ CREATE TABLE IF NOT EXISTS users (
   -- When the person saw (or skipped) the guided tour «Conoce Siena»; null: not yet, on any device.
   tour_done_at TEXT,
   -- An admin blocked this account's use of the AI (an entitlement override, whatever the plan).
-  ai_blocked INTEGER NOT NULL DEFAULT 0
+  ai_blocked INTEGER NOT NULL DEFAULT 0,
+  -- The person's choice: send to the AI what its features need («IA en la nube»), on all their devices.
+  ai_cloud INTEGER NOT NULL DEFAULT 1
 );
 -- Single-use links: password reset and invitations. Only hashes are stored.
 CREATE TABLE IF NOT EXISTS user_tokens (
@@ -364,6 +366,7 @@ export interface UserRow {
   ai_quota: number | null;
   tour_done_at: string | null;
   ai_blocked: number;
+  ai_cloud: number;
 }
 
 export interface SubscriptionRow {
@@ -454,6 +457,7 @@ export class RelayStore {
     }
     if (columns('integrations').length > 0 && !columns('integrations').includes('last_error')) this.db.exec('ALTER TABLE integrations ADD COLUMN last_error TEXT; ALTER TABLE integrations ADD COLUMN last_error_at TEXT;');
     if (columns('users').length > 0 && !columns('users').includes('ai_blocked')) this.db.exec('ALTER TABLE users ADD COLUMN ai_blocked INTEGER NOT NULL DEFAULT 0');
+    if (columns('users').length > 0 && !columns('users').includes('ai_cloud')) this.db.exec('ALTER TABLE users ADD COLUMN ai_cloud INTEGER NOT NULL DEFAULT 1');
     // Accounts from before the tour already know Siena: only new ones get it.
     if (columns('users').length > 0 && !columns('users').includes('tour_done_at')) this.db.exec("ALTER TABLE users ADD COLUMN tour_done_at TEXT; UPDATE users SET tour_done_at = created_at;");
     if (columns('devices').length > 0 && !columns('devices').includes('push_discreet')) this.db.exec('ALTER TABLE devices ADD COLUMN push_discreet INTEGER NOT NULL DEFAULT 1');
@@ -671,6 +675,7 @@ export class RelayStore {
       aiQuota: number | null;
       tourDoneAt: string | null;
       aiBlocked: boolean;
+      aiCloud: boolean;
     }>,
   ): void {
     const map: Record<string, string> = {
@@ -692,6 +697,7 @@ export class RelayStore {
       aiQuota: 'ai_quota',
       tourDoneAt: 'tour_done_at',
       aiBlocked: 'ai_blocked',
+      aiCloud: 'ai_cloud',
     };
     const entries = Object.entries(patch).filter(([, v]) => v !== undefined);
     if (entries.length === 0) return;

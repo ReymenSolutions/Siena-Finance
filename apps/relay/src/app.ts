@@ -811,9 +811,10 @@ export function createRelay(options: RelayOptions) {
         return send(res, 200, { ok: true, message: 'Contraseña actualizada. Cerramos tus demás sesiones.' });
       }
       if (path === `${AUTH}/account` && method === 'PATCH') {
-        const b = z.object({ name: z.string().trim().min(1).max(60) }).safeParse(await readJson(req));
+        // The name, and «IA en la nube» (a choice of the account, the same on all its devices).
+        const b = z.object({ name: z.string().trim().min(1).max(60).optional(), aiCloud: z.boolean().optional() }).safeParse(await readJson(req));
         if (!b.success) throw new HttpError(400, 'invalid_payload', 'Escribe tu nombre');
-        store.updateUser(me.id, { name: b.data.name });
+        store.updateUser(me.id, { ...(b.data.name ? { name: b.data.name } : {}), ...(b.data.aiCloud !== undefined ? { aiCloud: b.data.aiCloud } : {}) });
         return send(res, 200, { ok: true, user: publicUser(store.user(me.id)!) });
       }
       if (path === `${AUTH}/account/2fa/setup` && method === 'POST') return send(res, 200, { ok: true, ...accounts.totpSetup(me) });
@@ -1102,6 +1103,8 @@ export function createRelay(options: RelayOptions) {
       // The month's allowance, checked here (the app cannot skip it); counted only when the AI answers.
       const usage = usageOf(aiUser, store, now(), timeZone);
       if (usage.blocked) throw new HttpError(403, 'ai_blocked', 'Quien administra el servidor desactivó la IA para tu cuenta.');
+      // The person turned «IA en la nube» off for their account: nothing of theirs goes to the AI, from any device.
+      if (aiUser && aiUser.ai_cloud === 0) throw new HttpError(403, 'ai_cloud_off', 'Apagaste «IA en la nube» para tu cuenta. Puedes activarla en Configuración.');
       const cost = AI_COSTS[kind];
       if (usage.quota !== null && usage.used + cost > usage.quota) {
         throw new HttpError(402, 'ai_quota', `Usaste tus ${usage.quota} usos de IA de este mes. Se renuevan el ${formatDayMonth(usage.resetsOn)}.${usage.plan === 'FREE' ? ' Con Siena+ tienes más: canjea un código en Más → Siena+ o pídelo a quien administra tu servidor.' : ''}`);

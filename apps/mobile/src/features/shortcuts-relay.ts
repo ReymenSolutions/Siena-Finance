@@ -43,6 +43,8 @@ export interface RemoteUser {
   readonly twoFactor: boolean;
   readonly createdAt: string;
   readonly lastLoginAt: string | null;
+  /** «IA en la nube» for the account (on all its devices). */
+  readonly aiCloud?: boolean;
   /** Last time they used Siena (any session); only in the admin's list of users. */
   readonly lastActiveAt?: string | null;
   /** Siena+ and AI uses this month; only in the admin's list of users. */

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { errorMessage } from '../data/errors';
 import { formatTimeAgo } from '../data/format';
 import { useData, useSession } from '../data/session';
-import { aiCloudEnabled, setAiCloud } from '../features/ai';
+import { AiCloudRow } from '../features/ai-cloud';
 import { lastMarketRefresh, marketAutoEnabled, setMarketAuto, useMarketRefresh } from '../features/market';
 import { defaultRelayUrl, deviceName, forgetDevice, pairDevice, pairedRelayUrl, signInDevice } from '../features/shortcuts-relay';
 import { PasswordInput } from '../ui/PasswordInput';
@@ -31,7 +31,6 @@ export default function Server() {
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [auto, setAuto] = useState(marketAutoEnabled());
-  const [aiOn, setAiOn] = useState(aiCloudEnabled());
   const refresh = useMarketRefresh();
   const last = refresh.result?.at ?? lastMarketRefresh();
 
@@ -108,13 +107,7 @@ export default function Server() {
           </Card>
           <SectionTitle title="Siena IA" />
           <Card>
-            <Row style={{ justifyContent: 'space-between' }}>
-              <Text style={{ flex: 1 }}>IA en la nube</Text>
-              <Toggle value={aiOn} accessibilityLabel="IA en la nube" onValueChange={(v) => (setAiOn(v), setAiCloud(v))} />
-            </Row>
-            <Text variant="caption" tone="muted">
-              Frases libres en el registro rápido, lectura de recibos y «Pregúntale a Siena». Tu servidor usa Claude (Anthropic) con la clave que configuraste. Solo se envía lo necesario: el texto que escribes, la foto del recibo o un resumen de tus cifras. Nada se guarda en el servidor y siempre confirmas antes de registrar.
-            </Text>
+            <AiCloudRow signedIn={!!session.account} />
           </Card>
           <SectionTitle title="Sincronización" />
           <Card onPress={() => router.push('/sync')} accessibilityLabel="Abrir sincronización">

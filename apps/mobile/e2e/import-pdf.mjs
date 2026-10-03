@@ -28,10 +28,7 @@ export default async function ({ page, shot, base }) {
   await page.getByLabel('Monto').first().fill('10000');
   await click('Empezar', { wait: 3000 });
 
-  // «IA en la nube» on (off by default on a new device).
-  await page.goto(`${base}/server`, { waitUntil: 'networkidle' }); await wait(1500);
-  await page.getByLabel('IA en la nube').click(); await wait(500);
-
+  // «IA en la nube» is on by default for an account: nothing to switch on.
   await page.goto(`${base}/import-statement`, { waitUntil: 'networkidle' }); await wait(1500);
   await click('BBVA', { exact: true, wait: 300 });
 

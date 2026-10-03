@@ -15,27 +15,64 @@ import {
 } from '@siena/domain';
 import { kv as Storage } from '../data/kv';
 import { useEffect, useState } from 'react';
-import { aiCall, isPaired } from './shortcuts-relay';
+import { aiCall, authCall, isPaired, remoteMe } from './shortcuts-relay';
 
 /**
- * Siena AI (Alpha 0.2). Off by default: the user turns on «IA en la nube» in
- * Servidor Siena. Then the phone sends only what each feature needs to the
- * user's own Siena server, which calls Claude. Results are validated here
+ * Siena AI. «IA en la nube» is on by default for an account (its choice, the
+ * same on all its devices; Configuración) and off for Siena used only on this
+ * phone. The phone sends only what each feature needs to the user's own Siena
+ * server, which calls Claude. Results are validated here
  * again and always confirmed by the user before anything is saved.
  */
 
+/** This device's own choice: '1' on, '0' off (kept, even if the account has it on), none: the default. */
 const KEY = 'siena.ai.cloud';
+/** The account's choice, as the server last said ('1' / '0'); absent without an account. */
+const ACCOUNT_KEY = 'siena.ai.cloud.account';
 
-export function aiCloudEnabled(): boolean {
+const read = (key: string): string | null => {
   try {
-    return Storage.getItemSync(KEY) === '1';
+    return Storage.getItemSync(key);
   } catch {
-    return false;
+    return null;
   }
+};
+
+/**
+ * «IA en la nube». Signed in with an account: on unless the account turned it
+ * off (on any device) or this device was switched off before. Without an
+ * account (Siena only on this phone): off until switched on.
+ */
+export function aiCloudEnabled(): boolean {
+  const account = read(ACCOUNT_KEY);
+  if (account !== null) return account === '1' && read(KEY) !== '0';
+  return read(KEY) === '1';
 }
 
-export function setAiCloud(on: boolean): void {
+/** Switched from Configuración or Servidor Siena: with an account, for all its devices. */
+export async function setAiCloud(on: boolean): Promise<void> {
   Storage.setItemSync(KEY, on ? '1' : '0');
+  if (read(ACCOUNT_KEY) === null) return;
+  Storage.setItemSync(ACCOUNT_KEY, on ? '1' : '0');
+  await authCall('/account', { method: 'PATCH', body: { aiCloud: on } });
+}
+
+let accountChecked: Promise<void> | null = null;
+
+/** The account's choice from the server, once per app start (offline: what it said last time). */
+export function refreshAiCloud(force = false): Promise<void> {
+  if (accountChecked && !force) return accountChecked;
+  accountChecked = (async () => {
+    try {
+      const me = await remoteMe();
+      if (me?.user && typeof me.user.aiCloud === 'boolean') Storage.setItemSync(ACCOUNT_KEY, me.user.aiCloud ? '1' : '0');
+      // A server without accounts (or the owner from before them): this device decides.
+      else if (me && !me.user) Storage.removeItemSync(ACCOUNT_KEY);
+    } catch {
+      // Offline or an older server: keep what we knew.
+    }
+  })();
+  return accountChecked;
 }
 
 /** Paired and switched on (checked on mount). */
@@ -43,7 +80,11 @@ export function useAiAvailable(): boolean | null {
   const [available, setAvailable] = useState<boolean | null>(null);
   useEffect(() => {
     let cancelled = false;
-    void isPaired().then((paired) => !cancelled && setAvailable(paired && aiCloudEnabled()));
+    void (async () => {
+      const paired = await isPaired();
+      if (paired) await refreshAiCloud();
+      if (!cancelled) setAvailable(paired && aiCloudEnabled());
+    })();
     return () => {
       cancelled = true;
     };

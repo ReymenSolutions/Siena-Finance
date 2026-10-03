@@ -13,6 +13,7 @@ import { pushDiscreet, setPushDiscreet } from '../features/shortcuts-relay';
 import { isInstalledWebApp, isIosBrowser } from '../features/pwa';
 import { useToast } from '../ui/feedback';
 import { MoneyInput } from '../ui/money';
+import { AiCloudRow } from '../features/ai-cloud';
 import { Banner, Button, Card, Chip, ChipGroup, Divider, Field, Input, ListItem, Loading, Row, Screen, Segmented, SectionTitle, Text, Toggle } from '../ui/primitives';
 import { space } from '../ui/theme';
 
@@ -117,6 +118,8 @@ export default function Settings() {
             </Row>
           </>
         ) : null}
+        <Divider />
+        <AiCloudRow signedIn={!!session.account} />
         {session.prefs.lockEnabled && Platform.OS !== 'web' ? (
           <>
             <Text variant="label" tone="muted">Volver a pedirlo al regresar a Siena</Text>
