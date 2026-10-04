@@ -37,6 +37,10 @@ function describe(e: SecurityEvent): { title: string; message: string } | null {
       return { title: 'Intentos fallidos de inicio de sesión', message: 'Tu servidor bloqueó el acceso web por un rato tras varias contraseñas incorrectas. Si no fuiste tú, usa una contraseña más larga.' };
     case 'ACCESS_REQUESTED':
       return { title: 'Alguien pidió acceso a Siena', message: 'Una persona pidió una cuenta desde la página de inicio de sesión. Apruébala o recházala en Más → Administración.' };
+    case 'FEEDBACK_RECEIVED':
+      return { title: 'Nuevo comentario', message: 'Alguien envió un fallo o una sugerencia. Léelo en Más → Administración → Comentarios.' };
+    case 'SIGNUP_COMPLETED':
+      return { title: 'Nueva cuenta', message: 'Alguien creó su cuenta con un enlace de invitación o el registro abierto. La ves en Más → Administración → Usuarios.' };
     case 'SHORTCUT_TOKEN_CREATED':
       return { title: 'Nuevo token de Atajos', message: `Se generó un token para registrar compras desde Atajos. Si no fuiste tú, revócalo en Integraciones.` };
     default:

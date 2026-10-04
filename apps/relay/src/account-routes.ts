@@ -45,7 +45,14 @@ export const ACCOUNT_POLICY = {
   maxPendingAccessRequests: 20,
   /** A request nobody answered in this long stops showing. */
   accessRequestTtlMs: 30 * 86_400_000,
+  /** Sign-ups (group link or open): per IP per hour, and how long the confirmation link lasts. */
+  signupsPerIpHour: 5,
+  signupTtlMs: 24 * 3_600_000,
 };
+
+/** Where the server keeps whether anyone can create an account, and their AI uses a month. */
+export const SIGNUP_OPEN = 'signup.open';
+export const SIGNUP_AI_QUOTA = 'signup.aiQuota';
 
 export const ACCESS_REQUEST_ANSWER = 'Listo. Le avisamos a quien administra este Siena; si te da acceso, te llegará una invitación (por correo o por el medio que acuerden).';
 
@@ -97,6 +104,7 @@ export const publicUser = (u: UserRow) => ({
   disabled: !!u.disabled_at,
   tourDone: !!u.tour_done_at,
   aiCloud: u.ai_cloud !== 0,
+  joinedVia: u.joined_via ?? null,
 });
 
 export function createAccounts(deps: AccountDeps) {
@@ -302,6 +310,140 @@ export function createAccounts(deps: AccountDeps) {
     return store.user(id)!;
   }
 
+  // --- Sign-up without an admin: a group link (with a cap) or open sign-up. The email is confirmed
+  // with a link when the server sends mail; without mail the account is created right away.
+
+  const groupTokenField = z.string().regex(/^sgi_[A-Za-z0-9_-]{43}$/);
+  const signupTokenField = z.string().regex(/^ssu_[A-Za-z0-9_-]{43}$/);
+
+  function openSignup(): { open: boolean; aiQuota: number | null } {
+    const raw = store.setting(SIGNUP_AI_QUOTA);
+    return { open: store.setting(SIGNUP_OPEN) === '1', aiQuota: raw === null ? null : Number(raw) };
+  }
+
+  /** A group link that can still create accounts, or why not. */
+  function usableGroup(token: string, at: string) {
+    const g = store.groupInvite(token);
+    if (!g || g.disabled_at) throw new AccountError(400, 'invalid_link', 'Este enlace ya no está activo. Pide uno nuevo a quien te lo compartió.');
+    if (g.expires_at <= at) throw new AccountError(410, 'expired', 'Este enlace ya venció. Pide uno nuevo a quien te lo compartió.');
+    if (g.uses >= g.max_uses) throw new AccountError(409, 'full', 'Este enlace ya llegó a su cupo de cuentas. Pide uno nuevo a quien te lo compartió.');
+    return g;
+  }
+
+  function checkGroup(body: unknown, at: string): { remaining: number; expiresAt: string } {
+    const b = z.object({ token: groupTokenField }).safeParse(body);
+    if (!b.success) throw new AccountError(400, 'invalid_link', 'Este enlace no es válido.');
+    const g = usableGroup(b.data.token, at);
+    return { remaining: g.max_uses - g.uses, expiresAt: g.expires_at };
+  }
+
+  function createJoinedUser(p: { email: string; name: string; passwordHash: string; source: 'GROUP' | 'OPEN'; groupToken: string | null }, at: string): UserRow {
+    if (store.userByEmail(p.email)) throw new AccountError(409, 'exists', 'Ya existe una cuenta con ese correo. Entra con tu contraseña o usa «¿Olvidaste tu contraseña?».');
+    let aiQuota: number | null = null;
+    if (p.source === 'GROUP') {
+      const g = usableGroup(p.groupToken!, at);
+      if (!store.useGroupInvite(g.token, at)) throw new AccountError(409, 'full', 'Este enlace ya llegó a su cupo de cuentas.');
+      aiQuota = g.ai_quota;
+    } else {
+      const o = openSignup();
+      if (!o.open) throw new AccountError(403, 'closed', 'El registro está cerrado por ahora.');
+      aiQuota = o.aiQuota;
+    }
+    const id = newId();
+    store.insertUser({ id, email: p.email, name: p.name, passwordHash: p.passwordHash, role: 'MEMBER', personalSpace: id, at });
+    store.updateUser(id, { lastLoginAt: at, joinedVia: p.source, ...(aiQuota !== null ? { aiQuota } : {}) });
+    store.audit('USER_CREATED', at, { userId: id });
+    // Each admin hears of it (their notification center): who joined is in Administración.
+    for (const admin of admins()) store.audit('SIGNUP_COMPLETED', at, { userId: admin.id });
+    return store.user(id)!;
+  }
+
+  /**
+   * Starts a sign-up. With mail: a confirmation link is sent and nothing exists until it is opened
+   * (the answer is the same whether the email already has an account). Without mail: the account now.
+   */
+  async function signup(body: unknown, ip: string, at: string): Promise<{ verify: true; email: string } | { verify: false; user: UserRow }> {
+    const b = z
+      .object({ name: z.string().trim().min(1).max(60), email: emailField, password: z.string().min(1).max(PASSWORD_MAX), token: groupTokenField.optional() })
+      .safeParse(body);
+    if (!b.success) throw new AccountError(400, 'invalid_payload', b.error.issues[0]?.path[0] === 'email' ? 'Revisa tu correo' : 'Escribe tu nombre, tu correo y una contraseña');
+    const source = b.data.token ? 'GROUP' : 'OPEN';
+    if (source === 'GROUP') usableGroup(b.data.token!, at);
+    else if (!openSignup().open) throw new AccountError(403, 'closed', 'El registro está cerrado por ahora. Puedes solicitar acceso.');
+    if (!limiter.allow(`signup-ip:${ip}`, ACCOUNT_POLICY.signupsPerIpHour, 3_600_000)) throw new AccountError(429, 'rate_limited', 'Demasiados intentos. Intenta más tarde.');
+    const email = b.data.email.toLowerCase();
+    await checkNewPassword(b.data.password, { email, name: b.data.name });
+    const passwordHash = await hashPassword(b.data.password);
+    const p = { email, name: b.data.name, passwordHash, source, groupToken: b.data.token ?? null } as const;
+    if (!deps.sendMail) return { verify: false, user: createJoinedUser(p, at) };
+    store.audit('SIGNUP_STARTED', at);
+    if (store.userByEmail(email)) {
+      // Already has an account: tell the owner of the address, not the person typing.
+      mail(email, 'Siena: ya tienes una cuenta', `Alguien intentó crear una cuenta de Siena con este correo, pero ya tienes una. Entra con tu contraseña, o usa «¿Olvidaste tu contraseña?» en ${link('forgot')}.\n\nSi no fuiste tú, ignora este correo.`);
+      return { verify: true, email };
+    }
+    const token = newSecret('ssu');
+    store.insertPendingSignup({ tokenHash: hashSecret(token), ...p, at, expiresAt: new Date(now().getTime() + ACCOUNT_POLICY.signupTtlMs).toISOString() });
+    mail(email, 'Confirma tu cuenta de Siena', `Hola ${b.data.name}: confirma tu correo para crear tu cuenta de Siena con este enlace (vale 24 horas):\n\n${link(`verify=${token}`)}\n\nTus datos son solo tuyos: nadie más en el servidor puede verlos. Si no fuiste tú, ignora este correo.`);
+    return { verify: true, email };
+  }
+
+  function verifySignup(body: unknown, at: string): UserRow {
+    const b = z.object({ token: signupTokenField }).safeParse(body);
+    const hash = b.success ? hashSecret(b.data.token) : '';
+    const row = b.success ? store.pendingSignup(hash, at) : undefined;
+    if (!row) throw new AccountError(400, 'invalid_link', 'Este enlace ya no es válido. Vuelve a crear tu cuenta.');
+    const user = createJoinedUser({ email: row.email, name: row.name, passwordHash: row.password_hash, source: row.source, groupToken: row.group_token }, at);
+    store.usePendingSignup(hash, at);
+    return user;
+  }
+
+  // --- Group links (admins).
+
+  const groupBody = z.object({
+    maxUses: z.number().int().min(1, 'Al menos 1 cuenta').max(1000, 'Máximo 1000 cuentas'),
+    days: z.number().int().min(1).max(90, 'Máximo 90 días'),
+    aiQuota: z.number().int().min(0).max(100_000).nullable().optional(),
+    note: z.string().trim().max(80).nullable().optional(),
+  });
+
+  const publicGroup = (g: ReturnType<RelayStore['groupInvites']>[number], at: string) => ({
+    token: g.token,
+    link: link(`join=${g.token}`),
+    note: g.note,
+    maxUses: g.max_uses,
+    uses: g.uses,
+    aiQuota: g.ai_quota,
+    expiresAt: g.expires_at,
+    createdAt: g.created_at,
+    active: !g.disabled_at && g.expires_at > at && g.uses < g.max_uses,
+    disabled: !!g.disabled_at,
+  });
+
+  function createGroupInvite(admin: UserRow, body: unknown, at: string) {
+    const b = groupBody.safeParse(body);
+    if (!b.success) throw new AccountError(400, 'invalid_payload', b.error.issues[0]?.message ?? 'Datos inválidos');
+    const token = newSecret('sgi');
+    store.insertGroupInvite({ token, note: b.data.note || null, maxUses: b.data.maxUses, aiQuota: b.data.aiQuota ?? null, expiresAt: new Date(now().getTime() + b.data.days * 86_400_000).toISOString(), createdBy: admin.id, at });
+    store.audit('GROUP_INVITE_CREATED', at, { userId: admin.id });
+    return publicGroup(store.groupInvite(token)!, at);
+  }
+
+  /** Approves every pending request: each gets its invitation (by mail when the server sends it). */
+  function approveAllAccess(admin: UserRow, at: string): { approved: { email: string; link: string; emailed: boolean }[] } {
+    const pending = store.pendingAccessRequests(new Date(now().getTime() - ACCOUNT_POLICY.accessRequestTtlMs).toISOString());
+    const approved: { email: string; link: string; emailed: boolean }[] = [];
+    for (const r of pending) {
+      try {
+        const a = approveAccess(admin, r.id, at);
+        approved.push({ email: a.email, link: a.link, emailed: a.emailed });
+      } catch {
+        // Already has an account (the request was closed): nothing to send.
+      }
+    }
+    return { approved };
+  }
+
   // --- Two-step verification.
 
   function totpSetup(user: UserRow): { secret: string; uri: string } {
@@ -486,6 +628,13 @@ export function createAccounts(deps: AccountDeps) {
     acceptInvite,
     requestAccess,
     approveAccess,
+    approveAllAccess,
+    openSignup,
+    checkGroup,
+    signup,
+    verifySignup,
+    createGroupInvite,
+    groupInvites: (at: string) => store.groupInvites().map((g) => publicGroup(g, at)),
     rejectAccess,
     totpSetup,
     totpEnable,

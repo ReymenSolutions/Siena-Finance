@@ -31,6 +31,8 @@ function iconFor(n: Notification): { name: IconName; tone: 'negative' | 'warning
 /** Security alerts: the screen where you act on each server event. */
 const SECURITY_SCREENS: Readonly<Record<string, string>> = {
   ACCESS_REQUESTED: '/users',
+  FEEDBACK_RECEIVED: '/feedback-inbox',
+  SIGNUP_COMPLETED: '/users',
   DEVICE_PAIRED: '/sessions',
   LOGIN_SUCCEEDED: '/sessions',
   LOGIN_LOCKED: '/account',

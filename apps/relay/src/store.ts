@@ -40,7 +40,9 @@ CREATE TABLE IF NOT EXISTS users (
   -- An admin blocked this account's use of the AI (an entitlement override, whatever the plan).
   ai_blocked INTEGER NOT NULL DEFAULT 0,
   -- The person's choice: send to the AI what its features need («IA en la nube»), on all their devices.
-  ai_cloud INTEGER NOT NULL DEFAULT 1
+  ai_cloud INTEGER NOT NULL DEFAULT 1,
+  -- How the account was created: null (invited or before), 'GROUP' (a group link), 'OPEN' (open sign-up).
+  joined_via TEXT
 );
 -- Single-use links: password reset and invitations. Only hashes are stored.
 CREATE TABLE IF NOT EXISTS user_tokens (
@@ -231,6 +233,46 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   canceled_at TEXT
 );
 CREATE INDEX IF NOT EXISTS subscriptions_user ON subscriptions (user_id, status);
+-- Group invitation links: one link for many people (a Facebook group), with a cap and an end date.
+-- The token is kept so the admin can copy the link again; it only creates accounts within its cap.
+CREATE TABLE IF NOT EXISTS group_invites (
+  token TEXT PRIMARY KEY,
+  note TEXT,
+  max_uses INTEGER NOT NULL,
+  uses INTEGER NOT NULL DEFAULT 0,
+  ai_quota INTEGER,
+  expires_at TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  disabled_at TEXT
+);
+-- Sign-ups waiting for their email to be confirmed (group link or open sign-up). Only hashes.
+CREATE TABLE IF NOT EXISTS pending_signups (
+  token_hash TEXT PRIMARY KEY,
+  email TEXT NOT NULL,
+  name TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  source TEXT NOT NULL CHECK (source IN ('GROUP', 'OPEN')),
+  group_token TEXT,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  used_at TEXT
+);
+-- «Enviar comentario»: bugs and suggestions from inside the app, with an optional screenshot.
+CREATE TABLE IF NOT EXISTS feedback (
+  id TEXT PRIMARY KEY,
+  user_id TEXT,
+  kind TEXT NOT NULL CHECK (kind IN ('BUG', 'IDEA', 'OTHER')),
+  message TEXT NOT NULL,
+  screen TEXT,
+  app_version TEXT,
+  platform TEXT,
+  image TEXT,
+  image_type TEXT,
+  status TEXT NOT NULL DEFAULT 'NEW' CHECK (status IN ('NEW', 'READ', 'DONE')),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS feedback_created ON feedback (created_at);
 CREATE TABLE IF NOT EXISTS server_settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL,
@@ -313,6 +355,12 @@ export type RelayAuditAction =
   | 'PROMO_CREATED'
   | 'PROMO_DISABLED'
   | 'PROMO_REDEEMED'
+  | 'GROUP_INVITE_CREATED'
+  | 'GROUP_INVITE_DISABLED'
+  | 'SIGNUP_STARTED'
+  | 'SIGNUP_COMPLETED'
+  | 'SIGNUP_SETTINGS_CHANGED'
+  | 'FEEDBACK_RECEIVED'
   | 'SUBSCRIPTION_GRANTED'
   | 'SUBSCRIPTION_CANCELED'
   | 'USER_AI_BLOCKED'
@@ -367,6 +415,45 @@ export interface UserRow {
   tour_done_at: string | null;
   ai_blocked: number;
   ai_cloud: number;
+  joined_via: 'GROUP' | 'OPEN' | null;
+}
+
+export interface GroupInviteRow {
+  token: string;
+  note: string | null;
+  max_uses: number;
+  uses: number;
+  ai_quota: number | null;
+  expires_at: string;
+  created_by: string;
+  created_at: string;
+  disabled_at: string | null;
+}
+
+export interface PendingSignupRow {
+  token_hash: string;
+  email: string;
+  name: string;
+  password_hash: string;
+  source: 'GROUP' | 'OPEN';
+  group_token: string | null;
+  created_at: string;
+  expires_at: string;
+  used_at: string | null;
+}
+
+export interface FeedbackRow {
+  id: string;
+  user_id: string | null;
+  kind: 'BUG' | 'IDEA' | 'OTHER';
+  message: string;
+  screen: string | null;
+  app_version: string | null;
+  platform: string | null;
+  image: string | null;
+  image_type: string | null;
+  status: 'NEW' | 'READ' | 'DONE';
+  created_at: string;
 }
 
 export interface SubscriptionRow {
@@ -458,6 +545,7 @@ export class RelayStore {
     if (columns('integrations').length > 0 && !columns('integrations').includes('last_error')) this.db.exec('ALTER TABLE integrations ADD COLUMN last_error TEXT; ALTER TABLE integrations ADD COLUMN last_error_at TEXT;');
     if (columns('users').length > 0 && !columns('users').includes('ai_blocked')) this.db.exec('ALTER TABLE users ADD COLUMN ai_blocked INTEGER NOT NULL DEFAULT 0');
     if (columns('users').length > 0 && !columns('users').includes('ai_cloud')) this.db.exec('ALTER TABLE users ADD COLUMN ai_cloud INTEGER NOT NULL DEFAULT 1');
+    if (columns('users').length > 0 && !columns('users').includes('joined_via')) this.db.exec('ALTER TABLE users ADD COLUMN joined_via TEXT');
     // Accounts from before the tour already know Siena: only new ones get it.
     if (columns('users').length > 0 && !columns('users').includes('tour_done_at')) this.db.exec("ALTER TABLE users ADD COLUMN tour_done_at TEXT; UPDATE users SET tour_done_at = created_at;");
     if (columns('devices').length > 0 && !columns('devices').includes('push_discreet')) this.db.exec('ALTER TABLE devices ADD COLUMN push_discreet INTEGER NOT NULL DEFAULT 1');
@@ -512,6 +600,76 @@ export class RelayStore {
   cancelSubscriptions(userId: string, at: string, sources?: readonly SubscriptionRow['source'][]): void {
     const filter = sources ? ` AND source IN (${sources.map(() => '?').join(', ')})` : '';
     this.db.prepare(`UPDATE subscriptions SET status = 'CANCELED', canceled_at = ? WHERE user_id = ? AND status = 'ACTIVE'${filter}`).run(at, userId, ...(sources ?? []));
+  }
+
+  // --- Group invitation links.
+
+  insertGroupInvite(g: { token: string; note: string | null; maxUses: number; aiQuota: number | null; expiresAt: string; createdBy: string; at: string }): void {
+    this.db
+      .prepare('INSERT INTO group_invites (token, note, max_uses, ai_quota, expires_at, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(g.token, g.note, g.maxUses, g.aiQuota, g.expiresAt, g.createdBy, g.at);
+  }
+
+  groupInvite(token: string): GroupInviteRow | undefined {
+    return this.db.prepare('SELECT * FROM group_invites WHERE token = ?').get(token) as GroupInviteRow | undefined;
+  }
+
+  groupInvites(): GroupInviteRow[] {
+    return this.db.prepare('SELECT * FROM group_invites ORDER BY created_at DESC').all() as unknown as GroupInviteRow[];
+  }
+
+  disableGroupInvite(token: string, at: string): boolean {
+    return Number(this.db.prepare('UPDATE group_invites SET disabled_at = ? WHERE token = ? AND disabled_at IS NULL').run(at, token).changes) > 0;
+  }
+
+  /** Takes one place of the link; false when it is full, ended or disabled meanwhile. */
+  useGroupInvite(token: string, at: string): boolean {
+    return Number(this.db.prepare('UPDATE group_invites SET uses = uses + 1 WHERE token = ? AND disabled_at IS NULL AND expires_at > ? AND uses < max_uses').run(token, at).changes) > 0;
+  }
+
+  // --- Sign-ups waiting for the email to be confirmed.
+
+  insertPendingSignup(p: { tokenHash: string; email: string; name: string; passwordHash: string; source: 'GROUP' | 'OPEN'; groupToken: string | null; at: string; expiresAt: string }): void {
+    // A new attempt with the same email replaces the previous one (only the last link works).
+    this.db.prepare('DELETE FROM pending_signups WHERE email = ? AND used_at IS NULL').run(p.email);
+    this.db
+      .prepare('INSERT INTO pending_signups (token_hash, email, name, password_hash, source, group_token, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(p.tokenHash, p.email, p.name, p.passwordHash, p.source, p.groupToken, p.at, p.expiresAt);
+  }
+
+  pendingSignup(tokenHash: string, at: string): PendingSignupRow | undefined {
+    return this.db.prepare('SELECT * FROM pending_signups WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?').get(tokenHash, at) as PendingSignupRow | undefined;
+  }
+
+  usePendingSignup(tokenHash: string, at: string): boolean {
+    return Number(this.db.prepare('UPDATE pending_signups SET used_at = ? WHERE token_hash = ? AND used_at IS NULL').run(at, tokenHash).changes) > 0;
+  }
+
+  // --- Feedback.
+
+  insertFeedback(f: { id: string; userId: string | null; kind: FeedbackRow['kind']; message: string; screen: string | null; appVersion: string | null; platform: string | null; image: string | null; imageType: string | null; at: string }): void {
+    this.db
+      .prepare('INSERT INTO feedback (id, user_id, kind, message, screen, app_version, platform, image, image_type, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(f.id, f.userId, f.kind, f.message, f.screen, f.appVersion, f.platform, f.image, f.imageType, f.at);
+  }
+
+  /** Newest first, without the screenshots (they are fetched one by one). */
+  feedbackList(limit = 200): (Omit<FeedbackRow, 'image'> & { has_image: number })[] {
+    return this.db
+      .prepare('SELECT id, user_id, kind, message, screen, app_version, platform, image_type, status, created_at, image IS NOT NULL AS has_image FROM feedback ORDER BY created_at DESC LIMIT ?')
+      .all(limit) as unknown as (Omit<FeedbackRow, 'image'> & { has_image: number })[];
+  }
+
+  feedbackItem(id: string): FeedbackRow | undefined {
+    return this.db.prepare('SELECT * FROM feedback WHERE id = ?').get(id) as FeedbackRow | undefined;
+  }
+
+  setFeedbackStatus(id: string, status: FeedbackRow['status']): boolean {
+    return Number(this.db.prepare('UPDATE feedback SET status = ? WHERE id = ?').run(status, id).changes) > 0;
+  }
+
+  deleteFeedback(id: string): boolean {
+    return Number(this.db.prepare('DELETE FROM feedback WHERE id = ?').run(id).changes) > 0;
   }
 
   insertPromoCode(row: { code: string; days: number; maxUses: number | null; expiresOn: string | null; note: string | null; createdBy: string; at: string }): void {
@@ -676,6 +834,7 @@ export class RelayStore {
       tourDoneAt: string | null;
       aiBlocked: boolean;
       aiCloud: boolean;
+      joinedVia: 'GROUP' | 'OPEN' | null;
     }>,
   ): void {
     const map: Record<string, string> = {
@@ -698,6 +857,7 @@ export class RelayStore {
       tourDoneAt: 'tour_done_at',
       aiBlocked: 'ai_blocked',
       aiCloud: 'ai_cloud',
+      joinedVia: 'joined_via',
     };
     const entries = Object.entries(patch).filter(([, v]) => v !== undefined);
     if (entries.length === 0) return;

@@ -4,7 +4,7 @@ import { Pressable, View } from 'react-native';
 import { errorMessage } from '../data/errors';
 import { formatShortDate } from '../data/format';
 import { useData } from '../data/session';
-import { AiPauseRow, QuotasSheet } from '../features/admin';
+import { AiPauseRow, OpenSignupRow, QuotasSheet } from '../features/admin';
 import { useAiPaused } from '../features/ai-status';
 import type { RemoteUser } from '../features/shortcuts-relay';
 import { authCall } from '../features/shortcuts-relay';
@@ -39,7 +39,16 @@ export default function Admin() {
   const p = usePalette();
   const toast = useToast();
   const [version, setVersion] = useState(0);
-  const { data, error } = useData(async () => ({ ...(await authCall<AdminData>('/users')), fetchedAt: Date.now() }), [version]);
+  const { data, error } = useData(
+    async () => ({
+      ...(await authCall<AdminData>('/users')),
+      feedbackOpen: await authCall<{ items: { status: string }[] }>('/feedback')
+        .then((r) => r.items.filter((f) => f.status !== 'DONE').length)
+        .catch(() => 0),
+      fetchedAt: Date.now(),
+    }),
+    [version],
+  );
   const paused = useAiPaused();
   const [quotas, setQuotas] = useState(false);
 
@@ -92,6 +101,28 @@ export default function Admin() {
         />
         <Divider />
         <ListItem title="Invitaciones" subtitle={data.invites.length ? `${data.invites.length} pendientes` : 'Invita a alguien con un enlace'} leading={<Icon name="plus" color={p.accentInk} />} onPress={() => users('invites')} />
+      </Card>
+
+      <SectionTitle title="Abrir Siena a más personas" />
+      <Card>
+        <ListItem
+          title="Enlaces de invitación"
+          subtitle="Un enlace para un grupo, con cupo y fecha: cada quien crea su cuenta sin que la apruebes"
+          leading={<Icon name="users" color={p.accentInk} />}
+          onPress={() => router.push('/group-links' as never)}
+        />
+        <Divider />
+        <OpenSignupRow />
+      </Card>
+
+      <SectionTitle title="Comentarios" />
+      <Card>
+        <ListItem
+          title="Fallos y sugerencias"
+          subtitle={data.feedbackOpen ? `${data.feedbackOpen} por revisar` : 'Lo que envían desde Más → Enviar comentario'}
+          leading={<Icon name="doc" color={p.accentInk} />}
+          onPress={() => router.push('/feedback-inbox' as never)}
+        />
       </Card>
 
       <SectionTitle title="Inteligencia artificial" />

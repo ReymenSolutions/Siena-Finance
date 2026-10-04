@@ -9,7 +9,7 @@ import { AiRefusal } from './ai';
 import { createPromo, PromoError, publicPromo, redeemPromo } from './promo';
 import { RateLimiter } from './rate-limit';
 import { hashSecret, newId, newSecret, sameHash } from './security';
-import { ACCESS_REQUEST_ANSWER, AccountError, createAccounts, parseCredentials, publicUser } from './account-routes';
+import { ACCESS_REQUEST_ANSWER, AccountError, createAccounts, parseCredentials, publicUser, SIGNUP_AI_QUOTA, SIGNUP_OPEN } from './account-routes';
 import { openSecret, sealSecret } from './accounts';
 import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse } from '@simplewebauthn/server';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
@@ -101,6 +101,8 @@ const SECURITY_EVENTS = [
   'TOTP_ENABLED',
   'TOTP_DISABLED',
   'ACCESS_REQUESTED',
+  'FEEDBACK_RECEIVED',
+  'SIGNUP_COMPLETED',
 ] as const;
 
 const MAX_BODY = 4 * 1024;
@@ -163,6 +165,18 @@ const statementBody = z.object({
   today: day,
   accountKind: z.enum(['CREDIT_CARD', 'BANK']),
   currency: currency3,
+});
+// «Enviar comentario»: the text, where it happened and an optional screenshot (≤ ~3.6 MB).
+const FEEDBACK_MAX = 5 * 1024 * 1024;
+const feedbackBody = z.object({
+  kind: z.enum(['BUG', 'IDEA', 'OTHER']),
+  message: z.string().trim().min(3, 'Cuéntanos un poco más').max(2000),
+  screen: z.string().trim().max(120).optional(),
+  appVersion: z.string().trim().max(40).optional(),
+  platform: z.string().trim().max(60).optional(),
+  image: z
+    .object({ type: z.enum(['image/jpeg', 'image/png']), data: z.string().min(100).max(4_900_000).regex(/^[A-Za-z0-9+/=]+$/) })
+    .optional(),
 });
 const askBody = z.object({
   question: z.string().trim().min(1).max(500),
@@ -692,6 +706,29 @@ export function createRelay(options: RelayOptions) {
       accounts.requestAccess(await readJson(req), clientIp(req), at);
       return send(res, 200, { ok: true, message: ACCESS_REQUEST_ANSWER });
     }
+    // --- Sign-up without an admin: a group link (#join=…) or open sign-up, confirmed by email.
+    if (path === `${AUTH}/signup-status` && method === 'GET') return send(res, 200, { open: accounts.openSignup().open });
+    if (path === `${AUTH}/join/check` && method === 'POST') {
+      checkCsrf(req);
+      if (!limiter.allow(`link:${clientIp(req)}`, 30, 3_600_000)) throw new HttpError(429, 'rate_limited', 'Demasiados intentos');
+      return send(res, 200, { ok: true, ...accounts.checkGroup(await readJson(req), at) });
+    }
+    if (path === `${AUTH}/signup` && method === 'POST') {
+      checkCsrf(req);
+      const r = await accounts.signup(await readJson(req), clientIp(req), at);
+      if (r.verify) return send(res, 202, { ok: true, verify: true, email: r.email, message: 'Te enviamos un correo para confirmar tu cuenta.' });
+      const id = newWebSession(req, res, 'Web', at, r.user.id);
+      store.audit('LOGIN_SUCCEEDED', at, { deviceId: id });
+      return send(res, 201, { ok: true, user: publicUser(r.user) });
+    }
+    if (path === `${AUTH}/signup/verify` && method === 'POST') {
+      checkCsrf(req);
+      if (!limiter.allow(`link:${clientIp(req)}`, 30, 3_600_000)) throw new HttpError(429, 'rate_limited', 'Demasiados intentos');
+      const user = accounts.verifySignup(await readJson(req), at);
+      const id = newWebSession(req, res, 'Web', at, user.id);
+      store.audit('LOGIN_SUCCEEDED', at, { deviceId: id });
+      return send(res, 201, { ok: true, user: publicUser(user) });
+    }
     if (path === `${AUTH}/invites/check` && method === 'POST') {
       checkCsrf(req);
       if (!limiter.allow(`link:${clientIp(req)}`, 30, 3_600_000)) throw new HttpError(429, 'rate_limited', 'Demasiados intentos');
@@ -810,7 +847,7 @@ export function createRelay(options: RelayOptions) {
     if (path === `${AUTH}/me` && method === 'GET') {
       return send(res, 200, { user: me ? publicUser(me) : null, accounts: store.userCount() > 0, twoFactorAvailable: !!options.secretKey, mail: !!options.sendMail });
     }
-    if (path.startsWith(`${AUTH}/account`) || path.startsWith(`${AUTH}/users`) || path === `${AUTH}/settings/shortcut` || path.startsWith(`${AUTH}/settings/ai`) || path.startsWith(`${AUTH}/promo-codes`)) {
+    if (path.startsWith(`${AUTH}/account`) || path.startsWith(`${AUTH}/users`) || path === `${AUTH}/settings/shortcut` || path.startsWith(`${AUTH}/settings/ai`) || path.startsWith(`${AUTH}/promo-codes`) || path.startsWith(`${AUTH}/group-invites`) || path === `${AUTH}/settings/signup` || path.startsWith(`${AUTH}/feedback`)) {
       if (!me) throw new HttpError(403, 'forbidden', 'Este dispositivo no está asociado a una cuenta. Inicia sesión con tu correo.');
       if (path === `${AUTH}/account/password` && method === 'POST') {
         await accounts.changePassword(me, await readJson(req), at, device.id);
@@ -840,6 +877,24 @@ export function createRelay(options: RelayOptions) {
         const body = await readJson(req);
         return send(res, 200, { ok: true, ...promo(() => redeemPromo(store, me, body, at)) });
       }
+      // «Enviar comentario»: anyone signed in; a screenshot is optional (JPEG or PNG, checked by its bytes).
+      if (path === `${AUTH}/feedback` && method === 'POST') {
+        if (!limiter.allow(`feedback:${me.id}`, 10, 3_600_000)) throw new HttpError(429, 'rate_limited', 'Enviaste muchos comentarios seguidos. Intenta más tarde.');
+        const f = parse(feedbackBody, await readJson(req, FEEDBACK_MAX));
+        if (f.image && !matchesImageType(f.image.data, f.image.type)) throw new HttpError(400, 'invalid_payload', 'La captura no es una imagen JPEG o PNG');
+        const id = newId();
+        store.insertFeedback({ id, userId: me.id, kind: f.kind, message: f.message, screen: f.screen ?? null, appVersion: f.appVersion ?? null, platform: f.platform ?? null, image: f.image?.data ?? null, imageType: f.image?.type ?? null, at });
+        const label = f.kind === 'BUG' ? 'un fallo' : f.kind === 'IDEA' ? 'una sugerencia' : 'un comentario';
+        for (const a of store.users().filter((u) => u.role === 'ADMIN' && !u.disabled_at)) {
+          store.audit('FEEDBACK_RECEIVED', at, { userId: a.id });
+          if (options.sendMail && a.id !== me.id) {
+            void options
+              .sendMail({ to: a.email, subject: `Siena: ${me.name} envió ${label}`, text: `${f.message.slice(0, 1500)}\n\n${f.screen ? `Pantalla: ${f.screen}\n` : ''}${f.image ? 'Incluye una captura: velo en la app, Más → Administración → Comentarios.\n' : ''}\n— Siena` })
+              .catch(() => undefined);
+          }
+        }
+        return send(res, 201, { ok: true, id });
+      }
       // --- Administration: only admins, and never across the data itself (it stays encrypted per user).
       if (me.role !== 'ADMIN') throw new HttpError(403, 'forbidden', 'Solo un administrador puede hacer esto');
       if (path === `${AUTH}/users` && method === 'GET') {
@@ -860,6 +915,58 @@ export function createRelay(options: RelayOptions) {
       if (subs && method === 'GET') {
         if (!store.user(subs[1]!)) throw new HttpError(404, 'not_found', 'Usuario no encontrado');
         return send(res, 200, { subscriptions: store.subscriptionsOf(subs[1]!).reverse().map(publicSubscription) });
+      }
+      // Group invitation links.
+      if (path === `${AUTH}/group-invites` && method === 'GET') return send(res, 200, { links: accounts.groupInvites(at), mail: !!options.sendMail });
+      if (path === `${AUTH}/group-invites` && method === 'POST') return send(res, 201, { ok: true, link: accounts.createGroupInvite(me, await readJson(req), at) });
+      const gm = new RegExp(`^${AUTH}/group-invites/(sgi_[A-Za-z0-9_-]{43})$`).exec(path);
+      if (gm && method === 'DELETE') {
+        if (!store.disableGroupInvite(gm[1]!, at)) throw new HttpError(404, 'not_found', 'Enlace no encontrado');
+        store.audit('GROUP_INVITE_DISABLED', at, { userId: me.id });
+        return send(res, 200, { ok: true });
+      }
+      // Open sign-up: anyone can create an account from the sign-in page (with its AI uses a month).
+      if (path === `${AUTH}/settings/signup` && method === 'GET') return send(res, 200, accounts.openSignup());
+      if (path === `${AUTH}/settings/signup` && method === 'PUT') {
+        const b = z.object({ open: z.boolean(), aiQuota: z.number().int().min(0).max(100_000).nullable().optional() }).safeParse(await readJson(req));
+        if (!b.success) throw new HttpError(400, 'invalid_payload', 'Datos inválidos');
+        store.setSetting(SIGNUP_OPEN, b.data.open ? '1' : null, at);
+        if (b.data.aiQuota !== undefined) store.setSetting(SIGNUP_AI_QUOTA, b.data.aiQuota === null ? null : String(b.data.aiQuota), at);
+        store.audit('SIGNUP_SETTINGS_CHANGED', at, { userId: me.id });
+        return send(res, 200, { ok: true, ...accounts.openSignup() });
+      }
+      // Feedback from everyone.
+      if (path === `${AUTH}/feedback` && method === 'GET') {
+        const names = new Map(store.users().map((u) => [u.id, { name: u.name, email: u.email }]));
+        return send(res, 200, {
+          items: store.feedbackList().map((f) => ({
+            id: f.id,
+            kind: f.kind,
+            message: f.message,
+            screen: f.screen,
+            appVersion: f.app_version,
+            platform: f.platform,
+            hasImage: f.has_image === 1,
+            status: f.status,
+            createdAt: f.created_at,
+            from: f.user_id ? (names.get(f.user_id) ?? null) : null,
+          })),
+        });
+      }
+      const fm = new RegExp(`^${AUTH}/feedback/([0-9a-f-]{36})(/image)?$`).exec(path);
+      if (fm && fm[2] && method === 'GET') {
+        const f = store.feedbackItem(fm[1]!);
+        if (!f?.image) throw new HttpError(404, 'not_found', 'Sin captura');
+        return send(res, 200, { type: f.image_type, data: f.image });
+      }
+      if (fm && !fm[2] && method === 'PATCH') {
+        const b = z.object({ status: z.enum(['NEW', 'READ', 'DONE']) }).safeParse(await readJson(req));
+        if (!b.success || !store.setFeedbackStatus(fm[1]!, b.data.status)) throw new HttpError(404, 'not_found', 'Comentario no encontrado');
+        return send(res, 200, { ok: true });
+      }
+      if (fm && !fm[2] && method === 'DELETE') {
+        if (!store.deleteFeedback(fm[1]!)) throw new HttpError(404, 'not_found', 'Comentario no encontrado');
+        return send(res, 200, { ok: true });
       }
       // Siena+ promo codes.
       if (path === `${AUTH}/promo-codes` && method === 'GET') return send(res, 200, { codes: store.promoCodes().map((r) => publicPromo(r, at.slice(0, 10))) });
@@ -902,6 +1009,7 @@ export function createRelay(options: RelayOptions) {
         if (!b.success || !accounts.cancelInvite(b.data.email, at)) throw new HttpError(404, 'not_found', 'Invitación no encontrada');
         return send(res, 200, { ok: true });
       }
+      if (path === `${AUTH}/users/requests/approve-all` && method === 'POST') return send(res, 200, { ok: true, ...accounts.approveAllAccess(me, at) });
       const rm = new RegExp(`^${AUTH}/users/requests/([0-9a-f-]{36})/(approve|reject)$`).exec(path);
       if (rm && method === 'POST') {
         if (rm[2] === 'approve') return send(res, 200, { ok: true, ...accounts.approveAccess(me, rm[1]!, at) });

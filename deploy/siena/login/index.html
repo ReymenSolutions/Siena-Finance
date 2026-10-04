@@ -41,7 +41,7 @@
         </div>
         <p class="message" role="alert" aria-live="polite"></p>
         <a href="#forgot" class="link">¿Olvidaste tu contraseña?</a>
-        <a href="#request" class="link">¿No tienes cuenta? Solicitar acceso</a>
+        <a href="#request" class="link" id="no-account">¿No tienes cuenta? Solicitar acceso</a>
       </form>
 
       <!-- Ask for an account: an admin approves it and sends an invitation -->
@@ -66,6 +66,40 @@
           <button type="button" class="secondary again">Solicitar de nuevo</button>
         </div>
         <a href="#" class="link">Volver a iniciar sesión</a>
+      </form>
+
+      <!-- Create an account: from a group link (#join=…) or, when the admin opened it, from here -->
+      <form id="signup" data-view="signup" hidden novalidate>
+        <div class="fields">
+          <p class="lead" id="signup-lead">Crea tu cuenta de Siena. Tus datos serán solo tuyos: nadie más en el servidor puede verlos.</p>
+          <label for="signup-name">Tu nombre</label>
+          <input id="signup-name" name="name" type="text" autocomplete="name" required maxlength="60" />
+          <label for="signup-email">Correo</label>
+          <input id="signup-email" name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" required maxlength="254" />
+          <label for="signup-password">Contraseña</label>
+          <div class="password">
+            <input id="signup-password" name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="256" aria-describedby="signup-strength" />
+            <button type="button" class="reveal" aria-controls="signup-password" aria-pressed="false" aria-label="Mostrar contraseña"></button>
+          </div>
+          <meter class="strength" min="0" max="4" low="2" high="3" optimum="4" value="0" aria-hidden="true"></meter>
+          <p class="hint" id="signup-strength">Al menos 12 caracteres. Una frase de varias palabras es segura y fácil de recordar.</p>
+          <label for="signup-confirm">Repite la contraseña</label>
+          <div class="password">
+            <input id="signup-confirm" name="confirm" type="password" autocomplete="new-password" required maxlength="256" />
+            <button type="button" class="reveal" aria-controls="signup-confirm" aria-pressed="false" aria-label="Mostrar contraseña"></button>
+          </div>
+          <p class="hint caps" hidden>Bloq Mayús está activado.</p>
+          <button type="submit">Crear mi cuenta</button>
+          <p class="message" role="alert" aria-live="polite"></p>
+        </div>
+        <!-- Shown when the server sends a confirmation email. -->
+        <div class="sent" role="status" aria-live="polite" hidden>
+          <div class="check" aria-hidden="true"></div>
+          <h2>Revisa tu correo</h2>
+          <p>Te enviamos un enlace a <strong class="sent-email"></strong> para confirmar tu cuenta. Ábrelo en este mismo teléfono o computadora; vale 24 horas.</p>
+          <p class="hint">¿No te llega en unos minutos? Revisa el spam, o vuelve a crear tu cuenta con el mismo correo.</p>
+        </div>
+        <a href="#" class="link">Ya tengo cuenta: iniciar sesión</a>
       </form>
 
       <!-- Forgot password -->

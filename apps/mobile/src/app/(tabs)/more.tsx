@@ -71,6 +71,13 @@ export default function More() {
       </Card>
       <Card>
         <ListItem
+          title="Enviar comentario"
+          subtitle="Reporta un fallo o sugiere una mejora"
+          leading={<Icon name="doc" color={p.accentInk} />}
+          onPress={() => router.push('/feedback' as never)}
+        />
+        <Divider />
+        <ListItem
           title="Conoce Siena"
           subtitle="Recorrido rápido por la pantalla de inicio"
           leading={<Icon name="spark" color={p.accentInk} />}

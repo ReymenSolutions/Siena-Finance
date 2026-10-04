@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { errorMessage } from '../data/errors';
 import { Sheet, useToast } from '../ui/feedback';
 import { Banner, Button, Field, Input, ListItem, Text, Toggle } from '../ui/primitives';
@@ -34,6 +34,64 @@ export function AiPauseRow() {
       subtitle={paused ? 'En pausa: nadie puede usar funciones con IA (recibos, asistente, interpretar frases). No se gasta nada.' : 'Activa: cada cuenta usa su límite del mes. Páusala para controlar costos.'}
       right={<Toggle value={paused} disabled={busy} onValueChange={(v) => void change(v)} accessibilityLabel="Pausar IA para todos" />}
     />
+  );
+}
+
+/**
+ * «Registro abierto»: anyone can create an account from the sign-in page (no
+ * approval), with the AI uses a month you choose for them. Off by default.
+ */
+export function OpenSignupRow() {
+  const toast = useToast();
+  const [state, setState] = useState<{ open: boolean; aiQuota: number | null } | null>(null);
+  const [quota, setQuota] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void authCall<{ open: boolean; aiQuota: number | null }>('/settings/signup')
+      .then((s) => {
+        if (!alive) return;
+        setState(s);
+        setQuota(s.aiQuota === null ? '' : String(s.aiQuota));
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (!state) return null;
+  const save = async (open: boolean, message: string) => {
+    setBusy(true);
+    try {
+      const q = quota.trim();
+      const r = await authCall<{ open: boolean; aiQuota: number | null }>('/settings/signup', { method: 'PUT', body: { open, aiQuota: q === '' ? null : Number(q) } });
+      setState(r);
+      toast({ message });
+    } catch (e) {
+      toast({ message: errorMessage(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const quotaChanged = quota.trim() !== (state.aiQuota === null ? '' : String(state.aiQuota));
+  return (
+    <>
+      <ListItem
+        title="Registro abierto"
+        subtitle={
+          state.open
+            ? 'Cualquiera puede crear su cuenta desde la página de inicio de sesión, sin que la apruebes.'
+            : 'Cerrado: para entrar hace falta una invitación, un enlace de grupo o que apruebes su solicitud.'
+        }
+        right={<Toggle value={state.open} disabled={busy} onValueChange={(v) => void save(v, v ? 'Registro abierto' : 'Registro cerrado')} accessibilityLabel="Registro abierto" />}
+      />
+      {state.open ? (
+        <Field label="Usos de IA al mes para quien se registre así" hint="Vacío: lo del plan gratis.">
+          <Input value={quota} onChangeText={setQuota} keyboardType="number-pad" placeholder="Del plan" accessibilityLabel="Usos de IA al mes del registro abierto" />
+        </Field>
+      ) : null}
+      {state.open && quotaChanged ? <Button kind="secondary" label="Guardar límite" busy={busy} disabled={!/^\d{0,5}$/.test(quota.trim())} onPress={() => void save(true, 'Límite guardado')} /> : null}
+    </>
   );
 }
 

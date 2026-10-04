@@ -329,6 +329,39 @@ $('.again', requested).addEventListener('click', () => {
   request.name.focus();
 });
 
+// --- Create an account: with a group link (token) or open sign-up (no token).
+const signup = $('#signup');
+let joinToken = '';
+signup.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const name = signup.name.value.trim();
+  const email = signup.email.value.trim();
+  if (!name || !email) return say(signup, 'Escribe tu nombre y tu correo.');
+  const problem = checkNewPassword(signup);
+  if (problem) return say(signup, problem);
+  busy(signup, async () => {
+    const r = await post('/signup', { name, email, password: signup.password.value, ...(joinToken ? { token: joinToken } : {}) });
+    if (!r.ok) return say(signup, r.data.message || 'No se pudo crear tu cuenta.');
+    // Without mail on the server the account exists already: straight in.
+    if (r.status === 201) return openApp();
+    document.activeElement?.blur();
+    $('.sent-email', signup).textContent = email;
+    $('.fields', signup).hidden = true;
+    $('.sent', signup).hidden = false;
+  });
+});
+
+// Open sign-up: «¿No tienes cuenta?» creates one instead of asking for access.
+fetch(`${API}/signup-status`, { credentials: 'same-origin', headers: { 'x-siena-request': '1' } })
+  .then((r) => (r.ok ? r.json() : null))
+  .then((s) => {
+    if (!s?.open) return;
+    const a = $('#no-account');
+    a.href = '#signup';
+    a.textContent = '¿No tienes cuenta? Créala aquí';
+  })
+  .catch(() => undefined);
+
 // --- Reset (from the emailed link).
 const reset = $('#reset');
 let resetToken = '';
@@ -370,6 +403,33 @@ invite.addEventListener('submit', (event) => {
 // --- Routing by fragment.
 async function route() {
   const hash = window.location.hash.slice(1);
+  // A group link (#join=…): check it is still open, then the sign-up form.
+  const join = /^join=(sgi_[A-Za-z0-9_-]{43})$/.exec(hash);
+  if (join) {
+    history.replaceState(null, '', window.location.pathname);
+    joinToken = join[1];
+    show('signup');
+    const r = await post('/join/check', { token: joinToken }).catch(() => ({ ok: false, data: {} }));
+    if (r.ok) {
+      $('#signup-lead').textContent = `Te invitaron a probar Siena. Crea tu cuenta: tus datos serán solo tuyos y nadie más en el servidor puede verlos.${r.data.remaining <= 10 ? ` Quedan ${r.data.remaining} lugares.` : ''}`;
+    } else {
+      joinToken = '';
+      show('login');
+      say(login, r.data.message || 'Este enlace ya no está activo.');
+    }
+    return;
+  }
+  // The confirmation link from the email (#verify=…): the account is created and opens.
+  const verify = /^verify=(ssu_[A-Za-z0-9_-]{43})$/.exec(hash);
+  if (verify) {
+    history.replaceState(null, '', window.location.pathname);
+    show('login');
+    say(login, 'Confirmando tu cuenta…', 'info');
+    const r = await post('/signup/verify', { token: verify[1] }).catch(() => ({ ok: false, data: {} }));
+    if (r.ok) return openApp();
+    say(login, r.data.message || 'Este enlace ya no es válido. Vuelve a crear tu cuenta.');
+    return;
+  }
   const token = /^(reset|invite)=((?:spr|sui)_[A-Za-z0-9_-]{43})$/.exec(hash);
   if (token) {
     // Out of the address bar and history at once.
@@ -398,7 +458,7 @@ async function route() {
     }
     return;
   }
-  show(hash === 'forgot' || hash === 'request' ? hash : 'login');
+  show(hash === 'forgot' || hash === 'request' || hash === 'signup' ? hash : 'login');
 }
 window.addEventListener('hashchange', () => void route());
 void route();

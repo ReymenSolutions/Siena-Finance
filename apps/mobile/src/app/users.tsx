@@ -61,6 +61,22 @@ export default function Users() {
   const [editingQuotas, setEditingQuotas] = useState(false);
   const reload = () => setVersion((v) => v + 1);
   const [deciding, setDeciding] = useState<string | null>(null);
+  const [confirmAll, setConfirmAll] = useState(false);
+  const [bulk, setBulk] = useState<{ email: string; link: string; emailed: boolean }[] | null>(null);
+  const approveAll = async () => {
+    setConfirmAll(false);
+    setDeciding('all');
+    try {
+      const r = await authCall<{ approved: { email: string; link: string; emailed: boolean }[] }>('/users/requests/approve-all', { method: 'POST' });
+      if (r.approved.every((a) => a.emailed)) toast({ message: `${r.approved.length} ${r.approved.length === 1 ? 'invitación enviada' : 'invitaciones enviadas'} por correo` });
+      else setBulk(r.approved);
+    } catch (e) {
+      toast({ message: errorMessage(e) });
+    } finally {
+      setDeciding(null);
+      reload();
+    }
+  };
   const decide = async (id: string, name: string, action: 'approve' | 'reject') => {
     setDeciding(id);
     try {
@@ -149,6 +165,9 @@ export default function Users() {
         ) : (
           <Card>
             <Text variant="caption" tone="muted">Personas que pidieron una cuenta desde la página de inicio de sesión. Si no las conoces, recházalas.</Text>
+            {requests.length > 1 ? (
+              <Button icon="check" label={`Aprobar todas (${requests.length})`} busy={deciding === 'all'} disabled={deciding !== null} onPress={() => setConfirmAll(true)} />
+            ) : null}
             {requests.map((r) => (
               <View key={r.id} style={{ gap: 6 }}>
                 <Divider />
@@ -223,6 +242,23 @@ export default function Users() {
           }}
         />
       ) : null}
+      <ConfirmSheet
+        visible={confirmAll}
+        title={`¿Aprobar las ${requests.length} solicitudes?`}
+        message="Cada persona recibe su invitación para crear su cuenta. Revisa antes que no haya alguien que no conozcas."
+        confirmLabel="Aprobar todas"
+        onClose={() => setConfirmAll(false)}
+        onConfirm={() => void approveAll()}
+      />
+      <Sheet visible={bulk !== null} onClose={() => setBulk(null)} title="Invitaciones creadas">
+        <Text variant="caption" tone="muted">Tu servidor no envió algunas por correo: comparte cada enlace con su persona, por un medio privado.</Text>
+        {(bulk ?? []).map((b) => (
+          <Card key={b.email} style={{ gap: 6 }}>
+            <Text variant="label">{b.email}</Text>
+            {b.emailed ? <Text variant="caption" tone="muted">Enviada por correo.</Text> : <CopyButton text={b.link} label="Copiar enlace" copiedLabel="Enlace copiado" />}
+          </Card>
+        ))}
+      </Sheet>
       <Sheet visible={link !== null} onClose={() => setLink(null)} title={link?.title ?? ''}>
         {link?.emailed ? <Banner tone="accent">Le enviamos el enlace por correo. También puedes compartirlo tú.</Banner> : null}
         <Text variant="caption" tone="muted">Compártelo solo con esa persona, por un medio privado. Funciona una sola vez.</Text>
