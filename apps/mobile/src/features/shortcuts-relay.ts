@@ -76,7 +76,15 @@ export class RelayError extends Error {
  * server (login or pairing): JavaScript never sees it. These credentials only
  * say "use the cookie"; the check runs once per page load.
  */
-let webSession: Promise<boolean> | null = null;
+let webSession: Promise<boolean | null> | null = null;
+
+/** No credential to use: offline on the web (the session is still there), or really not connected. */
+export function notConnected(): RelayError {
+  if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return new RelayError(0, 'Sin conexión a Internet. Tu sesión sigue abierta; vuelve a intentarlo cuando tengas señal.');
+  }
+  return new RelayError(401, 'Este dispositivo aún no está conectado al servidor de Siena');
+}
 const WEB_CREDENTIALS = (): DeviceCredentials => ({ relayUrl: window.location.origin, deviceId: 'web', deviceSecret: '' });
 const isCookie = (c: DeviceCredentials) => c.deviceSecret === '';
 
@@ -87,11 +95,19 @@ async function readCredentials(): Promise<DeviceCredentials | null> {
     if (typeof window === 'undefined') return null;
     // Offline: nothing to ask (and no failed request logged); the check runs once back online.
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
-    webSession ??= fetch(`${window.location.origin}/api/auth/v1/check`, { credentials: 'same-origin', headers: { 'x-siena-request': '1' } }).then(
-      (r) => r.status === 204,
-      () => false,
-    );
-    return (await webSession) ? WEB_CREDENTIALS() : null;
+    // Only a clear answer is remembered for the page: 204 (signed in) or 401/403 (not). A server that
+    // did not answer (an update restarting it, a weak signal) is asked again next time; meanwhile the
+    // cookie is used as it is, and a request that the server refuses says so then.
+    const check = (webSession ??= fetch(`${window.location.origin}/api/auth/v1/check`, { credentials: 'same-origin', headers: { 'x-siena-request': '1' } }).then(
+      (r) => (r.status === 204 ? true : r.status === 401 || r.status === 403 ? false : null),
+      () => null,
+    ));
+    const signedIn = await check;
+    if (signedIn === null) {
+      if (webSession === check) webSession = null;
+      return WEB_CREDENTIALS();
+    }
+    return signedIn ? WEB_CREDENTIALS() : null;
   }
   try {
     const raw = await SecureStore.getItemAsync(DEVICE_KEY);
@@ -160,7 +176,7 @@ async function request<T>(url: string, init: RequestInit & { auth?: string; time
 
 async function deviceCall<T>(path: string, init: RequestInit = {}): Promise<T> {
   const creds = await readCredentials();
-  if (!creds) throw new RelayError(401, 'Este teléfono aún no está conectado al servidor de Siena');
+  if (!creds) throw notConnected();
   const a = authFor(creds);
   return request<T>(`${creds.relayUrl}${API}${path}`, { ...init, ...a, headers: { ...(init.headers as Record<string, string> | undefined), ...a.headers } });
 }
@@ -168,14 +184,14 @@ async function deviceCall<T>(path: string, init: RequestInit = {}): Promise<T> {
 /** Market data (Alpha 0.4) through the same paired device credentials. */
 export async function marketCall<T>(path: string): Promise<T> {
   const creds = await readCredentials();
-  if (!creds) throw new RelayError(401, 'Este teléfono aún no está conectado al servidor de Siena');
+  if (!creds) throw notConnected();
   return request<T>(`${creds.relayUrl}/api/market/v1${path}`, authFor(creds));
 }
 
 /** Siena AI (Alpha 0.2) through the same paired device credentials. */
 export async function aiCall<T>(path: string, body: unknown): Promise<T> {
   const creds = await readCredentials();
-  if (!creds) throw new RelayError(401, 'Este teléfono aún no está conectado al servidor de Siena');
+  if (!creds) throw notConnected();
   return request<T>(`${creds.relayUrl}/api/ai/v1${path}`, { method: 'POST', body: JSON.stringify(body), timeoutMs: 150_000, ...authFor(creds) });
 }
 
@@ -215,7 +231,7 @@ export interface PromoCode {
 
 export async function aiUsage(): Promise<AiUsage> {
   const creds = await readCredentials();
-  if (!creds) throw new RelayError(401, 'Este dispositivo aún no está conectado al servidor de Siena');
+  if (!creds) throw notConnected();
   return request<AiUsage>(`${creds.relayUrl}/api/ai/v1/usage`, authFor(creds));
 }
 
@@ -242,7 +258,7 @@ export async function joinSpaceRequest(relayUrl: string, code: string, name: str
 /** Sessions and security alerts (the owner's phones and browsers). */
 export async function authCall<T>(path: string, init: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown } = {}): Promise<T> {
   const creds = await readCredentials();
-  if (!creds) throw new RelayError(401, 'Este dispositivo aún no está conectado al servidor de Siena');
+  if (!creds) throw notConnected();
   return request<T>(`${creds.relayUrl}/api/auth/v1${path}`, {
     method: init.method ?? 'GET',
     ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
@@ -276,7 +292,7 @@ export async function rotateDeviceSecret(): Promise<void> {
 /** Encrypted sync (Alpha 0.5): the server only ever sees sealed envelopes. */
 export async function syncCall<T>(path: string, init: { method?: 'GET' | 'PUT'; body?: unknown } = {}): Promise<T> {
   const creds = await readCredentials();
-  if (!creds) throw new RelayError(401, 'Este teléfono aún no está conectado al servidor de Siena');
+  if (!creds) throw notConnected();
   return request<T>(`${creds.relayUrl}/api/sync/v1${path}`, {
     method: init.method ?? 'GET',
     ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),

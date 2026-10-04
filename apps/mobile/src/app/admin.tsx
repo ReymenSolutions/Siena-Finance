@@ -11,7 +11,7 @@ import { authCall } from '../features/shortcuts-relay';
 import { useToast } from '../ui/feedback';
 import type { IconName } from '../ui/Icon';
 import { Icon } from '../ui/Icon';
-import { Banner, Card, Divider, ListItem, Loading, Screen, SectionTitle, Text } from '../ui/primitives';
+import { Banner, Button, Card, Divider, ListItem, Loading, Screen, SectionTitle, Text } from '../ui/primitives';
 import { radius, space, usePalette } from '../ui/theme';
 
 interface AdminData {
@@ -43,7 +43,14 @@ export default function Admin() {
   const paused = useAiPaused();
   const [quotas, setQuotas] = useState(false);
 
-  if (error) return <Screen back title="Administración"><Banner tone="negative">{errorMessage(error)}</Banner></Screen>;
+  if (error) {
+    return (
+      <Screen back title="Administración">
+        <Banner tone="negative">{errorMessage(error)}</Banner>
+        <Button kind="secondary" label="Reintentar" onPress={() => setVersion((v) => v + 1)} />
+      </Screen>
+    );
+  }
   if (!data) return <Screen back title="Administración"><Loading /></Screen>;
 
   const now = data.fetchedAt;

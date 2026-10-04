@@ -9,7 +9,7 @@ import { AppState, Platform } from 'react-native';
 import { useSession } from '../data/session';
 import { setSpaceReadOnly } from '../data/space-roles';
 import type { DeviceCredentials } from './shortcuts-relay';
-import { credentialCall, isPaired, RelayError, syncCall } from './shortcuts-relay';
+import { credentialCall, isPaired, notConnected, RelayError, syncCall } from './shortcuts-relay';
 
 /**
  * Encrypted sync through your own Siena server (Alpha 0.5, docs/adr/0002).
@@ -178,7 +178,7 @@ async function channel(workspaceId: string): Promise<Channel | null> {
 
 async function requireChannel(workspaceId: string): Promise<Channel> {
   const c = await channel(workspaceId);
-  if (!c) throw new RelayError(401, 'Este dispositivo aún no está conectado al servidor de Siena');
+  if (!c) throw notConnected();
   return c;
 }
 

@@ -3,7 +3,6 @@ import { useState } from 'react';
 import { Platform, View } from 'react-native';
 import { errorMessage } from '../data/errors';
 import { useData, useSession } from '../data/session';
-import type { RemoteUser } from '../features/shortcuts-relay';
 import { authCall, forgetDevice, remoteMe } from '../features/shortcuts-relay';
 import { CopyButton } from '../ui/copy-button';
 import { ConfirmSheet, Sheet, useToast } from '../ui/feedback';
@@ -14,7 +13,6 @@ import type { Passkey } from '../features/passkeys';
 import { addPasskey, listPasskeys, passkeysSupported, removePasskey } from '../features/passkeys';
 import { formatTimeAgo } from '../data/format';
 
-type Me = { user: RemoteUser | null; twoFactorAvailable: boolean; mail: boolean };
 
 /**
  * «Mi cuenta»: who is signed in on this device, change the password, Face ID
@@ -24,12 +22,25 @@ export default function Account() {
   const session = useSession();
   const toast = useToast();
   const [version, setVersion] = useState(0);
-  const { data, error: loadError } = useData(() => remoteMe().catch(() => null as Me | null), [version]);
+  const { data, error: loadError } = useData(() => remoteMe(), [version]);
   const [sheet, setSheet] = useState<'password' | 'totp' | 'totp-off' | 'name' | null>(null);
   const [confirmOut, setConfirmOut] = useState(false);
 
   if (data === undefined && !loadError) return <Screen back title="Mi cuenta"><Loading /></Screen>;
   const me = data?.user ?? null;
+  // Signed in on this device but the server did not answer (offline, or restarting during an update):
+  // the session is still there, so say that instead of «no account».
+  if (!me && session.account && (loadError || data === null)) {
+    return (
+      <Screen back title="Mi cuenta">
+        <EmptyState
+          title="Sin conexión con el servidor"
+          message={`${loadError ? errorMessage(loadError) : 'No pudimos comprobar tu sesión.'} Tu sesión sigue abierta y tus datos siguen en este dispositivo.`}
+          action={{ label: 'Reintentar', onPress: () => setVersion((v) => v + 1) }}
+        />
+      </Screen>
+    );
+  }
   if (!me) {
     return (
       <Screen back title="Mi cuenta">
