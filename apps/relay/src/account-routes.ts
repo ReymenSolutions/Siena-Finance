@@ -451,7 +451,7 @@ export function createAccounts(deps: AccountDeps) {
       title: `¡Bienvenido a Siena, ${b.data.name}!`,
       paragraphs: [
         'Solo falta confirmar tu correo para crear tu cuenta. Después podrás registrar tus cuentas, gastos, presupuestos y metas.',
-        'Ábrelo en el mismo teléfono o computadora donde te registraste.',
+        'Puedes abrirlo en este u otro dispositivo: al confirmar, entras con el correo y la contraseña que elegiste.',
       ],
       button: { label: 'Confirmar mi cuenta', url: link(`verify=${token}`) },
       notes: ['El enlace vale 24 horas.', 'Tus datos son solo tuyos: nadie más en el servidor puede verlos.', 'Si no fuiste tú, ignora este correo y no se creará ninguna cuenta.'],
