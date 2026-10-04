@@ -147,7 +147,7 @@ describe('sign-up without an admin approving each person', () => {
     for (const [name, email] of [['Ana', 'ana@example.com'], ['Beto', 'beto@example.com']]) await call('POST', '/api/auth/v1/access-requests', { body: { name, email } });
     const r = await call('POST', '/api/auth/v1/users/requests/approve-all', { cookie: await admin() });
     expect((r.body.approved as { email: string }[]).map((x) => x.email).sort()).toEqual(['ana@example.com', 'beto@example.com']);
-    expect(mails.filter((m) => /te invitó a Siena/.test(m.subject))).toHaveLength(2);
+    expect(mails.filter((m) => m.subject === 'Siena: tu acceso está listo')).toHaveLength(2);
     expect(((await call('GET', '/api/auth/v1/users', { cookie: await admin() })).body.requests as unknown[]).length).toBe(0);
   });
 });
@@ -163,12 +163,16 @@ describe('«Aprobar solicitudes solas»', () => {
     await call('PUT', '/api/auth/v1/settings/mail', { cookie: a, body: { invites: true } });
     const on = await call('PUT', '/api/auth/v1/settings/mail', { cookie: a, body: { autoApprove: true } });
     expect(on.body).toMatchObject({ invites: true, autoApprove: true, approved: 1 });
-    expect(mails.filter((m) => m.to === 'ana@example.com' && /te invitó/.test(m.subject))).toHaveLength(1);
+    expect(mails.filter((m) => m.to === 'ana@example.com' && m.subject === 'Siena: tu acceso está listo')).toHaveLength(1);
     // A new request: approved by itself, the page says «revisa tu correo», the admin gets no request to review.
     const before = mails.filter((m) => m.subject === 'Siena: alguien pidió acceso').length;
     const r = await ask('Beto', 'beto@example.com');
     expect(r.body).toMatchObject({ auto: true, message: expect.stringContaining('Revisa tu correo') });
-    expect(mails.filter((m) => m.to === 'beto@example.com' && /te invitó/.test(m.subject))).toHaveLength(1);
+    const welcome = mails.filter((m) => m.to === 'beto@example.com' && m.subject === 'Siena: tu acceso está listo');
+    expect(welcome).toHaveLength(1);
+    // Strangers from a public group: greeted by their own name, never told the admin's.
+    expect(welcome[0]!.text).toContain('¡Bienvenido a Siena, Beto!');
+    expect(welcome[0]!.text).not.toMatch(/te invitó/);
     expect(mails.filter((m) => m.subject === 'Siena: alguien pidió acceso')).toHaveLength(before);
     expect(((await call('GET', '/api/auth/v1/users', { cookie: a })).body.requests as unknown[]).length).toBe(0);
     // Invitations by email off: auto-approve goes off too.

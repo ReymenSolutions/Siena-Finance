@@ -145,6 +145,11 @@ export default async function ({ page, shot, base, newDevice }) {
   await dani.locator('#request button[type="submit"]').click(); await wait(dani, 1500);
   await expectText(dani, 'Revisa tu correo', 'la solicitud se aprueba sola');
   await expectText(dani, 'Te enviamos una invitación a dani@siena.test', 'dice a dónde llegó');
-  if (!(await mails()).some((m) => m.to === 'dani@siena.test' && /te invitó a Siena/.test(m.subject))) throw new Error('debería llegar la invitación por correo');
+  const welcome = (await mails()).find((m) => m.to === 'dani@siena.test' && m.subject === 'Siena: tu acceso está listo');
+  if (!welcome) throw new Error('debería llegar la invitación por correo');
+  if (/te invitó/.test(welcome.text) || !welcome.text.includes('Dani')) throw new Error('el correo debería saludar a Dani sin el nombre del admin');
+  const welcomeView = await newDevice();
+  await welcomeView.setContent(welcome.html, { waitUntil: 'load' });
+  await shot('beta6-approved-mail', welcomeView);
   console.log('beta signup ok');
 }

@@ -307,7 +307,11 @@ export function createAccounts(deps: AccountDeps) {
 
   // --- Invitations: an admin invites an email; the person chooses name and password.
 
-  function invite(admin: UserRow, body: unknown, at: string): { link: string; expiresAt: string; emailed: boolean } {
+  /**
+   * `requestedBy`: the name someone gave when asking for access (the login page). Their email says the
+   * request was approved, without the admin's name: they may be strangers (a public group).
+   */
+  function invite(admin: UserRow, body: unknown, at: string, requestedBy?: string): { link: string; expiresAt: string; emailed: boolean } {
     const b = z.object({ email: emailField, role: z.enum(['ADMIN', 'MEMBER']).default('MEMBER') }).safeParse(body);
     if (!b.success) throw new AccountError(400, 'invalid_payload', b.error.issues[0]?.message ?? 'Datos inválidos');
     if (store.userByEmail(b.data.email)) throw new AccountError(409, 'exists', 'Ya existe una cuenta con ese correo.');
@@ -317,7 +321,17 @@ export function createAccounts(deps: AccountDeps) {
     store.audit('USER_INVITED', at, { userId: admin.id });
     const url = link(`invite=${token}`);
     const emailed = autoInvites();
-    if (emailed) {
+    if (emailed && requestedBy !== undefined) {
+      mail(b.data.email, 'Siena: tu acceso está listo', {
+        title: requestedBy ? `¡Bienvenido a Siena, ${requestedBy}!` : '¡Bienvenido a Siena!',
+        paragraphs: [
+          'Aprobamos tu solicitud de acceso. Ya puedes llevar tus finanzas en Siena: tus cuentas, gastos, presupuestos, metas e inversiones en un solo lugar.',
+          'Crea tu cuenta con el botón: eliges tu nombre y tu contraseña.',
+        ],
+        button: { label: 'Crear mi cuenta', url },
+        notes: ['La invitación vale 7 días y funciona una sola vez.', 'Tus datos son solo tuyos: nadie más en el servidor puede verlos, tampoco quien administra Siena.'],
+      });
+    } else if (emailed) {
       mail(b.data.email, `${admin.name} te invitó a Siena`, {
         title: 'Te invitaron a Siena',
         paragraphs: [
@@ -600,7 +614,7 @@ export function createAccounts(deps: AccountDeps) {
       store.decideAccessRequest(id, 'REJECTED', admin.id, at);
       throw new AccountError(409, 'exists', 'Ya existe una cuenta con ese correo.');
     }
-    const invitation = invite(admin, { email: request.email, role: 'MEMBER' }, at);
+    const invitation = invite(admin, { email: request.email, role: 'MEMBER' }, at, request.name);
     store.decideAccessRequest(id, 'APPROVED', admin.id, at);
     store.audit('ACCESS_APPROVED', at, { userId: admin.id });
     return { ...invitation, email: request.email };
