@@ -17,7 +17,7 @@ import { parseInput } from '../shared/validation';
 import type { NormalizedMerchant } from './merchant';
 import { DEFAULT_AUTO_CONFIRM_THRESHOLD, classifyMerchant, merchantKey, normalizeMerchantName, ruleMatches } from './merchant';
 import type { MerchantRule, ShortcutIntegration, TransactionImport } from './model';
-import { cardKey } from './model';
+import { cardKey, matchCardAccount } from './model';
 import type { ParsedShortcutEvent } from './schemas';
 import { parseShortcutEvent, safeText } from './schemas';
 
@@ -68,10 +68,11 @@ export class TransactionImportService {
   async import(ctx: AccessContext, integrationId: ShortcutIntegrationId, raw: unknown, options: ImportOptions = {}): Promise<ImportResult> {
     canImport(ctx);
     const repos = this.deps.store.forWorkspace(ctx);
-    const integration = await repos.shortcutIntegrations.get(integrationId);
-    if (!integration || integration.deletedAt !== null || integration.disconnectedAt !== null) {
+    const found = await repos.shortcutIntegrations.get(integrationId);
+    if (!found || found.deletedAt !== null || found.disconnectedAt !== null) {
       throw new DomainError('NOT_FOUND', 'Integración no encontrada o desconectada');
     }
+    let integration = found;
     const now = this.deps.clock.now();
     const receivedAt = options.receivedAt ?? now.toISOString();
     let event: ParsedShortcutEvent;
@@ -93,7 +94,18 @@ export class TransactionImportService {
     if (same) return this.duplicate(ctx, repos, integration, same, 'EVENT_ID');
 
     // The card it was paid with picks the account (when assigned); otherwise the integration's.
-    const mapped = event.card ? integration.cardAccounts.find((c) => cardKey(c.card) === cardKey(event.card!)) : undefined;
+    let mapped = event.card ? integration.cardAccounts.find((c) => cardKey(c.card) === cardKey(event.card!)) : undefined;
+    // A card seen for the first time: assigned by itself when its name (or last four digits) points
+    // to exactly one account, so a credit card purchase does not land in the default account.
+    if (event.card && !mapped && integration.cardAccounts.length < 20) {
+      const live = (await repos.accounts.list()).filter((a) => a.deletedAt === null && a.archivedAt === null && a.purpose === null);
+      const guess = matchCardAccount(event.card, live);
+      if (guess && guess.id !== integration.accountId) {
+        mapped = { card: event.card.trim().slice(0, 80), accountId: guess.id };
+        integration = touch(integration, this.deps.clock, { cardAccounts: [...integration.cardAccounts, mapped] });
+        await repos.shortcutIntegrations.save(integration);
+      }
+    }
     const byCard = mapped ? await repos.accounts.get(mapped.accountId) : null;
     const account = byCard && byCard.deletedAt === null && byCard.archivedAt === null ? byCard : await repos.accounts.get(integration.accountId);
     if (!account || account.deletedAt !== null || account.archivedAt !== null) {

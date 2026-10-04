@@ -84,3 +84,32 @@ export interface CardAccount {
 export function cardKey(card: string): string {
   return card.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 }
+
+/** Words in Wallet card names that say nothing about which bank it is. */
+const GENERIC = new Set(['tarjeta', 'tarjetas', 'de', 'del', 'la', 'el', 'credito', 'credit', 'debito', 'debit', 'card', 'visa', 'mastercard', 'master', 'amex', 'american', 'express', 'oro', 'gold', 'platinum', 'platino', 'clasica', 'classic', 'black', 'infinite', 'signature', 'world', 'elite', 'digital', 'cuenta', 'mi', 'tdc', 'tdd', 'nomina', 'y', 'con']);
+const words = (s: string) => cardKey(s).split(/[^a-z0-9]+/).filter((w) => w.length >= 2 && !GENERIC.has(w) && !/^\d+$/.test(w));
+
+/**
+ * The account a Wallet card most likely belongs to, by its last four digits or
+ * by the bank's name («Banorte Oro» → «Tarjeta de crédito Banorte»). Only when
+ * exactly one account fits: a guess between two would put money in the wrong place.
+ */
+export function matchCardAccount<A extends { id: string; name: string; type: string; institution: string | null; last4: string | null }>(card: string, accounts: readonly A[]): A | null {
+  const usable = accounts.filter((a) => a.type !== 'CASH' && a.type !== 'BROKERAGE' && a.type !== 'INVESTMENT');
+  const digits = /(\d{4})(?!.*\d)/.exec(card)?.[1];
+  if (digits) {
+    const byDigits = usable.filter((a) => a.last4 === digits);
+    if (byDigits.length === 1) return byDigits[0]!;
+  }
+  const cardWords = new Set(words(card));
+  if (cardWords.size === 0) return null;
+  let matches = usable.filter((a) => words(`${a.name} ${a.institution ?? ''}`).some((w) => cardWords.has(w)));
+  if (matches.length > 1) {
+    // «Banorte crédito» vs «Banorte débito»: the card's own words decide.
+    const key = cardKey(card);
+    const credit = /\b(credito|credit|tdc)\b/.test(key);
+    const debit = /\b(debito|debit|tdd|nomina)\b/.test(key);
+    if (credit !== debit) matches = matches.filter((a) => (a.type === 'CREDIT_CARD') === credit);
+  }
+  return matches.length === 1 ? matches[0]! : null;
+}

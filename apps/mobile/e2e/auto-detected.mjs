@@ -16,12 +16,6 @@ export default async function ({ page, shot, base }) {
   await page.getByLabel('Monto').first().fill('20000');
   await click('Empezar', { wait: 2500 });
 
-  await page.goto(`${base}/accounts/new`, { waitUntil: 'networkidle' }); await wait();
-  await click('Tarjeta de crédito', { exact: true });
-  await page.getByPlaceholder('American Express').fill('Nu Crédito');
-  await page.getByLabel('Monto').first().fill('0');
-  await click('Guardar', { exact: true, wait: 2000 });
-
   await page.goto(`${base}/integrations/ios-shortcuts`, { waitUntil: 'networkidle' });
   await wait();
   await click('Tarjeta Banorte', { exact: true });
@@ -51,12 +45,17 @@ export default async function ({ page, shot, base }) {
   if (!detail.includes('✓ Compra auto-detectada con Apple Pay')) throw new Error('falta el sello bajo el monto');
   if (!detail.includes('Nu Mastercard Gold') || !detail.includes('Tarjeta Banorte')) throw new Error('el detalle debe mostrar la tarjeta y la cuenta predeterminada');
 
-  // The Wallet card appears in Siena: send it to Nu. The purchase moves.
+  // Now the Nu account exists: the Wallet card shows it as a one-tap suggestion. The purchase moves.
+  await page.goto(`${base}/accounts/new`, { waitUntil: 'networkidle' }); await wait();
+  await click('Tarjeta de crédito', { exact: true });
+  await page.getByPlaceholder('American Express').fill('Nu Crédito');
+  await page.getByLabel('Monto').first().fill('0');
+  await click('Guardar', { exact: true, wait: 2000 });
+
   await page.goto(`${base}/integrations/ios-shortcuts`, { waitUntil: 'networkidle' });
   await wait(2500);
   if (!(await text()).includes('Nu Mastercard Gold')) throw new Error('no aparece la tarjeta detectada');
-  await page.getByRole('button', { name: 'Nu Crédito', exact: true }).last().click();
-  await wait(2000);
+  await click('Registrar en Nu Crédito', { exact: true, wait: 2000 });
   await shot('ad3-cards');
   if (!(await text()).includes('se registra en Nu Crédito')) throw new Error('la tarjeta no quedó asignada a Nu Crédito');
   const next = await page.request.post(`${base}/api/shortcuts/v1/transactions`, {
@@ -64,11 +63,17 @@ export default async function ({ page, shot, base }) {
     data: { amount: '45', merchant: 'OXXO 1234', card: 'Nu Mastercard Gold', paymentMethod: 'APPLE_PAY' },
   });
   if (next.status() !== 202) throw new Error(`compra 2: ${next.status()}`);
+  // A card seen for the first time whose name points to one account goes there by itself.
+  const third = await page.request.post(`${base}/api/shortcuts/v1/transactions`, {
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    data: { amount: '10', merchant: 'UBER', card: 'Nu Visa Clásica', paymentMethod: 'APPLE_PAY' },
+  });
+  if (third.status() !== 202) throw new Error(`compra 3: ${third.status()}`);
   await page.goto(`${base}/accounts`, { waitUntil: 'networkidle' });
   await wait(3000);
   await shot('ad4-accounts');
   const accounts = await text();
-  if (!accounts.includes('-$134.50')) throw new Error('Nu Crédito debería deber $134.50 (89.50 movida + 45 nueva)');
+  if (!accounts.includes('-$144.50')) throw new Error(`Nu Crédito debería deber $144.50 (89.50 movida + 45 + 10 de otra tarjeta Nu):\n${accounts.slice(0, 500)}`);
 
   // Admin: share the Shortcut; a new token then offers «Copiar token e instalar atajo».
   await page.goto(`${base}/integrations/ios-shortcuts`, { waitUntil: 'networkidle' });

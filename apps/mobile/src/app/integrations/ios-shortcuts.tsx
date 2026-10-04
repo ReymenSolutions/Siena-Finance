@@ -1,4 +1,5 @@
 import type { ShortcutIntegration } from '@siena/domain';
+import { matchCardAccount } from '@siena/domain';
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -389,19 +390,32 @@ function Connected({
 
       <SectionTitle title="Tarjetas de Wallet" />
       <Card style={{ gap: space.md }}>
+        {account?.type === 'CASH' ? (
+          <Banner tone="warning">
+            Las compras con Apple Pay de tarjetas sin asignar se registran en {account.name}, pero Apple Pay nunca usa efectivo. Asigna cada tarjeta a su cuenta (las compras anteriores se mueven) o cambia arriba la cuenta predeterminada.
+          </Banner>
+        ) : null}
         {cards.length === 0 ? (
           <Text variant="caption" tone="muted">
             Si tu atajo manda la tarjeta (campo «card»), aquí eliges en qué cuenta se registra cada una: por ejemplo Nu en tu tarjeta Nu y Banorte en la de Banorte. Aparecen después de su primera compra.
           </Text>
         ) : (
-          cards.map((c, i) => (
+          cards.map((c, i) => {
+            // Still in the default account: the account its name points to, one tap away (its purchases move too).
+            const guess = c.accountId === integration.accountId ? matchCardAccount(c.card, accounts) : null;
+            const suggested = guess && guess.id !== c.accountId ? guess : null;
+            return (
             <View key={c.card} style={{ gap: space.xs }}>
               {i > 0 ? <Divider /> : null}
               <Text variant="label">{c.card}</Text>
               <Text variant="caption" tone="muted">{c.purchases === 1 ? '1 compra' : `${c.purchases} compras`} · se registra en {accounts.find((a) => a.id === c.accountId)?.name ?? '—'}</Text>
+              {suggested ? (
+                <Button kind="secondary" icon="check" label={`Registrar en ${suggested.name}`} onPress={() => onAssignCard(c.card, suggested.id)} />
+              ) : null}
               <AccountPicker accounts={accounts} value={c.accountId} onChange={(accountId) => accountId !== c.accountId && onAssignCard(c.card, accountId)} />
             </View>
-          ))
+            );
+          })
         )}
       </Card>
 
