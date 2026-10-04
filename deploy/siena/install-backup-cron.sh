@@ -5,6 +5,8 @@
 #
 # - The argument is the PUBLIC key (age1…, 62 characters): it is not secret and cannot decrypt
 #   anything. The private key stays on your computer, never on the VPS.
+#   No key yet? ./deploy/siena/install-backup-cron.sh --generate  makes one, shows the private
+#   half once (copy it off the server) and installs the cron with the public half.
 # - Safe to run again: it replaces its own line instead of adding another.
 # - Runs every day at 03:15 and keeps 30 days (see README «Respaldos cifrados»).
 # - If this user cannot reach Docker without sudo, the cron goes into root's crontab (it asks
@@ -12,15 +14,52 @@
 # - Off-site copy: set SIENA_BACKUP_OFFSITE_CMD when you run this and it is kept in the line.
 # - It makes one backup now, so you see it works before trusting the cron.
 set -eu
-RECIPIENT="${1:-${SIENA_BACKUP_AGE_RECIPIENT:-}}"
-# age public keys: «age1» + 58 characters (bech32). The README's example text does not pass.
+command -v age >/dev/null && command -v age-keygen >/dev/null || { echo "Instala age primero: sudo apt install age" >&2; exit 1; }
+
+# --generate: makes the key pair here, so nobody retypes a 62-character key. The private key is shown
+# once, to be copied OFF the server; this script deletes it from the server once you confirm.
+if [ "${1:-}" = "--generate" ]; then
+  # age-keygen will not overwrite a file, so the key goes into a private temporary folder.
+  KEYDIR="$(mktemp -d)"
+  trap 'rm -rf "$KEYDIR"' EXIT
+  chmod 700 "$KEYDIR"
+  KEYFILE="$KEYDIR/key.txt"
+  age-keygen -o "$KEYFILE" >/dev/null 2>&1 || { echo "No pude crear la llave con age-keygen." >&2; exit 1; }
+  RECIPIENT="$(age-keygen -y "$KEYFILE")"
+  echo "=============================================================="
+  echo "LLAVE PRIVADA — cópiala AHORA a tu gestor de contraseñas o a"
+  echo "una nota protegida. NO la captures, NO la compartas con nadie."
+  echo "Sin ella no podrás abrir ningún respaldo."
+  echo "=============================================================="
+  grep '^AGE-SECRET-KEY-' "$KEYFILE"
+  echo "=============================================================="
+  ANSWER=""
+  while [ "$ANSWER" != "GUARDADA" ]; do
+    printf 'Cuando ya la hayas guardado fuera del servidor, escribe GUARDADA y Enter: '
+    # From the terminal even when the script is piped; plain stdin when there is no terminal.
+    { read -r ANSWER < /dev/tty; } 2>/dev/null || read -r ANSWER || { echo >&2; echo 'No pude leer tu respuesta; no se instaló nada.' >&2; exit 1; }
+  done
+  rm -rf "$KEYDIR"
+  # Clears the screen so the private key does not stay in the terminal's scroll.
+  printf '\033c'
+  echo "Llave privada borrada del servidor. La pública es: $RECIPIENT"
+else
+  RECIPIENT="$(printf '%s' "${1:-${SIENA_BACKUP_AGE_RECIPIENT:-}}" | tr -d '[:space:]')"
+fi
+
+# age public keys: «age1» + 58 characters (bech32), and it must be one age really accepts
+# (a mistyped character fails the key's own checksum).
 if ! printf '%s' "$RECIPIENT" | grep -Eq '^age1[02-9ac-hj-np-z]{58}$'; then
-  echo "La llave no es válida. Pega tu llave PÚBLICA de age completa (empieza con age1 y mide 62 caracteres)," >&2
-  echo "no el texto de ejemplo ni la llave privada (AGE-SECRET-KEY-…)." >&2
-  echo "Uso: ./deploy/siena/install-backup-cron.sh age1…" >&2
+  echo "La llave no es válida. Una llave pública de age empieza con age1 y mide 62 caracteres," >&2
+  echo "sin espacios (cuidado: el 1 no es la letra l). No uses el texto de ejemplo ni la llave privada." >&2
+  echo "Para no teclearla, deja que el script la cree por ti:  ./deploy/siena/install-backup-cron.sh --generate" >&2
   exit 1
 fi
-command -v age >/dev/null || { echo "Instala age primero: sudo apt install age" >&2; exit 1; }
+if ! printf 'x' | age -r "$RECIPIENT" >/dev/null 2>&1; then
+  echo "age no acepta esa llave: hay un carácter mal copiado. Cópiala y pégala (no la teclees)," >&2
+  echo "o deja que el script cree una nueva:  ./deploy/siena/install-backup-cron.sh --generate" >&2
+  exit 1
+fi
 command -v crontab >/dev/null || { echo "No encontré crontab (sudo apt install cron)" >&2; exit 1; }
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

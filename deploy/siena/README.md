@@ -235,6 +235,8 @@ En el VPS (`sudo apt install age`), el script `install-backup-cron.sh` deja el c
 cd /opt/siena && ./deploy/siena/install-backup-cron.sh age1…
 ```
 
+¿Todavía no tienes llave? `./deploy/siena/install-backup-cron.sh --generate` la crea por ti, te muestra **una sola vez** la privada para que la copies a tu gestor de contraseñas (nunca la captures ni la compartas), la borra del servidor cuando escribes `GUARDADA` e instala el cron con la pública. Así no tecleas nada largo.
+
 O a mano, un cron diario:
 
 ```sh
