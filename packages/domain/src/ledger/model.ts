@@ -105,6 +105,11 @@ export interface Account extends SyncMetadata, WorkspaceOwned {
   readonly yieldTiers: readonly YieldTier[] | null;
   /** When those rates were last set: they change often, so the app shows how current they are. */
   readonly yieldRatesOn: LocalDate | null;
+  /**
+   * GOAL: other accounts whose balance counts toward it (e.g. the Nu account where the
+   * emergency fund actually sits). Empty for every other account.
+   */
+  readonly goalAccountIds: readonly AccountId[];
 }
 
 export interface Category extends SyncMetadata, WorkspaceOwned {

@@ -4,6 +4,7 @@ import { requireScope } from '../access/access-context';
 import { calculateAccountBalance } from '../engine/balances';
 import { DomainError } from '../shared/errors';
 import type { AccountId } from '../shared/ids';
+import type { WorkspaceRepositories } from './repositories';
 import type { Money } from '../shared/money';
 import { parseMoney } from '../shared/money';
 import { amountField, currencyField, localDateField, optionalText, nameText } from '../shared/schemas';
@@ -20,6 +21,8 @@ const dayField = z.number().int().min(1).max(31).optional().nullable();
 
 const accountFields = {
   name: nameText(80),
+  /** GOAL: accounts whose balance counts toward it. */
+  goalAccountIds: z.array(z.string().min(1).max(64)).max(20).optional(),
   includeInLiquidity: z.boolean().optional(),
   institution: optionalText(80),
   last4: z
@@ -155,9 +158,11 @@ export class AccountService {
       interestVatBps: purpose === 'LOAN' && data.interestVat ? rateBps(data.interestVatRate) : null,
       yieldTiers,
       yieldRatesOn: yieldTiers ? toLocalDate(this.deps.clock.now()) : null,
+      goalAccountIds: [],
       ...newSyncMetadata(this.deps.clock),
     };
     const repos = this.deps.store.forWorkspace(ctx);
+    if (purpose === 'GOAL' && data.goalAccountIds?.length) (account as { goalAccountIds: readonly AccountId[] }).goalAccountIds = await this.goalAccounts(repos, account, data.goalAccountIds);
     await repos.accounts.save(account);
     await recordAudit(this.deps, ctx, repos, 'CREATE', 'account', account.id);
     return account;
@@ -193,11 +198,26 @@ export class AccountService {
         patch.yieldRatesOn = tiers ? toLocalDate(this.deps.clock.now()) : null;
       }
     }
+    if (data.goalAccountIds !== undefined && account.purpose === 'GOAL') patch.goalAccountIds = await this.goalAccounts(repos, account, data.goalAccountIds);
     if (account.purpose && patch.includeInLiquidity) throw new DomainError('VALIDATION_FAILED', 'Una deuda o meta no cuenta como dinero disponible');
     const updated = touch(account, this.deps.clock, patch);
     await repos.accounts.save(updated);
     await recordAudit(this.deps, ctx, repos, 'UPDATE', 'account', id);
     return updated;
+  }
+
+  /** The accounts that may count toward a goal: everyday accounts in its currency (no debts, other goals or itself). */
+  private async goalAccounts(repos: WorkspaceRepositories, goal: Account, ids: readonly string[]): Promise<AccountId[]> {
+    const unique = [...new Set(ids)];
+    const out: AccountId[] = [];
+    for (const id of unique) {
+      const a = await repos.accounts.get(id as AccountId);
+      if (!a || a.deletedAt !== null || a.id === goal.id || a.purpose !== null) throw new DomainError('VALIDATION_FAILED', 'Esa cuenta no puede contar para la meta');
+      if (a.type === 'CREDIT_CARD') throw new DomainError('VALIDATION_FAILED', 'Una tarjeta de crédito no puede contar para una meta de ahorro');
+      if (a.currency !== goal.currency) throw new DomainError('VALIDATION_FAILED', `${a.name} es en ${a.currency} y la meta en ${goal.currency}`);
+      out.push(a.id);
+    }
+    return out;
   }
 
   /** Archived accounts keep their history but disappear from pickers and totals. */

@@ -1,4 +1,4 @@
-import type { LocalDate } from '@siena/domain';
+import type { Account, GoalSummary, LocalDate } from '@siena/domain';
 import { filterTransactions, formatMinor, summarizeGoals } from '@siena/domain';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
@@ -14,7 +14,7 @@ import { OptionalDatePicker } from '../../features/pickers';
 import { TransactionRow } from '../../features/rows';
 import { ConfirmSheet, hapticSuccess, Sheet, useToast } from '../../ui/feedback';
 import { Amount, MoneyInput } from '../../ui/money';
-import { Banner, Button, Card, Divider, Field, Input, Loading, ProgressBar, Row, Screen, SectionTitle, Text } from '../../ui/primitives';
+import { Banner, Button, Card, Divider, Field, Input, Loading, ProgressBar, Row, Screen, SectionTitle, Text, Toggle } from '../../ui/primitives';
 import { space } from '../../ui/theme';
 
 /** One goal: progress, how much to set aside per month, contributions. */
@@ -80,9 +80,10 @@ export default function GoalDetail() {
       </Card>
       <Row gap={space.sm}>
         <Button label="Aportar" onPress={() => setAction('add')} style={{ flex: 1 }} />
-        <Button kind="secondary" label="Retirar" disabled={g.savedMinor <= 0n} onPress={() => setAction('take')} style={{ flex: 1 }} />
+        <Button kind="secondary" label="Retirar" disabled={g.ownMinor <= 0n} onPress={() => setAction('take')} style={{ flex: 1 }} />
       </Row>
       {error ? <Banner tone="negative">{error}</Banner> : null}
+      <GoalAccounts goal={a} accounts={data.accounts} linked={g.linked} ownMinor={g.ownMinor} onChanged={() => session.refresh()} />
       {!g.reached ? (
         <AutoContributions account={a} rules={data.rules} accounts={data.accounts} suggestedAmountMinor={g.monthlyNeededMinor !== null && !g.late ? g.monthlyNeededMinor / 2n : null} kind="goal" />
       ) : null}
@@ -134,6 +135,79 @@ export default function GoalDetail() {
         onConfirm={() => void run(confirm!)}
       />
     </Screen>
+  );
+}
+
+/**
+ * «Cuentas que suman»: switches like the ones of Balance disponible, so money that
+ * already sits in another account (the emergency fund in Nu) counts toward the goal
+ * without moving it. Only everyday accounts in the goal's currency (no credit cards).
+ */
+function GoalAccounts({
+  goal,
+  accounts,
+  linked,
+  ownMinor,
+  onChanged,
+}: {
+  goal: Account;
+  accounts: readonly Account[];
+  linked: GoalSummary['linked'];
+  ownMinor: bigint;
+  onChanged: () => void;
+}) {
+  const session = useReady();
+  const toast = useToast();
+  const [ids, setIds] = useState<readonly string[]>(goal.goalAccountIds ?? []);
+  const options = accounts.filter((x) => x.purpose === null && x.type !== 'CREDIT_CARD' && x.deletedAt === null && x.archivedAt === null && x.currency === goal.currency);
+  if (options.length === 0) return null;
+  const balance = (id: string) => linked.find((l) => l.account.id === id)?.balanceMinor ?? null;
+  const change = async (account: Account, on: boolean) => {
+    const next = on ? [...ids, account.id] : ids.filter((x) => x !== account.id);
+    setIds(next);
+    try {
+      await session.services.accounts.updateAccount(session.ctx, goal.id, { goalAccountIds: next });
+      toast({ message: on ? `${account.name} cuenta para ${goal.name}` : `${account.name} ya no cuenta para ${goal.name}` });
+      onChanged();
+    } catch (e) {
+      setIds(ids);
+      toast({ message: errorMessage(e) });
+    }
+  };
+  return (
+    <>
+      <SectionTitle title="Cuentas que suman" />
+      <Card style={{ gap: 8 }}>
+        <Text variant="caption" tone="muted">
+          Enciende las cuentas donde ya guardas el dinero de esta meta: su saldo cuenta para tu avance sin moverlo. Lo que aportas a la meta también suma.
+        </Text>
+        {options.map((x) => {
+          const on = ids.includes(x.id);
+          const b = balance(x.id);
+          return (
+            <View key={x.id} style={{ gap: 8 }}>
+              <Divider />
+              <Row style={{ justifyContent: 'space-between' }}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text>{x.name}</Text>
+                  {on && b !== null ? (
+                    <Text variant="caption" tone="muted">
+                      Suma <Amount minor={b} currency={goal.currency} variant="caption" tone="muted" />
+                    </Text>
+                  ) : null}
+                </View>
+                <Toggle value={on} onValueChange={(v) => void change(x, v)} accessibilityLabel={`Contar ${x.name} para ${goal.name}`} />
+              </Row>
+            </View>
+          );
+        })}
+        {ids.length > 0 ? (
+          <Text variant="caption" tone="muted">
+            Aportado directo a la meta: <Amount minor={ownMinor} currency={goal.currency} variant="caption" tone="muted" />
+          </Text>
+        ) : null}
+      </Card>
+    </>
   );
 }
 

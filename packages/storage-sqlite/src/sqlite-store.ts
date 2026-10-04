@@ -112,6 +112,7 @@ const ACCOUNTS = spec<Account>('accounts', [
   ['interestVatBps', 'interest_vat_bps', 'int'],
   ['yieldTiers', 'yield_tiers', 'tiers'],
   ['yieldRatesOn', 'yield_rates_on', 'text'],
+  ['goalAccountIds', 'goal_account_ids', 'json'],
 ]);
 const CATEGORIES = spec<Category>('categories', [
   ...OWNED,

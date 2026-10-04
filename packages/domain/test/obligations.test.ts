@@ -72,6 +72,31 @@ describe('Metas (goals)', () => {
     expect(calculateNetWorth(s.finance.valuations(snap), 'MXN').groups.SAVINGS).toBe(600_000n);
     await expect(s.accounts.updateAccount(e.ctx, trip.id, { includeInLiquidity: true })).rejects.toThrow();
   });
+
+  it('accounts switched on for a goal count toward it (the emergency fund that sits in Nu)', async () => {
+    const e = await env();
+    const s = e.services;
+    const nu = await s.accounts.createAccount(e.ctx, { name: 'Nu', type: 'SAVINGS', currency: 'MXN', openingBalance: '25000' });
+    const card = await s.accounts.createAccount(e.ctx, { name: 'Banorte', type: 'CREDIT_CARD', currency: 'MXN' });
+    const usd = await s.accounts.createAccount(e.ctx, { name: 'Dólares', type: 'SAVINGS', currency: 'USD', openingBalance: '100' });
+    const fund = await s.accounts.createAccount(e.ctx, { name: 'Fondo de emergencia', type: 'SAVINGS', currency: 'MXN', purpose: 'GOAL', target: '60000' });
+    await s.transactions.recordTransfer(e.ctx, { fromAccountId: e.bank.id, toAccountId: fund.id, amount: '5000' });
+    await s.accounts.updateAccount(e.ctx, fund.id, { goalAccountIds: [nu.id] });
+    let [g] = summarizeGoals((await s.finance.snapshot(e.ctx)).accounts, (await s.finance.snapshot(e.ctx)).transactions, '2026-09-15');
+    expect(g).toMatchObject({ savedMinor: 3_000_000n, ownMinor: 500_000n, remainingMinor: 3_000_000n });
+    expect(g!.linked.map((l) => [l.account.name, l.balanceMinor])).toEqual([['Nu', 2_500_000n]]);
+    // Not for a goal: credit cards, other currencies, itself.
+    await expect(s.accounts.updateAccount(e.ctx, fund.id, { goalAccountIds: [card.id] })).rejects.toThrow('tarjeta de crédito');
+    await expect(s.accounts.updateAccount(e.ctx, fund.id, { goalAccountIds: [usd.id] })).rejects.toThrow('USD');
+    await expect(s.accounts.updateAccount(e.ctx, fund.id, { goalAccountIds: [fund.id] })).rejects.toThrow();
+    // Switched off: only the goal's own money.
+    await s.accounts.updateAccount(e.ctx, fund.id, { goalAccountIds: [] });
+    const snap = await s.finance.snapshot(e.ctx);
+    [g] = summarizeGoals(snap.accounts, snap.transactions, '2026-09-15');
+    expect(g).toMatchObject({ savedMinor: 500_000n, linked: [] });
+    // Net worth never counts Nu twice.
+    expect(calculateNetWorth(s.finance.valuations(snap), 'MXN').groups.SAVINGS).toBe(3_000_000n);
+  });
 });
 
 describe('Calendario', () => {

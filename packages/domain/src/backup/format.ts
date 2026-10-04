@@ -112,6 +112,8 @@ const accountSchema = z.object({
     .nullable()
     .default(null),
   yieldRatesOn: localDate.nullable().default(null),
+  // Goals: accounts that count toward them; absent in older backups.
+  goalAccountIds: z.array(id).max(20).default([]),
 });
 const categorySchema = z.object({
   ...owned,

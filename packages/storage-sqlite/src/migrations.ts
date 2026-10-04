@@ -545,6 +545,14 @@ ALTER TABLE transaction_imports ADD COLUMN card_name TEXT;
 ALTER TABLE workspace_settings ADD COLUMN budget_plan TEXT NOT NULL DEFAULT '{}';
 `,
   },
+  {
+    version: 12,
+    name: 'goal_accounts',
+    sql: `
+-- Goals: accounts whose balance counts toward them (["<account id>", …]).
+ALTER TABLE accounts ADD COLUMN goal_account_ids TEXT NOT NULL DEFAULT '[]';
+`,
+  },
 ];
 
 export function migrate(db: SqlDriver, migrations: readonly Migration[] = MIGRATIONS): number[] {

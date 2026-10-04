@@ -153,7 +153,12 @@ export function summarizeLoans(accounts: readonly Account[], transactions: reado
 
 export interface GoalSummary {
   readonly account: Account;
+  /** What counts toward it: its own balance plus the accounts switched on for it. */
   readonly savedMinor: bigint;
+  /** Money moved into the goal itself. */
+  readonly ownMinor: bigint;
+  /** Accounts that count toward the goal, with their balance today (never below zero). */
+  readonly linked: readonly { readonly account: Account; readonly balanceMinor: bigint }[];
   readonly targetMinor: bigint | null;
   readonly remainingMinor: bigint | null;
   readonly progress: number | null;
@@ -170,7 +175,15 @@ export function summarizeGoals(accounts: readonly Account[], transactions: reado
   return accounts
     .filter((a) => active(a) && a.purpose === 'GOAL')
     .map((account) => {
-      const saved = flows(account, transactions).balanceMinor;
+      const own = flows(account, transactions).balanceMinor;
+      const linked = (account.goalAccountIds ?? [])
+        .map((id) => accounts.find((a) => a.id === id))
+        .filter((a): a is Account => !!a && active(a) && a.currency === account.currency)
+        .map((a) => {
+          const balance = flows(a, transactions).balanceMinor;
+          return { account: a, balanceMinor: balance > 0n ? balance : 0n };
+        });
+      const saved = linked.reduce((sum, l) => sum + l.balanceMinor, own);
       const target = account.targetMinor;
       const remaining = target !== null ? (target > saved ? target - saved : 0n) : null;
       const reached = target !== null && saved >= target;
@@ -183,6 +196,8 @@ export function summarizeGoals(accounts: readonly Account[], transactions: reado
       return {
         account,
         savedMinor: saved,
+        ownMinor: own,
+        linked,
         targetMinor: target,
         remainingMinor: remaining,
         progress: target !== null && target > 0n ? Math.min(1, Math.max(0, ratio(saved, target) ?? 0)) : null,
