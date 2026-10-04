@@ -140,7 +140,8 @@ async function serve(req: IncomingMessage, res: ServerResponse): Promise<void> {
       'Content-Type': types[extname(path)] ?? 'application/octet-stream',
       'Cross-Origin-Opener-Policy': 'same-origin',
       'Cross-Origin-Embedder-Policy': 'require-corp',
-      'Cross-Origin-Resource-Policy': 'same-origin',
+      // The icon is also shown inside Siena's emails (another origin), like nginx does for /icons/.
+      'Cross-Origin-Resource-Policy': pathname.startsWith('/icons/') ? 'cross-origin' : 'same-origin',
       // The production CSP (deploy/siena/security-headers.conf), so e2e flows fail on any violation.
       ...(CSP ? { 'Content-Security-Policy': CSP } : {}),
     });

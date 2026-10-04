@@ -16,6 +16,8 @@ export interface Screenshot {
   readonly uri: string;
   readonly type: 'image/jpeg' | 'image/png';
   readonly base64: string;
+  /** Width / height, to show it at its own shape. */
+  readonly aspect: number;
 }
 
 /** What the server accepts (≈3.6 MB of picture). */
@@ -51,7 +53,7 @@ export async function pickScreenshot(): Promise<Screenshot | null> {
   }
   if (!base64) throw new Error('No se pudo leer la imagen.');
   if (base64.length > MAX_BASE64) throw new Error('La captura es muy pesada. Prueba con otra o recórtala.');
-  return { uri: asset.uri, type, base64 };
+  return { uri: asset.uri, type, base64, aspect: asset.width && asset.height ? asset.width / asset.height : 0.5 };
 }
 
 export function appVersion(): string {

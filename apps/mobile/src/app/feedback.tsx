@@ -88,19 +88,25 @@ export default function SendFeedback() {
           <Input value={screen} onChangeText={setScreen} placeholder="Ej. Inicio, Metas, Importar estado de cuenta" maxLength={120} accessibilityLabel="Pantalla" />
         </Field>
       ) : null}
-      <Field label="Captura de pantalla (opcional)" hint="Ayuda mucho a entender un fallo. Revisa que no muestre algo que no quieras compartir.">
-        {image ? (
-          <Card style={{ gap: space.sm }}>
-            <Image source={{ uri: image.uri }} style={{ width: '100%', height: 280, borderRadius: radius.md }} resizeMode="contain" accessibilityLabel="Captura elegida" />
-            <Row gap={space.sm}>
-              <Button kind="secondary" label="Cambiar" onPress={() => void attach()} style={{ flex: 1 }} />
-              <Button kind="ghost" label="Quitar" onPress={() => setImage(null)} style={{ flex: 1 }} />
-            </Row>
-          </Card>
-        ) : (
-          <Button kind="secondary" icon="plus" label="Agregar captura" onPress={() => void attach()} />
-        )}
-      </Field>
+      {image ? (
+        // Only the screenshot itself, at its own shape and outlined: no empty box around it.
+        <Row gap={space.md} style={{ alignItems: 'flex-start' }}>
+          <Image
+            source={{ uri: image.uri }}
+            style={{ width: 120, height: Math.min(260, 120 / (image.aspect || 0.5)), borderRadius: radius.md, borderWidth: 1, borderColor: p.border }}
+            resizeMode="cover"
+            accessibilityLabel="Evidencia adjunta"
+          />
+          <View style={{ flex: 1, gap: space.xs }}>
+            <Text variant="label">Evidencia adjunta</Text>
+            <Text variant="caption" tone="muted">Revisa que no muestre algo que no quieras compartir.</Text>
+            <Button kind="ghost" label="Cambiar" onPress={() => void attach()} />
+            <Button kind="ghost" label="Quitar" onPress={() => setImage(null)} />
+          </View>
+        </Row>
+      ) : (
+        <Button kind="secondary" icon="plus" label="Subir evidencia (captura)" onPress={() => void attach()} />
+      )}
       {error ? <Banner tone="negative">{error}</Banner> : null}
       <Text variant="caption" tone="faint">Versión {appVersion()}</Text>
     </Screen>

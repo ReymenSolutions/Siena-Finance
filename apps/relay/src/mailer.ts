@@ -17,6 +17,8 @@ export interface Mail {
   readonly to: string;
   readonly subject: string;
   readonly text: string;
+  /** Siena's designed version (src/mail-template.ts); `text` stays for clients without HTML. */
+  readonly html?: string;
 }
 
 export type SendMail = (mail: Mail) => Promise<void>;
@@ -45,20 +47,37 @@ export function parseSmtpUrl(url: string, from: string): SmtpConfig {
 const encodeHeader = (value: string) => (/^[\x20-\x7e]*$/.test(value) ? value : `=?UTF-8?B?${Buffer.from(value, 'utf8').toString('base64')}?=`);
 const address = (from: string) => /<([^>]+)>/.exec(from)?.[1] ?? from;
 
+const base64Body = (s: string) => Buffer.from(s.replace(/\r?\n/g, '\r\n'), 'utf8').toString('base64').replace(/.{76}/g, '$&\r\n');
+
 function message(cfg: SmtpConfig, mail: Mail): string {
-  const body = Buffer.from(mail.text.replace(/\r?\n/g, '\r\n'), 'utf8').toString('base64').replace(/.{76}/g, '$&\r\n');
-  return [
+  const headers = [
     `From: ${cfg.from}`,
     `To: ${mail.to}`,
     `Subject: ${encodeHeader(mail.subject)}`,
     `Date: ${new Date().toUTCString()}`,
     `Message-ID: <${randomUUID()}@${address(cfg.from).split('@')[1] ?? 'siena'}>`,
     'MIME-Version: 1.0',
+    'Auto-Submitted: auto-generated',
+  ];
+  if (!mail.html) return [...headers, 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '', base64Body(mail.text)].join('\r\n');
+  // Plain text first, the designed HTML last (clients show the last part they understand).
+  const boundary = `siena-${randomUUID()}`;
+  return [
+    ...headers,
+    `Content-Type: multipart/alternative; boundary="${boundary}"`,
+    '',
+    `--${boundary}`,
     'Content-Type: text/plain; charset=utf-8',
     'Content-Transfer-Encoding: base64',
-    'Auto-Submitted: auto-generated',
     '',
-    body,
+    base64Body(mail.text),
+    `--${boundary}`,
+    'Content-Type: text/html; charset=utf-8',
+    'Content-Transfer-Encoding: base64',
+    '',
+    base64Body(mail.html),
+    `--${boundary}--`,
+    '',
   ].join('\r\n');
 }
 

@@ -4,7 +4,7 @@ import { Pressable, View } from 'react-native';
 import { errorMessage } from '../data/errors';
 import { formatShortDate } from '../data/format';
 import { useData } from '../data/session';
-import { AiPauseRow, OpenSignupRow, QuotasSheet } from '../features/admin';
+import { AiPauseRow, InvitesByMailRow, OpenSignupRow, QuotasSheet } from '../features/admin';
 import { useAiPaused } from '../features/ai-status';
 import type { RemoteUser } from '../features/shortcuts-relay';
 import { authCall } from '../features/shortcuts-relay';
@@ -101,6 +101,8 @@ export default function Admin() {
         />
         <Divider />
         <ListItem title="Invitaciones" subtitle={data.invites.length ? `${data.invites.length} pendientes` : 'Invita a alguien con un enlace'} leading={<Icon name="plus" color={p.accentInk} />} onPress={() => users('invites')} />
+        <Divider />
+        <InvitesByMailRow />
       </Card>
 
       <SectionTitle title="Abrir Siena a más personas" />

@@ -143,6 +143,7 @@ describe('sign-up without an admin approving each person', () => {
 
   it('«Aprobar todas» invites every pending request at once', async () => {
     const { call, admin, mails } = await start();
+    await call('PUT', '/api/auth/v1/settings/mail', { cookie: await admin(), body: { invites: true } });
     for (const [name, email] of [['Ana', 'ana@example.com'], ['Beto', 'beto@example.com']]) await call('POST', '/api/auth/v1/access-requests', { body: { name, email } });
     const r = await call('POST', '/api/auth/v1/users/requests/approve-all', { cookie: await admin() });
     expect((r.body.approved as { email: string }[]).map((x) => x.email).sort()).toEqual(['ana@example.com', 'beto@example.com']);

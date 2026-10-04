@@ -244,9 +244,18 @@ describe('forgotten password and invitations', { timeout: 30_000 }, () => {
   it('invitations: one use, weak passwords refused, existing email refused', async () => {
     const { call, admin, mails } = await start();
     const a = await admin();
+    // By default the admin shares the link; with «Enviar invitaciones por correo» it goes out by itself.
+    const manual = await call('POST', '/api/auth/v1/users/invites', { cookie: a, body: { email: 'beto@example.com' } });
+    expect(manual.body).toMatchObject({ emailed: false });
+    expect(mails.some((m) => m.to === 'beto@example.com')).toBe(false);
+    expect((await call('PUT', '/api/auth/v1/settings/mail', { cookie: a, body: { invites: true } })).body).toMatchObject({ available: true, invites: true });
     const inv = await call('POST', '/api/auth/v1/users/invites', { cookie: a, body: { email: 'Ana@Example.com' } });
     expect(inv.body).toMatchObject({ emailed: true });
     expect(mails.at(-1)!.to).toBe('ana@example.com');
+    // Siena's designed email, with the plain text for clients without HTML.
+    expect(mails.at(-1)!.html).toContain('Crear mi cuenta');
+    expect(mails.at(-1)!.html).toContain('https://siena.example/icons/icon-192.png');
+    expect(mails.at(-1)!.text).toContain(String(inv.body.link));
     const token = /invite=(sui_[A-Za-z0-9_-]{43})/.exec(String(inv.body.link))![1]!;
     expect((await call('POST', '/api/auth/v1/invites/check', { body: { token } })).body.email).toBe('ana@example.com');
     expect((await call('POST', '/api/auth/v1/invites/accept', { body: { token, name: 'Ana', password: '123456789012' } })).status).toBe(400);
@@ -340,5 +349,11 @@ describe('mailer', () => {
     expect(lines).toContain('RCPT TO:<ana@example.com>');
     expect(lines.some((l) => l.startsWith('Subject: =?UTF-8?B?'))).toBe(true);
     await expect(send({ to: 'x@y.com\r\nBcc: z@w.com', subject: 's', text: 't' })).rejects.toThrow();
+    // With HTML: one multipart/alternative message, plain text first and Siena's design last.
+    lines.length = 0;
+    await send({ to: 'ana@example.com', subject: 'Siena', text: 'Hola', html: '<p>Hola</p>' });
+    expect(lines.some((l) => /^Content-Type: multipart\/alternative; boundary="siena-/.test(l))).toBe(true);
+    expect(lines.filter((l) => l === 'Content-Type: text/plain; charset=utf-8')).toHaveLength(1);
+    expect(lines.filter((l) => l === 'Content-Type: text/html; charset=utf-8')).toHaveLength(1);
   });
 });

@@ -38,6 +38,53 @@ export function AiPauseRow() {
 }
 
 /**
+ * «Enviar invitaciones por correo»: on, invitations (and approved requests, and
+ * reset links an admin makes) go out by email by themselves; off, the admin
+ * copies each link and shares it.
+ */
+export function InvitesByMailRow() {
+  const toast = useToast();
+  const [state, setState] = useState<{ available: boolean; invites: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void authCall<{ available: boolean; invites: boolean }>('/settings/mail')
+      .then((s) => alive && setState(s))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (!state) return null;
+  const change = async (invites: boolean) => {
+    setBusy(true);
+    setState({ ...state, invites });
+    try {
+      setState(await authCall<{ available: boolean; invites: boolean }>('/settings/mail', { method: 'PUT', body: { invites } }));
+      toast({ message: invites ? 'Las invitaciones se enviarán por correo' : 'Tú compartirás los enlaces de invitación' });
+    } catch (e) {
+      setState({ ...state, invites: !invites });
+      toast({ message: errorMessage(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <ListItem
+      title="Enviar invitaciones por correo"
+      subtitle={
+        !state.available
+          ? 'Tu servidor no tiene correo configurado: tú compartes los enlaces.'
+          : state.invites
+            ? 'Al invitar o aprobar a alguien, le llega por correo su enlace para crear su contraseña.'
+            : 'Apagado: al invitar o aprobar, tú copias el enlace y se lo compartes.'
+      }
+      right={<Toggle value={state.invites} disabled={busy || !state.available} onValueChange={(v) => void change(v)} accessibilityLabel="Enviar invitaciones por correo" />}
+    />
+  );
+}
+
+/**
  * «Registro abierto»: anyone can create an account from the sign-in page (no
  * approval), with the AI uses a month you choose for them. Off by default.
  */

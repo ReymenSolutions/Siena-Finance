@@ -9,7 +9,8 @@ import { AiRefusal } from './ai';
 import { createPromo, PromoError, publicPromo, redeemPromo } from './promo';
 import { RateLimiter } from './rate-limit';
 import { hashSecret, newId, newSecret, sameHash } from './security';
-import { ACCESS_REQUEST_ANSWER, AccountError, createAccounts, parseCredentials, publicUser, SIGNUP_AI_QUOTA, SIGNUP_OPEN } from './account-routes';
+import { ACCESS_REQUEST_ANSWER, AccountError, createAccounts, INVITES_BY_MAIL, parseCredentials, publicUser, SIGNUP_AI_QUOTA, SIGNUP_OPEN } from './account-routes';
+import { renderMail } from './mail-template';
 import { openSecret, sealSecret } from './accounts';
 import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse } from '@simplewebauthn/server';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
@@ -847,7 +848,7 @@ export function createRelay(options: RelayOptions) {
     if (path === `${AUTH}/me` && method === 'GET') {
       return send(res, 200, { user: me ? publicUser(me) : null, accounts: store.userCount() > 0, twoFactorAvailable: !!options.secretKey, mail: !!options.sendMail });
     }
-    if (path.startsWith(`${AUTH}/account`) || path.startsWith(`${AUTH}/users`) || path === `${AUTH}/settings/shortcut` || path.startsWith(`${AUTH}/settings/ai`) || path.startsWith(`${AUTH}/promo-codes`) || path.startsWith(`${AUTH}/group-invites`) || path === `${AUTH}/settings/signup` || path.startsWith(`${AUTH}/feedback`)) {
+    if (path.startsWith(`${AUTH}/account`) || path.startsWith(`${AUTH}/users`) || path === `${AUTH}/settings/shortcut` || path.startsWith(`${AUTH}/settings/ai`) || path.startsWith(`${AUTH}/promo-codes`) || path.startsWith(`${AUTH}/group-invites`) || path === `${AUTH}/settings/signup` || path === `${AUTH}/settings/mail` || path.startsWith(`${AUTH}/feedback`)) {
       if (!me) throw new HttpError(403, 'forbidden', 'Este dispositivo no está asociado a una cuenta. Inicia sesión con tu correo.');
       if (path === `${AUTH}/account/password` && method === 'POST') {
         await accounts.changePassword(me, await readJson(req), at, device.id);
@@ -888,9 +889,20 @@ export function createRelay(options: RelayOptions) {
         for (const a of store.users().filter((u) => u.role === 'ADMIN' && !u.disabled_at)) {
           store.audit('FEEDBACK_RECEIVED', at, { userId: a.id });
           if (options.sendMail && a.id !== me.id) {
-            void options
-              .sendMail({ to: a.email, subject: `Siena: ${me.name} envió ${label}`, text: `${f.message.slice(0, 1500)}\n\n${f.screen ? `Pantalla: ${f.screen}\n` : ''}${f.image ? 'Incluye una captura: velo en la app, Más → Administración → Comentarios.\n' : ''}\n— Siena` })
-              .catch(() => undefined);
+            const { text, html } = renderMail(
+              {
+                title: f.kind === 'BUG' ? 'Nuevo reporte de fallo' : f.kind === 'IDEA' ? 'Nueva sugerencia' : 'Nuevo comentario',
+                paragraphs: [`${me.name} (${me.email}) envió ${label} desde Siena.`],
+                quote: f.message.slice(0, 1500),
+                button: { label: 'Ver en Comentarios', url: options.publicOrigin ?? '' },
+                notes: [
+                  [f.screen ? `Pantalla: ${f.screen}` : null, f.platform, f.appVersion ? `versión ${f.appVersion}` : null].filter(Boolean).join(' · '),
+                  f.image ? 'Incluye una captura: velo en la app, Más → Administración → Comentarios.' : '',
+                ].filter(Boolean),
+              },
+              options.publicOrigin,
+            );
+            void options.sendMail({ to: a.email, subject: `Siena: ${me.name} envió ${label}`, text, html }).catch(() => undefined);
           }
         }
         return send(res, 201, { ok: true, id });
@@ -934,6 +946,15 @@ export function createRelay(options: RelayOptions) {
         if (b.data.aiQuota !== undefined) store.setSetting(SIGNUP_AI_QUOTA, b.data.aiQuota === null ? null : String(b.data.aiQuota), at);
         store.audit('SIGNUP_SETTINGS_CHANGED', at, { userId: me.id });
         return send(res, 200, { ok: true, ...accounts.openSignup() });
+      }
+      // «Enviar invitaciones por correo»: invitations and reset links go out by email, or the admin shares them.
+      if (path === `${AUTH}/settings/mail` && method === 'GET') return send(res, 200, { available: !!options.sendMail, invites: store.setting(INVITES_BY_MAIL) === '1' });
+      if (path === `${AUTH}/settings/mail` && method === 'PUT') {
+        const b = z.object({ invites: z.boolean() }).safeParse(await readJson(req));
+        if (!b.success) throw new HttpError(400, 'invalid_payload', 'Datos inválidos');
+        if (b.data.invites && !options.sendMail) throw new HttpError(400, 'no_mail', 'Tu servidor no tiene correo configurado (SIENA_SMTP_URL).');
+        store.setSetting(INVITES_BY_MAIL, b.data.invites ? '1' : null, at);
+        return send(res, 200, { ok: true, available: !!options.sendMail, invites: b.data.invites });
       }
       // Feedback from everyone.
       if (path === `${AUTH}/feedback` && method === 'GET') {

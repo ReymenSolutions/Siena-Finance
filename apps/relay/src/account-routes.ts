@@ -14,6 +14,8 @@ import {
   verifyTotp,
 } from './accounts';
 import { grantByAdmin, revokeAll } from './billing';
+import type { MailContent } from './mail-template';
+import { renderMail } from './mail-template';
 import type { SendMail } from './mailer';
 import type { RateLimiter } from './rate-limit';
 import { hashSecret, newId, newSecret } from './security';
@@ -53,6 +55,8 @@ export const ACCOUNT_POLICY = {
 /** Where the server keeps whether anyone can create an account, and their AI uses a month. */
 export const SIGNUP_OPEN = 'signup.open';
 export const SIGNUP_AI_QUOTA = 'signup.aiQuota';
+/** Whether invitations and admin reset links go out by email by themselves ('1') or the admin shares them. */
+export const INVITES_BY_MAIL = 'mail.invites';
 
 export const ACCESS_REQUEST_ANSWER = 'Listo. Le avisamos a quien administra este Siena; si te da acceso, te llegará una invitación (por correo o por el medio que acuerden).';
 
@@ -111,17 +115,20 @@ export function createAccounts(deps: AccountDeps) {
   const { store, limiter, now } = deps;
   let verifying = 0;
 
-  const mail = (to: string, subject: string, text: string) => {
+  const mail = (to: string, subject: string, content: MailContent) => {
     if (!deps.sendMail || !/@/.test(to)) return;
     // Best effort, never blocks nor changes the answer; the log says whether it went out (address masked).
     const who = to.replace(/^(.).*(@.*)$/, '$1***$2');
+    const { text, html } = renderMail(content, deps.publicOrigin);
     void deps
-      .sendMail({ to, subject, text: `${text}\n\n— Siena${deps.publicOrigin ? `\n${deps.publicOrigin}` : ''}` })
+      .sendMail({ to, subject, text, html })
       .then(
         () => void process.stdout.write(`Correo enviado a ${who}: «${subject}»\n`),
         (e: unknown) => console.warn(`No se pudo enviar el correo a ${who} («${subject}»): ${e instanceof Error ? e.message : String(e)}`),
       );
   };
+  /** «Enviar invitaciones por correo» (Administración): off, the admin shares each link by hand. */
+  const autoInvites = () => !!deps.sendMail && store.setting(INVITES_BY_MAIL) === '1';
   const link = (fragment: string) => `${deps.publicOrigin ?? ''}/login/#${fragment}`;
 
   async function checkNewPassword(password: string, ctx: { email?: string | null; name?: string | null }): Promise<void> {
@@ -149,11 +156,15 @@ export function createAccounts(deps: AccountDeps) {
     const ms = Math.min(ACCOUNT_POLICY.maxLockMs, ACCOUNT_POLICY.lockMs * 2 ** Math.max(0, rounds - 1));
     store.updateUser(user.id, { lockedUntil: new Date(now().getTime() + ms).toISOString() });
     store.audit('ACCOUNT_LOCKED', at, { userId: user.id });
-    mail(
-      user.email,
-      'Siena: bloqueamos tu cuenta por intentos fallidos',
-      `Hubo varios intentos fallidos de entrar a tu cuenta, así que la bloqueamos ${Math.round(ms / 60_000)} minutos.\n\nSi fuiste tú, espera y vuelve a intentar, o restablece tu contraseña.\nSi no fuiste tú, tu contraseña sigue a salvo; considera activar la verificación en dos pasos.`,
-    );
+    mail(user.email, 'Siena: bloqueamos tu cuenta por intentos fallidos', {
+      title: 'Bloqueamos tu cuenta un momento',
+      paragraphs: [
+        `Hola ${user.name}: hubo varios intentos fallidos de entrar a tu cuenta, así que la bloqueamos ${Math.round(ms / 60_000)} minutos para protegerla.`,
+        'Si fuiste tú, espera y vuelve a intentar, o restablece tu contraseña.',
+      ],
+      button: { label: 'Restablecer contraseña', url: link('forgot') },
+      notes: ['Si no fuiste tú, tu contraseña sigue a salvo. Te recomendamos activar la verificación en dos pasos en Mi cuenta.'],
+    });
   }
 
   /**
@@ -201,13 +212,21 @@ export function createAccounts(deps: AccountDeps) {
     const h = hashRecoveryCode(code);
     if (!codes.includes(h)) return false;
     store.updateUser(user.id, { recoveryCodes: JSON.stringify(codes.filter((x) => x !== h)) });
-    mail(user.email, 'Siena: usaste un código de recuperación', `Entraste a tu cuenta con un código de recuperación. Te quedan ${codes.length - 1}.\n\nSi no fuiste tú, cambia tu contraseña de inmediato.`);
+    mail(user.email, 'Siena: usaste un código de recuperación', {
+      title: 'Usaste un código de recuperación',
+      paragraphs: [`Hola ${user.name}: entraste a tu cuenta con uno de tus códigos de recuperación. Te quedan ${codes.length - 1}.`],
+      notes: ['Si no fuiste tú, cambia tu contraseña de inmediato desde Mi cuenta.'],
+    });
     return true;
   }
 
   function noticeNewSession(user: UserRow, label: string, previous: readonly DeviceRow[]): void {
     if (previous.some((d) => (d.label ?? d.name) === label)) return;
-    mail(user.email, 'Siena: nuevo inicio de sesión', `Alguien entró a tu cuenta desde ${label} el ${now().toLocaleString('es-MX', { timeZone: 'America/Mexico_City' })}.\n\nSi fuiste tú, no tienes que hacer nada. Si no, cambia tu contraseña y cierra las sesiones que no reconozcas en Configuración → Sesiones activas.`);
+    mail(user.email, 'Siena: nuevo inicio de sesión', {
+      title: 'Nuevo inicio de sesión',
+      paragraphs: [`Hola ${user.name}: alguien entró a tu cuenta desde ${label} el ${now().toLocaleString('es-MX', { timeZone: 'America/Mexico_City' })}.`, 'Si fuiste tú, no tienes que hacer nada.'],
+      notes: ['Si no fuiste tú, cambia tu contraseña y cierra las sesiones que no reconozcas en Configuración → Sesiones activas.'],
+    });
   }
 
   // --- Flows used by the HTTP layer.
@@ -227,7 +246,12 @@ export function createAccounts(deps: AccountDeps) {
     if (b.data.current === b.data.next) throw new AccountError(400, 'weak_password', 'La nueva contraseña debe ser distinta de la actual.');
     await setPassword(user, b.data.next, at, deviceId);
     store.audit('PASSWORD_CHANGED', at, { deviceId, userId: user.id });
-    mail(user.email, 'Siena: cambiaste tu contraseña', 'La contraseña de tu cuenta cambió y cerramos tus demás sesiones.\n\nSi no fuiste tú, restablece tu contraseña de inmediato desde la página de inicio de sesión.');
+    mail(user.email, 'Siena: cambiaste tu contraseña', {
+      title: 'Tu contraseña cambió',
+      paragraphs: [`Hola ${user.name}: la contraseña de tu cuenta cambió y cerramos tus demás sesiones.`],
+      button: { label: 'No fui yo: restablecerla', url: link('forgot') },
+      notes: ['Si fuiste tú, no tienes que hacer nada.'],
+    });
   }
 
   /** Always the same answer; the email only goes out if the account exists and is active. */
@@ -241,11 +265,12 @@ export function createAccounts(deps: AccountDeps) {
     const token = newSecret('spr');
     store.insertUserToken({ tokenHash: hashSecret(token), kind: 'RESET', userId: user.id, at, expiresAt: new Date(now().getTime() + ACCOUNT_POLICY.resetTtlMs).toISOString() });
     store.audit('PASSWORD_RESET_REQUESTED', at, { userId: user.id });
-    mail(
-      user.email,
-      'Siena: restablece tu contraseña',
-      `Recibimos una solicitud para restablecer tu contraseña. Abre este enlace (vale 30 minutos y funciona una sola vez):\n\n${link(`reset=${token}`)}\n\nSi no lo pediste, ignora este correo: tu contraseña no cambia.`,
-    );
+    mail(user.email, 'Siena: restablece tu contraseña', {
+      title: 'Crea una contraseña nueva',
+      paragraphs: [`Hola ${user.name}: recibimos una solicitud para restablecer la contraseña de tu cuenta de Siena.`],
+      button: { label: 'Crear contraseña nueva', url: link(`reset=${token}`) },
+      notes: ['El enlace vale 30 minutos y funciona una sola vez.', 'Si no lo pediste, ignora este correo: tu contraseña no cambia.'],
+    });
   }
 
   const tokenField = z.string().regex(/^(spr|sui)_[A-Za-z0-9_-]{43}$/);
@@ -269,7 +294,12 @@ export function createAccounts(deps: AccountDeps) {
     if (!store.useUserToken(hash, at)) throw new AccountError(400, 'invalid_link', 'El enlace ya no es válido. Pide uno nuevo.');
     await setPassword(user, b.data.password, at, null);
     store.audit('PASSWORD_RESET', at, { userId: user.id });
-    mail(user.email, 'Siena: restableciste tu contraseña', 'Tu contraseña cambió y cerramos todas tus sesiones.\n\nSi no fuiste tú, avisa a quien administra tu servidor Siena.');
+    mail(user.email, 'Siena: restableciste tu contraseña', {
+      title: 'Listo, tu contraseña es nueva',
+      paragraphs: [`Hola ${user.name}: tu contraseña cambió y cerramos todas tus sesiones. Ya puedes entrar con la nueva.`],
+      button: { label: 'Iniciar sesión', url: link('') },
+      notes: ['Si no fuiste tú, avisa de inmediato a quien administra Siena.'],
+    });
   }
 
   // --- Invitations: an admin invites an email; the person chooses name and password.
@@ -283,8 +313,19 @@ export function createAccounts(deps: AccountDeps) {
     store.insertUserToken({ tokenHash: hashSecret(token), kind: 'INVITE', email: b.data.email, role: b.data.role, createdBy: admin.id, at, expiresAt });
     store.audit('USER_INVITED', at, { userId: admin.id });
     const url = link(`invite=${token}`);
-    mail(b.data.email, `${admin.name} te invitó a Siena`, `${admin.name} te invitó a llevar tus finanzas en Siena. Crea tu cuenta con este enlace (vale 7 días y funciona una sola vez):\n\n${url}\n\nTus datos son solo tuyos: nadie más en el servidor puede verlos.`);
-    return { link: url, expiresAt, emailed: !!deps.sendMail };
+    const emailed = autoInvites();
+    if (emailed) {
+      mail(b.data.email, `${admin.name} te invitó a Siena`, {
+        title: 'Te invitaron a Siena',
+        paragraphs: [
+          `${admin.name} te invitó a llevar tus finanzas en Siena: tus cuentas, gastos, presupuestos, metas e inversiones en un solo lugar.`,
+          'Crea tu cuenta con el botón: eliges tu nombre y tu contraseña.',
+        ],
+        button: { label: 'Crear mi cuenta', url },
+        notes: ['La invitación vale 7 días y funciona una sola vez.', 'Tus datos son solo tuyos: nadie más en el servidor puede verlos, tampoco quien te invitó.'],
+      });
+    }
+    return { link: url, expiresAt, emailed };
   }
 
   function checkInvite(body: unknown, at: string): { email: string } {
@@ -379,12 +420,25 @@ export function createAccounts(deps: AccountDeps) {
     store.audit('SIGNUP_STARTED', at);
     if (store.userByEmail(email)) {
       // Already has an account: tell the owner of the address, not the person typing.
-      mail(email, 'Siena: ya tienes una cuenta', `Alguien intentó crear una cuenta de Siena con este correo, pero ya tienes una. Entra con tu contraseña, o usa «¿Olvidaste tu contraseña?» en ${link('forgot')}.\n\nSi no fuiste tú, ignora este correo.`);
+      mail(email, 'Siena: ya tienes una cuenta', {
+        title: 'Ya tienes una cuenta',
+        paragraphs: ['Alguien intentó crear una cuenta de Siena con este correo, pero ya tienes una. Entra con tu contraseña o, si no la recuerdas, crea una nueva.'],
+        button: { label: 'Restablecer contraseña', url: link('forgot') },
+        notes: ['Si no fuiste tú, ignora este correo: tu cuenta no cambió.'],
+      });
       return { verify: true, email };
     }
     const token = newSecret('ssu');
     store.insertPendingSignup({ tokenHash: hashSecret(token), ...p, at, expiresAt: new Date(now().getTime() + ACCOUNT_POLICY.signupTtlMs).toISOString() });
-    mail(email, 'Confirma tu cuenta de Siena', `Hola ${b.data.name}: confirma tu correo para crear tu cuenta de Siena con este enlace (vale 24 horas):\n\n${link(`verify=${token}`)}\n\nTus datos son solo tuyos: nadie más en el servidor puede verlos. Si no fuiste tú, ignora este correo.`);
+    mail(email, 'Confirma tu cuenta de Siena', {
+      title: `¡Bienvenido a Siena, ${b.data.name}!`,
+      paragraphs: [
+        'Solo falta confirmar tu correo para crear tu cuenta. Después podrás registrar tus cuentas, gastos, presupuestos y metas.',
+        'Ábrelo en el mismo teléfono o computadora donde te registraste.',
+      ],
+      button: { label: 'Confirmar mi cuenta', url: link(`verify=${token}`) },
+      notes: ['El enlace vale 24 horas.', 'Tus datos son solo tuyos: nadie más en el servidor puede verlos.', 'Si no fuiste tú, ignora este correo y no se creará ninguna cuenta.'],
+    });
     return { verify: true, email };
   }
 
@@ -465,7 +519,11 @@ export function createAccounts(deps: AccountDeps) {
     const codes = newRecoveryCodes();
     store.updateUser(user.id, { totpEnabledAt: at, totpLastStep: step, recoveryCodes: JSON.stringify(codes.map(hashRecoveryCode)) });
     store.audit('TOTP_ENABLED', at, { deviceId, userId: user.id });
-    mail(user.email, 'Siena: activaste la verificación en dos pasos', 'A partir de ahora, además de tu contraseña, Siena te pedirá un código de tu app de autenticación al iniciar sesión.');
+    mail(user.email, 'Siena: activaste la verificación en dos pasos', {
+      title: 'Verificación en dos pasos activada',
+      paragraphs: [`Hola ${user.name}: a partir de ahora, además de tu contraseña, Siena te pedirá un código de tu app de autenticación al iniciar sesión.`],
+      notes: ['Guarda tus códigos de recuperación en un lugar seguro: sirven si pierdes tu teléfono.'],
+    });
     return { recoveryCodes: codes };
   }
 
@@ -476,7 +534,11 @@ export function createAccounts(deps: AccountDeps) {
     if (!(await slowVerify(b.data.password, user.password_hash)) || !secondStep(user, b.data.code)) throw new AccountError(401, 'unauthorized', 'La contraseña o el código no son correctos.');
     store.updateUser(user.id, { totpSecret: null, totpEnabledAt: null, totpLastStep: null, recoveryCodes: null });
     store.audit('TOTP_DISABLED', at, { deviceId, userId: user.id });
-    mail(user.email, 'Siena: desactivaste la verificación en dos pasos', 'Tu cuenta ya no pide un código al iniciar sesión. Si no fuiste tú, cambia tu contraseña y vuelve a activarla.');
+    mail(user.email, 'Siena: desactivaste la verificación en dos pasos', {
+      title: 'Verificación en dos pasos desactivada',
+      paragraphs: [`Hola ${user.name}: tu cuenta ya no pide un código al iniciar sesión.`],
+      notes: ['Si no fuiste tú, cambia tu contraseña y vuelve a activarla en Mi cuenta.'],
+    });
   }
 
   const admins = () => store.users().filter((u) => u.role === 'ADMIN' && !u.disabled_at);
@@ -501,7 +563,13 @@ export function createAccounts(deps: AccountDeps) {
     // One alert per admin (their notification center), and an email when the server has mail.
     for (const admin of admins()) {
       store.audit('ACCESS_REQUESTED', at, { userId: admin.id });
-      mail(admin.email, 'Siena: alguien pidió acceso', `${b.data.name} (${email}) pidió una cuenta en tu Siena.\n\nRevísalo en la app: Más → Administración. Si no lo conoces, recházalo.`);
+      mail(admin.email, 'Siena: alguien pidió acceso', {
+        title: 'Alguien pidió acceso',
+        paragraphs: [`${b.data.name} (${email}) pidió una cuenta en tu Siena.`, 'Apruébala o recházala en la app: Más → Administración → Solicitudes.'],
+        ...(b.data.message ? { quote: b.data.message } : {}),
+        button: { label: 'Abrir Siena', url: deps.publicOrigin ?? link('') },
+        notes: ['Si no conoces a esta persona, recházala.'],
+      });
     }
   }
 
@@ -565,7 +633,11 @@ export function createAccounts(deps: AccountDeps) {
       if (taken) throw new AccountError(409, 'exists', 'Ya existe una cuenta con ese correo.');
       store.updateUser(id, { email: b.data.email });
       store.audit('USER_EMAIL_CHANGED', at, { userId: id });
-      mail(target.email, 'Siena: cambió el correo de tu cuenta', `${admin.name} cambió el correo con el que entras a Siena a ${b.data.email}. Si no lo esperabas, contacta al administrador.`);
+      mail(target.email, 'Siena: cambió el correo de tu cuenta', {
+        title: 'Cambió el correo de tu cuenta',
+        paragraphs: [`Hola ${target.name}: ${admin.name} cambió el correo con el que entras a Siena a ${b.data.email}.`],
+        notes: ['Si no lo esperabas, contacta a quien administra Siena.'],
+      });
     }
     const losesAdmin = target.role === 'ADMIN' && (b.data.role === 'MEMBER' || b.data.disabled === true);
     if (losesAdmin && admins().filter((u) => u.id !== target.id).length === 0) throw new AccountError(400, 'last_admin', 'Debe quedar al menos un administrador.');
@@ -603,8 +675,16 @@ export function createAccounts(deps: AccountDeps) {
     store.insertUserToken({ tokenHash: hashSecret(token), kind: 'RESET', userId: id, createdBy: admin.id, at, expiresAt });
     store.audit('PASSWORD_RESET_REQUESTED', at, { userId: id });
     const url = link(`reset=${token}`);
-    mail(target.email, 'Siena: restablece tu contraseña', `${admin.name} generó un enlace para que restablezcas tu contraseña (vale 24 horas, una sola vez):\n\n${url}`);
-    return { link: url, expiresAt, emailed: !!deps.sendMail };
+    const emailed = autoInvites();
+    if (emailed) {
+      mail(target.email, 'Siena: restablece tu contraseña', {
+        title: 'Crea una contraseña nueva',
+        paragraphs: [`Hola ${target.name}: ${admin.name} generó un enlace para que crees una contraseña nueva para tu cuenta de Siena.`],
+        button: { label: 'Crear contraseña nueva', url },
+        notes: ['El enlace vale 24 horas y funciona una sola vez.'],
+      });
+    }
+    return { link: url, expiresAt, emailed };
   }
 
   function deleteUser(admin: UserRow, id: string, at: string): void {

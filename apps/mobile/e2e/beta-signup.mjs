@@ -78,6 +78,11 @@ export default async function ({ page, shot, base, newDevice }) {
   const confirm = (await mails()).find((m) => m.to === 'ana@siena.test' && m.subject === 'Confirma tu cuenta de Siena');
   const verify = /https?:\/\/\S+#verify=ssu_[A-Za-z0-9_-]{43}/.exec(confirm?.text ?? '')?.[0];
   if (!verify) throw new Error('no llegó el correo de confirmación');
+  // The email as Siena designed it (HTML), rendered.
+  if (!confirm.html?.includes('Confirmar mi cuenta')) throw new Error('el correo debería tener el diseño de Siena');
+  const mailView = await newDevice();
+  await mailView.setContent(confirm.html, { waitUntil: 'load' });
+  await shot('beta0-mail', mailView);
   await ana.goto(verify.replace(/^https?:\/\/[^/]+/, base), { waitUntil: 'networkidle' });
   await ana.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 15000 });
   await wait(ana, 3000);
@@ -92,7 +97,7 @@ export default async function ({ page, shot, base, newDevice }) {
   await ana.getByLabel('Comentario', { exact: true }).fill('Al guardar un gasto en Santander el saldo tardó en cambiar.');
   await ana.getByLabel('Pantalla', { exact: true }).fill('Inicio');
   const chooser = ana.waitForEvent('filechooser');
-  await click(ana, 'Agregar captura', { wait: 0 });
+  await click(ana, 'Subir evidencia', { wait: 0 });
   await (await chooser).setFiles({ name: 'captura.png', mimeType: 'image/png', buffer: png() });
   await wait(ana, 1500);
   await shot('beta3-feedback', ana);
@@ -118,7 +123,9 @@ export default async function ({ page, shot, base, newDevice }) {
   await visitor.getByText('¿No tienes cuenta? Créala aquí').click(); await wait(visitor, 800);
   await expectText(visitor, 'Crea tu cuenta de Siena', 'registro abierto desde el inicio de sesión');
 
-  // 6. «Aprobar todas».
+  // 6. «Aprobar todas», with invitations sent by email (switch in Administración).
+  await page.goto(`${base}/admin`, { waitUntil: 'networkidle' }); await wait(page, 2500);
+  await page.getByLabel('Enviar invitaciones por correo').click(); await wait(page, 1500);
   for (const [name, email] of [['Beto', 'beto@siena.test'], ['Caro', 'caro@siena.test']]) {
     await visitor.request.post(`${base}/api/auth/v1/access-requests`, { headers: { 'content-type': 'application/json', 'x-siena-request': '1', origin: base, 'sec-fetch-site': 'same-origin' }, data: { name, email } });
   }
