@@ -44,11 +44,12 @@ export function AiPauseRow() {
  */
 export function InvitesByMailRow() {
   const toast = useToast();
-  const [state, setState] = useState<{ available: boolean; invites: boolean } | null>(null);
+  type MailSettings = { available: boolean; invites: boolean; autoApprove: boolean; approved?: number };
+  const [state, setState] = useState<MailSettings | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let alive = true;
-    void authCall<{ available: boolean; invites: boolean }>('/settings/mail')
+    void authCall<MailSettings>('/settings/mail')
       .then((s) => alive && setState(s))
       .catch(() => undefined);
     return () => {
@@ -56,31 +57,64 @@ export function InvitesByMailRow() {
     };
   }, []);
   if (!state) return null;
-  const change = async (invites: boolean) => {
+  const change = async (patch: { invites?: boolean; autoApprove?: boolean }, message: (r: MailSettings) => string) => {
+    const before = state;
     setBusy(true);
-    setState({ ...state, invites });
+    setState({ ...state, ...patch, ...(patch.invites === false ? { autoApprove: false } : {}) });
     try {
-      setState(await authCall<{ available: boolean; invites: boolean }>('/settings/mail', { method: 'PUT', body: { invites } }));
-      toast({ message: invites ? 'Las invitaciones se enviarán por correo' : 'Tú compartirás los enlaces de invitación' });
+      const r = await authCall<MailSettings>('/settings/mail', { method: 'PUT', body: patch });
+      setState(r);
+      toast({ message: message(r) });
     } catch (e) {
-      setState({ ...state, invites: !invites });
+      setState(before);
       toast({ message: errorMessage(e) });
     } finally {
       setBusy(false);
     }
   };
   return (
-    <ListItem
-      title="Enviar invitaciones por correo"
-      subtitle={
-        !state.available
-          ? 'Tu servidor no tiene correo configurado: tú compartes los enlaces.'
-          : state.invites
-            ? 'Al invitar o aprobar a alguien, le llega por correo su enlace para crear su contraseña.'
-            : 'Apagado: al invitar o aprobar, tú copias el enlace y se lo compartes.'
-      }
-      right={<Toggle value={state.invites} disabled={busy || !state.available} onValueChange={(v) => void change(v)} accessibilityLabel="Enviar invitaciones por correo" />}
-    />
+    <>
+      <ListItem
+        title="Enviar invitaciones por correo"
+        subtitle={
+          !state.available
+            ? 'Tu servidor no tiene correo configurado: tú compartes los enlaces.'
+            : state.invites
+              ? 'Al invitar o aprobar a alguien, le llega por correo su enlace para crear su contraseña.'
+              : 'Apagado: al invitar o aprobar, tú copias el enlace y se lo compartes.'
+        }
+        right={
+          <Toggle
+            value={state.invites}
+            disabled={busy || !state.available}
+            onValueChange={(v) => void change({ invites: v }, () => (v ? 'Las invitaciones se enviarán por correo' : 'Tú compartirás los enlaces de invitación'))}
+            accessibilityLabel="Enviar invitaciones por correo"
+          />
+        }
+      />
+      {state.invites ? (
+        <ListItem
+          title="Aprobar solicitudes solas"
+          subtitle={
+            state.autoApprove
+              ? 'Quien pida acceso desde la página de inicio de sesión recibe su invitación por correo al momento, sin esperar a que la apruebes.'
+              : 'Apagado: revisas y apruebas cada solicitud.'
+          }
+          right={
+            <Toggle
+              value={state.autoApprove}
+              disabled={busy}
+              onValueChange={(v) =>
+                void change({ autoApprove: v }, (r) =>
+                  v ? `Las solicitudes se aprobarán solas${r.approved ? ` · ${r.approved} pendientes aprobadas` : ''}` : 'Revisarás cada solicitud',
+                )
+              }
+              accessibilityLabel="Aprobar solicitudes solas"
+            />
+          }
+        />
+      ) : null}
+    </>
   );
 }
 

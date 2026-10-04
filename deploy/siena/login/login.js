@@ -310,15 +310,20 @@ request.addEventListener('submit', (event) => {
     const r = await post('/access-requests', { name, email, message: request.message.value.trim() || undefined });
     if (!r.ok) return say(request, r.data.message || 'No se pudo enviar. Intenta más tarde.');
     request.reset();
-    showRequested(email);
+    showRequested(email, r.data.auto === true);
   });
 });
 
 // The confirmation replaces the form: it went through, no need to send it again.
 const requested = $('.sent', request);
-function showRequested(email) {
+function showRequested(email, auto) {
   document.activeElement?.blur();
   say(request, '');
+  // Approved by itself: the invitation is already in their inbox.
+  $('h2', requested).textContent = auto ? 'Revisa tu correo' : 'Acceso solicitado';
+  $('.requested-text', requested).textContent = auto ? 'Te enviamos una invitación a ' : 'Le avisamos a quien administra este servidor. Si te da acceso, te llegará a ';
+  $('.requested-after', requested).textContent = auto ? ' para crear tu contraseña. Vale 7 días.' : ' una invitación para crear tu contraseña.';
+  $('.requested-hint', requested).textContent = auto ? '¿No te llega en unos minutos? Revisa el spam.' : 'No necesitas volver a enviarla. Si pasan unos días sin respuesta, puedes solicitarlo de nuevo.';
   $('.sent-email', requested).textContent = email;
   $('.fields', request).hidden = true;
   requested.hidden = false;

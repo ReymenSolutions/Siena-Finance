@@ -133,5 +133,18 @@ export default async function ({ page, shot, base, newDevice }) {
   await click(page, 'Aprobar todas (2)');
   await page.getByRole('button', { name: 'Aprobar todas', exact: true }).last().click(); await wait(page, 2000);
   await expectText(page, '2 invitaciones enviadas por correo', 'aprobar todas');
+  // 7. «Aprobar solicitudes solas»: a request from the sign-in page gets its invitation at once.
+  await page.goto(`${base}/admin`, { waitUntil: 'networkidle' }); await wait(page, 2500);
+  await page.getByLabel('Aprobar solicitudes solas').click(); await wait(page, 1500);
+  await page.getByText('Aprobar solicitudes solas').scrollIntoViewIfNeeded();
+  await shot('beta5-switches');
+  const dani = await newDevice();
+  await dani.goto(`${base}/login/#request`, { waitUntil: 'networkidle' }); await wait(dani, 1000);
+  await dani.locator('#request-name').fill('Dani');
+  await dani.locator('#request-email').fill('dani@siena.test');
+  await dani.locator('#request button[type="submit"]').click(); await wait(dani, 1500);
+  await expectText(dani, 'Revisa tu correo', 'la solicitud se aprueba sola');
+  await expectText(dani, 'Te enviamos una invitación a dani@siena.test', 'dice a dónde llegó');
+  if (!(await mails()).some((m) => m.to === 'dani@siena.test' && /te invitó a Siena/.test(m.subject))) throw new Error('debería llegar la invitación por correo');
   console.log('beta signup ok');
 }

@@ -57,6 +57,8 @@ export const SIGNUP_OPEN = 'signup.open';
 export const SIGNUP_AI_QUOTA = 'signup.aiQuota';
 /** Whether invitations and admin reset links go out by email by themselves ('1') or the admin shares them. */
 export const INVITES_BY_MAIL = 'mail.invites';
+/** «Aprobar solicitudes solas»: each access request gets its invitation by email at once (needs INVITES_BY_MAIL). */
+export const AUTO_APPROVE = 'access.autoApprove';
 
 export const ACCESS_REQUEST_ANSWER = 'Listo. Le avisamos a quien administra este Siena; si te da acceso, te llegará una invitación (por correo o por el medio que acuerden).';
 
@@ -129,6 +131,7 @@ export function createAccounts(deps: AccountDeps) {
   };
   /** «Enviar invitaciones por correo» (Administración): off, the admin shares each link by hand. */
   const autoInvites = () => !!deps.sendMail && store.setting(INVITES_BY_MAIL) === '1';
+  const autoApprove = () => autoInvites() && store.setting(AUTO_APPROVE) === '1';
   const link = (fragment: string) => `${deps.publicOrigin ?? ''}/login/#${fragment}`;
 
   async function checkNewPassword(password: string, ctx: { email?: string | null; name?: string | null }): Promise<void> {
@@ -550,16 +553,31 @@ export function createAccounts(deps: AccountDeps) {
    * already invited, or the limit of pending requests was reached: nothing
    * here tells a stranger who uses this server.
    */
-  function requestAccess(body: unknown, ip: string, at: string): void {
+  /** True when requests are approved by themselves (the page then says «revisa tu correo»). */
+  function requestAccess(body: unknown, ip: string, at: string): boolean {
     const b = z
       .object({ name: z.string().trim().min(1).max(60), email: emailField, message: z.string().trim().max(300).optional() })
       .safeParse(body);
     if (!b.success) throw new AccountError(400, 'invalid_payload', 'Escribe tu nombre y tu correo');
     if (!limiter.allow(`access-ip:${ip}`, ACCOUNT_POLICY.accessRequestsPerIpHour, 3_600_000)) throw new AccountError(429, 'rate_limited', 'Demasiadas solicitudes. Intenta más tarde.');
     const email = b.data.email.toLowerCase();
-    if (store.userByEmail(email) || store.pendingInvites(at).some((i) => i.email === email)) return;
+    const auto = autoApprove();
+    if (store.userByEmail(email) || store.pendingInvites(at).some((i) => i.email === email)) return auto;
     const saved = store.upsertAccessRequest({ id: newId(), email, name: b.data.name, message: b.data.message || null, at }, ACCOUNT_POLICY.maxPendingAccessRequests);
-    if (!saved) return;
+    if (!saved) return auto;
+    // Approved by itself: the invitation goes out now, in the name of the first admin.
+    const approver = admins()[0];
+    if (auto && approver) {
+      const pending = store.pendingAccessRequests('').find((r) => r.email === email);
+      if (pending) {
+        try {
+          approveAccess(approver, pending.id, at);
+          return true;
+        } catch {
+          // Could not invite (e.g. the account was just created): falls back to a request for the admin.
+        }
+      }
+    }
     // One alert per admin (their notification center), and an email when the server has mail.
     for (const admin of admins()) {
       store.audit('ACCESS_REQUESTED', at, { userId: admin.id });
@@ -571,6 +589,7 @@ export function createAccounts(deps: AccountDeps) {
         notes: ['Si no conoces a esta persona, recházala.'],
       });
     }
+    return false;
   }
 
   function approveAccess(admin: UserRow, id: string, at: string): { link: string; expiresAt: string; emailed: boolean; email: string } {

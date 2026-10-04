@@ -9,7 +9,7 @@ import { AiRefusal } from './ai';
 import { createPromo, PromoError, publicPromo, redeemPromo } from './promo';
 import { RateLimiter } from './rate-limit';
 import { hashSecret, newId, newSecret, sameHash } from './security';
-import { ACCESS_REQUEST_ANSWER, AccountError, createAccounts, INVITES_BY_MAIL, parseCredentials, publicUser, SIGNUP_AI_QUOTA, SIGNUP_OPEN } from './account-routes';
+import { ACCESS_REQUEST_ANSWER, AccountError, AUTO_APPROVE, createAccounts, INVITES_BY_MAIL, parseCredentials, publicUser, SIGNUP_AI_QUOTA, SIGNUP_OPEN } from './account-routes';
 import { renderMail } from './mail-template';
 import { openSecret, sealSecret } from './accounts';
 import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse } from '@simplewebauthn/server';
@@ -704,8 +704,8 @@ export function createRelay(options: RelayOptions) {
     }
     if (path === `${AUTH}/access-requests` && method === 'POST') {
       checkCsrf(req);
-      accounts.requestAccess(await readJson(req), clientIp(req), at);
-      return send(res, 200, { ok: true, message: ACCESS_REQUEST_ANSWER });
+      const auto = accounts.requestAccess(await readJson(req), clientIp(req), at);
+      return send(res, 200, { ok: true, auto, message: auto ? 'Listo. Revisa tu correo: te enviamos una invitación para crear tu cuenta.' : ACCESS_REQUEST_ANSWER });
     }
     // --- Sign-up without an admin: a group link (#join=…) or open sign-up, confirmed by email.
     if (path === `${AUTH}/signup-status` && method === 'GET') return send(res, 200, { open: accounts.openSignup().open });
@@ -948,13 +948,20 @@ export function createRelay(options: RelayOptions) {
         return send(res, 200, { ok: true, ...accounts.openSignup() });
       }
       // «Enviar invitaciones por correo»: invitations and reset links go out by email, or the admin shares them.
-      if (path === `${AUTH}/settings/mail` && method === 'GET') return send(res, 200, { available: !!options.sendMail, invites: store.setting(INVITES_BY_MAIL) === '1' });
+      const mailSettings = () => ({ available: !!options.sendMail, invites: store.setting(INVITES_BY_MAIL) === '1', autoApprove: store.setting(INVITES_BY_MAIL) === '1' && store.setting(AUTO_APPROVE) === '1' });
+      if (path === `${AUTH}/settings/mail` && method === 'GET') return send(res, 200, mailSettings());
       if (path === `${AUTH}/settings/mail` && method === 'PUT') {
-        const b = z.object({ invites: z.boolean() }).safeParse(await readJson(req));
+        const b = z.object({ invites: z.boolean().optional(), autoApprove: z.boolean().optional() }).safeParse(await readJson(req));
         if (!b.success) throw new HttpError(400, 'invalid_payload', 'Datos inválidos');
-        if (b.data.invites && !options.sendMail) throw new HttpError(400, 'no_mail', 'Tu servidor no tiene correo configurado (SIENA_SMTP_URL).');
-        store.setSetting(INVITES_BY_MAIL, b.data.invites ? '1' : null, at);
-        return send(res, 200, { ok: true, available: !!options.sendMail, invites: b.data.invites });
+        if ((b.data.invites || b.data.autoApprove) && !options.sendMail) throw new HttpError(400, 'no_mail', 'Tu servidor no tiene correo configurado (SIENA_SMTP_URL).');
+        if (b.data.invites !== undefined) store.setSetting(INVITES_BY_MAIL, b.data.invites ? '1' : null, at);
+        // Approving by itself only makes sense when the invitation goes out by email.
+        if (b.data.autoApprove && store.setting(INVITES_BY_MAIL) !== '1') throw new HttpError(400, 'needs_mail', 'Primero enciende «Enviar invitaciones por correo».');
+        if (b.data.autoApprove !== undefined) store.setSetting(AUTO_APPROVE, b.data.autoApprove ? '1' : null, at);
+        if (b.data.invites === false) store.setSetting(AUTO_APPROVE, null, at);
+        // Turning it on approves what is already waiting.
+        const approved = b.data.autoApprove ? accounts.approveAllAccess(me, at).approved.length : 0;
+        return send(res, 200, { ok: true, ...mailSettings(), approved });
       }
       // Feedback from everyone.
       if (path === `${AUTH}/feedback` && method === 'GET') {

@@ -152,6 +152,31 @@ describe('sign-up without an admin approving each person', () => {
   });
 });
 
+describe('«Aprobar solicitudes solas»', () => {
+  it('with invitations by email on, each request gets its invitation at once; turning it on approves what was waiting', async () => {
+    const { call, admin, mails } = await start();
+    const a = await admin();
+    const ask = (name: string, email: string) => call('POST', '/api/auth/v1/access-requests', { body: { name, email } });
+    expect((await ask('Ana', 'ana@example.com')).body).toMatchObject({ auto: false });
+    // It needs invitations by email first.
+    expect((await call('PUT', '/api/auth/v1/settings/mail', { cookie: a, body: { autoApprove: true } })).status).toBe(400);
+    await call('PUT', '/api/auth/v1/settings/mail', { cookie: a, body: { invites: true } });
+    const on = await call('PUT', '/api/auth/v1/settings/mail', { cookie: a, body: { autoApprove: true } });
+    expect(on.body).toMatchObject({ invites: true, autoApprove: true, approved: 1 });
+    expect(mails.filter((m) => m.to === 'ana@example.com' && /te invitó/.test(m.subject))).toHaveLength(1);
+    // A new request: approved by itself, the page says «revisa tu correo», the admin gets no request to review.
+    const before = mails.filter((m) => m.subject === 'Siena: alguien pidió acceso').length;
+    const r = await ask('Beto', 'beto@example.com');
+    expect(r.body).toMatchObject({ auto: true, message: expect.stringContaining('Revisa tu correo') });
+    expect(mails.filter((m) => m.to === 'beto@example.com' && /te invitó/.test(m.subject))).toHaveLength(1);
+    expect(mails.filter((m) => m.subject === 'Siena: alguien pidió acceso')).toHaveLength(before);
+    expect(((await call('GET', '/api/auth/v1/users', { cookie: a })).body.requests as unknown[]).length).toBe(0);
+    // Invitations by email off: auto-approve goes off too.
+    expect((await call('PUT', '/api/auth/v1/settings/mail', { cookie: a, body: { invites: false } })).body).toMatchObject({ invites: false, autoApprove: false });
+    expect((await ask('Caro', 'caro@example.com')).body).toMatchObject({ auto: false });
+  });
+});
+
 describe('«Enviar comentario»', () => {
   it('anyone signed in sends one (with an optional screenshot); admins read, mark and delete them', async () => {
     const { call, admin, onboard, mails } = await start();
