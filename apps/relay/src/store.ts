@@ -321,6 +321,10 @@ export interface IntegrationRow {
   last_error_at: string | null;
 }
 
+/** How long a comment's screenshot is kept: after resolving it, and in any case. */
+export const FEEDBACK_IMAGE_DONE_DAYS = 7;
+export const FEEDBACK_IMAGE_MAX_DAYS = 90;
+
 export type RelayAuditAction =
   | 'DEVICE_PAIRED'
   | 'SHORTCUT_CONNECTED'
@@ -366,6 +370,8 @@ export type RelayAuditAction =
   | 'USER_AI_BLOCKED'
   | 'USER_AI_UNBLOCKED'
   | 'USER_DELETED'
+  | 'MAIL_SENT'
+  | 'MAIL_FAILED'
   | 'PASSWORD_CHANGED'
   | 'PASSWORD_RESET_REQUESTED'
   | 'PASSWORD_RESET'
@@ -651,6 +657,28 @@ export class RelayStore {
     this.db
       .prepare('INSERT INTO feedback (id, user_id, kind, message, screen, app_version, platform, image, image_type, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(f.id, f.userId, f.kind, f.message, f.screen, f.appVersion, f.platform, f.image, f.imageType, f.at);
+  }
+
+  /** For the admin's «Estado del servidor». */
+  serverStats(since: { day: string; week: string }): {
+    users: number;
+    newUsersWeek: number;
+    mailsToday: number;
+    mailFailuresToday: number;
+    dbBytes: number;
+    feedbackImageBytes: number;
+    feedbackImages: number;
+  } {
+    const n = (sql: string, ...args: string[]) => Number((this.db.prepare(sql).get(...args) as { n: number | null }).n ?? 0);
+    return {
+      users: n('SELECT count(*) AS n FROM users'),
+      newUsersWeek: n('SELECT count(*) AS n FROM users WHERE created_at >= ?', since.week),
+      mailsToday: n("SELECT count(*) AS n FROM audit WHERE action = 'MAIL_SENT' AND at >= ?", since.day),
+      mailFailuresToday: n("SELECT count(*) AS n FROM audit WHERE action = 'MAIL_FAILED' AND at >= ?", since.day),
+      dbBytes: n('SELECT page_count * page_size AS n FROM pragma_page_count(), pragma_page_size()'),
+      feedbackImageBytes: n('SELECT sum(length(image)) AS n FROM feedback WHERE image IS NOT NULL'),
+      feedbackImages: n('SELECT count(*) AS n FROM feedback WHERE image IS NOT NULL'),
+    };
   }
 
   /** Newest first, without the screenshots (they are fetched one by one). */
@@ -1339,6 +1367,11 @@ export class RelayStore {
     this.db.prepare('DELETE FROM seen_events WHERE seen_at < ?').run(ago(400 * 86_400_000));
     this.db.prepare('DELETE FROM audit WHERE at < ?').run(ago(365 * 86_400_000));
     this.db.prepare('DELETE FROM user_tokens WHERE expires_at < ?').run(ago(30 * 86_400_000));
+    // Screenshots of comments weigh the most in the database: gone a week after the comment is
+    // resolved, and from any comment after 90 days (the text stays).
+    this.db
+      .prepare("UPDATE feedback SET image = NULL, image_type = NULL WHERE image IS NOT NULL AND ((status = 'DONE' AND created_at < ?) OR created_at < ?)")
+      .run(ago(FEEDBACK_IMAGE_DONE_DAYS * 86_400_000), ago(FEEDBACK_IMAGE_MAX_DAYS * 86_400_000));
     this.db
       .prepare(
         `UPDATE devices SET revoked_at = ?, push_token = NULL WHERE revoked_at IS NULL AND (

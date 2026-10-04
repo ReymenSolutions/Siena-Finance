@@ -16,7 +16,9 @@ import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthe
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import type { SendMail } from './mailer';
 import { clearSessionCookie, describeUserAgent, readCookie, serializeSessionCookie, sessionCookieName, verifyPassword } from './web-auth';
+import { FEEDBACK_IMAGE_DONE_DAYS, FEEDBACK_IMAGE_MAX_DAYS } from './store';
 import type { DeviceRow, IntegrationRow, RelayStore, UserRow } from './store';
+import { statfsSync } from 'node:fs';
 
 export interface RelayOptions {
   readonly store: RelayStore;
@@ -43,6 +45,8 @@ export interface RelayOptions {
   readonly adminLogin?: string;
   /** Account emails (reset links, invitations, security notices). Without it, admins hand out links. */
   readonly sendMail?: SendMail | undefined;
+  /** The folder of the database: «Estado del servidor» reads its free space. */
+  readonly dataDir?: string;
   /** 32-byte key that encrypts two-step verification seeds. Without it, 2FA cannot be turned on. */
   readonly secretKey?: Buffer | null;
   /** Check new passwords against Have I Been Pwned (k-anonymity: the password never leaves the server). */
@@ -321,12 +325,24 @@ export function createRelay(options: RelayOptions) {
     store.adoptLegacyDevices(id);
     store.audit('USER_CREATED', at, { userId: id });
   }
+  // Every email goes through here: the server's status counts what went out (and what failed) today.
+  const sendMail: SendMail | undefined = options.sendMail
+    ? async (mail) => {
+        try {
+          await options.sendMail!(mail);
+          store.audit('MAIL_SENT', now().toISOString());
+        } catch (error) {
+          store.audit('MAIL_FAILED', now().toISOString());
+          throw error;
+        }
+      }
+    : undefined;
   const accounts = createAccounts({
     store,
     limiter,
     now,
     publicOrigin: options.publicOrigin,
-    sendMail: options.sendMail,
+    sendMail,
     secretKey: options.secretKey ?? null,
     breachCheck: !!options.breachCheck,
   });
@@ -848,7 +864,7 @@ export function createRelay(options: RelayOptions) {
     if (path === `${AUTH}/me` && method === 'GET') {
       return send(res, 200, { user: me ? publicUser(me) : null, accounts: store.userCount() > 0, twoFactorAvailable: !!options.secretKey, mail: !!options.sendMail });
     }
-    if (path.startsWith(`${AUTH}/account`) || path.startsWith(`${AUTH}/users`) || path === `${AUTH}/settings/shortcut` || path.startsWith(`${AUTH}/settings/ai`) || path.startsWith(`${AUTH}/promo-codes`) || path.startsWith(`${AUTH}/group-invites`) || path === `${AUTH}/settings/signup` || path === `${AUTH}/settings/mail` || path.startsWith(`${AUTH}/feedback`)) {
+    if (path.startsWith(`${AUTH}/account`) || path.startsWith(`${AUTH}/users`) || path === `${AUTH}/settings/shortcut` || path.startsWith(`${AUTH}/settings/ai`) || path.startsWith(`${AUTH}/promo-codes`) || path.startsWith(`${AUTH}/group-invites`) || path === `${AUTH}/server-status` || path === `${AUTH}/settings/signup` || path === `${AUTH}/settings/mail` || path.startsWith(`${AUTH}/feedback`)) {
       if (!me) throw new HttpError(403, 'forbidden', 'Este dispositivo no está asociado a una cuenta. Inicia sesión con tu correo.');
       if (path === `${AUTH}/account/password` && method === 'POST') {
         await accounts.changePassword(me, await readJson(req), at, device.id);
@@ -888,7 +904,7 @@ export function createRelay(options: RelayOptions) {
         const label = f.kind === 'BUG' ? 'un fallo' : f.kind === 'IDEA' ? 'una sugerencia' : 'un comentario';
         for (const a of store.users().filter((u) => u.role === 'ADMIN' && !u.disabled_at)) {
           store.audit('FEEDBACK_RECEIVED', at, { userId: a.id });
-          if (options.sendMail && a.id !== me.id) {
+          if (sendMail && a.id !== me.id) {
             const { text, html } = renderMail(
               {
                 title: f.kind === 'BUG' ? 'Nuevo reporte de fallo' : f.kind === 'IDEA' ? 'Nueva sugerencia' : 'Nuevo comentario',
@@ -902,13 +918,35 @@ export function createRelay(options: RelayOptions) {
               },
               options.publicOrigin,
             );
-            void options.sendMail({ to: a.email, subject: `Siena: ${me.name} envió ${label}`, text, html }).catch(() => undefined);
+            void sendMail!({ to: a.email, subject: `Siena: ${me.name} envió ${label}`, text, html }).catch(() => undefined);
           }
         }
         return send(res, 201, { ok: true, id });
       }
       // --- Administration: only admins, and never across the data itself (it stays encrypted per user).
       if (me.role !== 'ADMIN') throw new HttpError(403, 'forbidden', 'Solo un administrador puede hacer esto');
+      if (path === `${AUTH}/server-status` && method === 'GET') {
+        const day = new Date(now().getTime() - 86_400_000).toISOString();
+        const week = new Date(now().getTime() - 7 * 86_400_000).toISOString();
+        const stats = store.serverStats({ day, week });
+        let disk: { freeBytes: number; totalBytes: number } | null = null;
+        if (options.dataDir) {
+          try {
+            const fsStats = statfsSync(options.dataDir);
+            disk = { freeBytes: Number(fsStats.bavail) * Number(fsStats.bsize), totalBytes: Number(fsStats.blocks) * Number(fsStats.bsize) };
+          } catch {
+            disk = null;
+          }
+        }
+        return send(res, 200, {
+          ...stats,
+          disk,
+          mail: !!options.sendMail,
+          aiPaused: aiPaused(store),
+          feedbackImageDays: { resolved: FEEDBACK_IMAGE_DONE_DAYS, max: FEEDBACK_IMAGE_MAX_DAYS },
+          at,
+        });
+      }
       if (path === `${AUTH}/users` && method === 'GET') {
         // With each account's plan and AI uses this month, and the server's allowances.
         const list = accounts.listUsers(at);

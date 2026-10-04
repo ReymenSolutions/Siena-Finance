@@ -201,3 +201,39 @@ describe('«Enviar comentario»', () => {
     expect(((await call('GET', '/api/auth/v1/feedback', { cookie: a })).body.items as unknown[]).length).toBe(0);
   });
 });
+
+describe('Estado del servidor', () => {
+  it('counts what went out today and keeps screenshots only for a while', async () => {
+    const { call, admin, mails, onboard } = await start();
+    const a = await admin();
+    await call('PUT', '/api/auth/v1/settings/mail', { cookie: a, body: { invites: true } });
+    await call('POST', '/api/auth/v1/users/invites', { cookie: a, body: { email: 'beto@example.com' } });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(mails.length).toBeGreaterThan(0);
+    const status = (await call('GET', '/api/auth/v1/server-status', { cookie: a })).body;
+    expect(status).toMatchObject({ users: 1, mail: true, mailsToday: mails.length, mailFailuresToday: 0, aiPaused: false });
+    // Only administrators.
+    const ana = await onboard('ana@example.com', 'Ana', 'cielo azul sobre el monte verde');
+    expect((await call('GET', '/api/auth/v1/server-status', { cookie: ana })).status).toBe(403);
+  });
+
+  it('drops a screenshot a week after the comment is resolved, and any screenshot after 90 days', () => {
+    const store = new RelayStore(':memory:');
+    const old = (days: number) => new Date(Date.parse('2026-10-01T12:00:00Z') - days * 86_400_000).toISOString();
+    const add = (id: string, days: number, status: 'NEW' | 'DONE') => {
+      store.insertFeedback({ id, userId: null, kind: 'BUG', message: 'm', screen: null, appVersion: null, platform: null, image: 'AAAA', imageType: 'image/png', at: old(days) });
+      store.setFeedbackStatus(id, status);
+    };
+    add('recent-new', 2, 'NEW');
+    add('recent-done', 2, 'DONE');
+    add('week-done', 8, 'DONE');
+    add('month-new', 40, 'NEW');
+    add('quarter-new', 91, 'NEW');
+    store.purge(new Date('2026-10-01T12:00:00Z'), { webMs: 1, appMs: 1 });
+    const kept = new Map(store.feedbackList().map((f) => [f.id, f.has_image === 1]));
+    expect(Object.fromEntries(kept)).toEqual({ 'recent-new': true, 'recent-done': true, 'week-done': false, 'month-new': true, 'quarter-new': false });
+    // The comment itself stays.
+    expect(store.feedbackItem('quarter-new')?.message).toBe('m');
+    store.close();
+  });
+});

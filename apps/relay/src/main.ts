@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { dirname } from 'node:path';
 import { createServer } from 'node:http';
 import { emailField, parseSecretKey, passwordProblem } from './accounts';
 import { createRelay } from './app';
@@ -125,6 +126,7 @@ const handle = createRelay({
   ...(ai ? { ai } : {}),
   ...(webPasswordHash ? { webPasswordHash, adminLogin } : {}),
   ...(sendMail ? { sendMail } : {}),
+  dataDir: dirname(process.env.SIENA_RELAY_DB ?? '/data/relay.db'),
   secretKey,
   breachCheck: process.env.SIENA_PASSWORD_BREACH_CHECK !== '0',
   // The month of the AI allowance (TZ of the server's people; the container runs in UTC).

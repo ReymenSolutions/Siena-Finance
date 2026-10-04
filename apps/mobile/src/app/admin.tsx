@@ -4,7 +4,7 @@ import { Pressable, View } from 'react-native';
 import { errorMessage } from '../data/errors';
 import { formatShortDate } from '../data/format';
 import { useData } from '../data/session';
-import { AiPauseRow, InvitesByMailRow, OpenSignupRow, QuotasSheet } from '../features/admin';
+import { AiPauseRow, InvitesByMailRow, OpenSignupRow, QuotasSheet, ServerStatusCard } from '../features/admin';
 import { useAiPaused } from '../features/ai-status';
 import type { RemoteUser } from '../features/shortcuts-relay';
 import { authCall } from '../features/shortcuts-relay';
@@ -145,6 +145,9 @@ export default function Admin() {
           onPress={() => users()}
         />
       </Card>
+
+      <SectionTitle title="Estado del servidor" />
+      <ServerStatusCard />
 
       <SectionTitle title="Siena+" />
       <Card>

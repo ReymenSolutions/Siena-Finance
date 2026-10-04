@@ -40,6 +40,10 @@ export default async function ({ page, shot, base, newDevice }) {
   await expectText(page, 'Cuentas activas', 'resumen');
   await expectText(page, 'Pausar IA para todos', 'control de IA en el panel');
   await shot('adm1-panel');
+  await page.getByText('Estado del servidor', { exact: true }).scrollIntoViewIfNeeded();
+  await expectText(page, 'Espacio en disco', 'estado del servidor');
+  await expectText(page, 'Correos de las últimas 24 horas', 'conteo de correos');
+  await shot('adm1b-status');
   await click(page, '1 persona pidió acceso', { wait: 2000 });
   await click(page, 'Aprobar', { exact: true, wait: 2000 });
   const invite = /https?:\/\/\S+#invite=sui_[A-Za-z0-9_-]{43}/.exec(await text(page))?.[0];

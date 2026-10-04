@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { errorMessage } from '../data/errors';
 import { Sheet, useToast } from '../ui/feedback';
-import { Banner, Button, Field, Input, ListItem, Text, Toggle } from '../ui/primitives';
+import { Banner, Button, Card, Divider, Field, Input, ListItem, Text, Toggle } from '../ui/primitives';
 import { setAiPausedKnown, useAiPaused } from './ai-status';
 import { authCall } from './shortcuts-relay';
 
@@ -209,5 +209,72 @@ export function QuotasSheet({ current, onClose, onDone }: { current: { free: num
       {error ? <Banner tone="negative">{error}</Banner> : null}
       <Button label="Guardar" busy={busy} disabled={!valid || busy} onPress={() => void save()} />
     </Sheet>
+  );
+}
+
+interface ServerStatus {
+  users: number;
+  newUsersWeek: number;
+  mailsToday: number;
+  mailFailuresToday: number;
+  dbBytes: number;
+  feedbackImageBytes: number;
+  feedbackImages: number;
+  disk: { freeBytes: number; totalBytes: number } | null;
+  mail: boolean;
+  aiPaused: boolean;
+  feedbackImageDays: { resolved: number; max: number };
+}
+
+const GB = 1024 ** 3;
+const size = (bytes: number) => (bytes >= GB ? `${(bytes / GB).toFixed(1)} GB` : `${Math.max(0.1, bytes / 1024 ** 2).toFixed(1)} MB`);
+
+/**
+ * «Estado del servidor»: what the administrator watches while many people join —
+ * free disk, accounts, emails sent today (Brevo's free plan has a daily cap) and
+ * how much the comments' screenshots weigh. Counts only; nobody's data.
+ */
+export function ServerStatusCard() {
+  const [status, setStatus] = useState<ServerStatus | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void authCall<ServerStatus>('/server-status')
+      .then((s) => alive && setStatus(s))
+      .catch(() => alive && setFailed(true));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (failed) return <Banner tone="warning">No pudimos leer el estado del servidor.</Banner>;
+  if (!status) return null;
+  const lowDisk = status.disk !== null && (status.disk.freeBytes < 2 * GB || status.disk.freeBytes / status.disk.totalBytes < 0.1);
+  return (
+    <>
+      {lowDisk ? <Banner tone="warning">Queda poco espacio en el servidor. Libera espacio o amplía el disco antes de que se llene.</Banner> : null}
+      {status.mail && status.mailFailuresToday > 0 ? (
+        <Banner tone="warning">{status.mailFailuresToday === 1 ? '1 correo no se pudo enviar' : `${status.mailFailuresToday} correos no se pudieron enviar`} en las últimas 24 horas. Revisa Brevo.</Banner>
+      ) : null}
+      <Card>
+        <ListItem
+          title="Espacio en disco"
+          subtitle={status.disk ? `${size(status.disk.freeBytes)} libres de ${size(status.disk.totalBytes)}` : 'No disponible'}
+        />
+        <Divider />
+        <ListItem title="Cuentas" subtitle={`${status.users} en total · ${status.newUsersWeek} nuevas en 7 días`} />
+        <Divider />
+        <ListItem
+          title="Correos de las últimas 24 horas"
+          subtitle={status.mail ? `${status.mailsToday} enviados${status.mailFailuresToday ? ` · ${status.mailFailuresToday} con error` : ''}. El plan gratuito de Brevo permite unos 300 al día.` : 'Tu servidor no envía correos.'}
+        />
+        <Divider />
+        <ListItem title="IA" subtitle={status.aiPaused ? 'En pausa para todos' : 'Activa'} />
+        <Divider />
+        <ListItem
+          title="Base de datos"
+          subtitle={`${size(status.dbBytes)} · ${status.feedbackImages} capturas de comentarios (${size(status.feedbackImageBytes)}). Se borran ${status.feedbackImageDays.resolved} días después de resolver el comentario, o a los ${status.feedbackImageDays.max} días.`}
+        />
+      </Card>
+    </>
   );
 }

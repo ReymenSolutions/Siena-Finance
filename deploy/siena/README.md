@@ -229,13 +229,20 @@ age-keygen -o ~/.config/siena/backup-key.txt    # guarda también una copia offl
 grep 'public key' ~/.config/siena/backup-key.txt
 ```
 
-En el VPS (`sudo apt install age`), un cron diario:
+En el VPS (`sudo apt install age`), el script `install-backup-cron.sh` deja el cron diario (03:15) y hace un respaldo de prueba al instante. Recibe la llave **pública** (`age1…`); puedes volver a correrlo sin duplicar la línea:
+
+```sh
+cd /opt/siena && ./deploy/siena/install-backup-cron.sh age1…
+```
+
+O a mano, un cron diario:
 
 ```sh
 # crontab -e
 15 3 * * * cd /opt/siena && SIENA_BACKUP_AGE_RECIPIENT=age1… SIENA_BACKUP_DIR=/var/backups/siena ./deploy/siena/backup.sh >> /var/log/siena-backup.log 2>&1
 ```
 
+- En la app, **Administración → Estado del servidor** muestra el espacio libre en disco, las cuentas, los correos de las últimas 24 horas y lo que pesan las capturas de comentarios (se borran 7 días después de resolver el comentario, o a los 90 días).
 - Retención: 30 días (`SIENA_BACKUP_KEEP_DAYS`).
 - Copia fuera del VPS: `SIENA_BACKUP_OFFSITE_CMD='rclone copy "$1" remoto:siena-backups'` (o `scp`).
 - **Prueba de restauración (mensual)**: descarga el último respaldo a tu computadora y ejecuta `./deploy/siena/restore-check.sh ~/.config/siena/backup-key.txt siena-relay-….db.age`. Debe terminar con «RESTAURABLE: sí».

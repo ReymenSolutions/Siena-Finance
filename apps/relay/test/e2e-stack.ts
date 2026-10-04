@@ -7,6 +7,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import type { MarketDataProvider } from '@siena/domain';
@@ -86,6 +87,7 @@ const relay = createRelay({
   market,
   ai,
   allowHttp: true,
+  dataDir: tmpdir(),
   ...(adminPassword
     ? { webPasswordHash: await hashPassword(adminPassword), adminLogin: 'admin@siena.test', publicOrigin: origin, secretKey: process.env.SIENA_E2E_SECRET ? Buffer.from(process.env.SIENA_E2E_SECRET, 'base64') : randomBytes(32), sendMail: async (m: Mail) => void mails.push(m) }
     : {}),
