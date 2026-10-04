@@ -9,6 +9,7 @@ import { createRelay } from '../src/app';
 import { hashRecoveryCode, newRecoveryCodes, openSecret, passwordProblem, sealSecret, totpCode, verifyTotp } from '../src/accounts';
 import type { Mail } from '../src/mailer';
 import { parseSmtpUrl, smtpMailer } from '../src/mailer';
+import { renderMail } from '../src/mail-template';
 import { RelayStore } from '../src/store';
 import { hashPassword } from '../src/web-auth';
 
@@ -254,7 +255,7 @@ describe('forgotten password and invitations', { timeout: 30_000 }, () => {
     expect(mails.at(-1)!.to).toBe('ana@example.com');
     // Siena's designed email, with the plain text for clients without HTML.
     expect(mails.at(-1)!.html).toContain('Crear mi cuenta');
-    expect(mails.at(-1)!.html).toContain('https://siena.example/icons/icon-192.png');
+    expect(mails.at(-1)!.html).toContain('src="cid:siena-logo"');
     expect(mails.at(-1)!.text).toContain(String(inv.body.link));
     const token = /invite=(sui_[A-Za-z0-9_-]{43})/.exec(String(inv.body.link))![1]!;
     expect((await call('POST', '/api/auth/v1/invites/check', { body: { token } })).body.email).toBe('ana@example.com');
@@ -355,5 +356,11 @@ describe('mailer', () => {
     expect(lines.some((l) => /^Content-Type: multipart\/alternative; boundary="siena-/.test(l))).toBe(true);
     expect(lines.filter((l) => l === 'Content-Type: text/plain; charset=utf-8')).toHaveLength(1);
     expect(lines.filter((l) => l === 'Content-Type: text/html; charset=utf-8')).toHaveLength(1);
+    // Siena's template: the logo travels inside the email, next to the HTML that shows it.
+    lines.length = 0;
+    await send({ to: 'ana@example.com', subject: 'Siena', ...renderMail({ title: 'Hola', paragraphs: ['Hola'] }, 'https://siena.example') });
+    expect(lines.some((l) => /^Content-Type: multipart\/related; boundary="siena-rel-/.test(l))).toBe(true);
+    expect(lines).toContain('Content-ID: <siena-logo>');
+    expect(lines).toContain('Content-Type: image/png; name="siena.png"');
   });
 });

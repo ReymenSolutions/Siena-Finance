@@ -3,6 +3,8 @@ import { connect as netConnect } from 'node:net';
 import type { Socket } from 'node:net';
 import { connect as tlsConnect } from 'node:tls';
 import type { TLSSocket } from 'node:tls';
+import { MAIL_LOGO_PNG_BASE64 } from './mail-logo';
+import { MAIL_LOGO_CID } from './mail-template';
 
 /**
  * Minimal SMTP client for account emails (password reset, invitations,
@@ -62,6 +64,25 @@ function message(cfg: SmtpConfig, mail: Mail): string {
   if (!mail.html) return [...headers, 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '', base64Body(mail.text)].join('\r\n');
   // Plain text first, the designed HTML last (clients show the last part they understand).
   const boundary = `siena-${randomUUID()}`;
+  const html = ['Content-Type: text/html; charset=utf-8', 'Content-Transfer-Encoding: base64', '', base64Body(mail.html)];
+  // The logo travels inside the email (multipart/related), referenced by cid: from the HTML.
+  const related = `siena-rel-${randomUUID()}`;
+  const htmlPart = mail.html.includes(`cid:${MAIL_LOGO_CID}`)
+    ? [
+        `Content-Type: multipart/related; boundary="${related}"`,
+        '',
+        `--${related}`,
+        ...html,
+        `--${related}`,
+        'Content-Type: image/png; name="siena.png"',
+        'Content-Transfer-Encoding: base64',
+        `Content-ID: <${MAIL_LOGO_CID}>`,
+        'Content-Disposition: inline; filename="siena.png"',
+        '',
+        MAIL_LOGO_PNG_BASE64.replace(/.{76}/g, '$&\r\n'),
+        `--${related}--`,
+      ]
+    : html;
   return [
     ...headers,
     `Content-Type: multipart/alternative; boundary="${boundary}"`,
@@ -72,10 +93,7 @@ function message(cfg: SmtpConfig, mail: Mail): string {
     '',
     base64Body(mail.text),
     `--${boundary}`,
-    'Content-Type: text/html; charset=utf-8',
-    'Content-Transfer-Encoding: base64',
-    '',
-    base64Body(mail.html),
+    ...htmlPart,
     `--${boundary}--`,
     '',
   ].join('\r\n');

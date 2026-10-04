@@ -18,6 +18,9 @@ export interface MailContent {
   readonly quote?: string;
 }
 
+/** Content-ID of the logo the mailer attaches to every HTML email. */
+export const MAIL_LOGO_CID = 'siena-logo';
+
 const ACCENT = '#A7DF00';
 const INK = '#1D2022';
 const MUTED = '#5F666B';
@@ -51,9 +54,8 @@ export function renderMail(content: MailContent, origin: string | undefined): { 
     ? `<div style="margin:4px 0 18px;padding:14px 16px;border-left:4px solid ${ACCENT};background:${BG};border-radius:8px;font-size:15px;line-height:1.5;color:${INK};white-space:pre-wrap">${escape(content.quote)}</div>`
     : '';
   const notes = (content.notes ?? []).map((n) => p(n, `margin:0 0 10px;font-size:13px;line-height:1.5;color:${MUTED}`)).join('');
-  const logo = site
-    ? `<img src="${escape(site)}/icons/icon-192.png" width="44" height="44" alt="" style="display:block;border:0;border-radius:12px">`
-    : `<div style="width:44px;height:44px;border-radius:12px;background:${ACCENT}"></div>`;
+  // Inside the email (mailer.ts attaches it): no remote image to block, proxy or rewrite (Brevo's tracking domain).
+  const logo = `<img src="cid:${MAIL_LOGO_CID}" width="44" height="44" alt="Siena" style="display:block;border:0;border-radius:12px">`;
 
   const html = `<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${escape(content.title)}</title></head>

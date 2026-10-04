@@ -13,6 +13,8 @@ import type { MarketDataProvider } from '@siena/domain';
 import type { AiEngine } from '../src/ai';
 import { randomBytes } from 'node:crypto';
 import { createRelay } from '../src/app';
+import { MAIL_LOGO_PNG_BASE64 } from '../src/mail-logo';
+import { MAIL_LOGO_CID } from '../src/mail-template';
 import type { Mail } from '../src/mailer';
 import { RelayStore } from '../src/store';
 import { hashPassword } from '../src/web-auth';
@@ -112,7 +114,8 @@ async function serve(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (adminPassword) {
     if (pathname === '/__e2e/mails') {
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify(mails));
+      // A browser cannot follow cid: (the mailer attaches the logo); show it inline instead.
+      res.end(JSON.stringify(mails).replaceAll(`cid:${MAIL_LOGO_CID}`, `data:image/png;base64,${MAIL_LOGO_PNG_BASE64}`));
       return;
     }
     if (pathname.startsWith('/login/')) {
