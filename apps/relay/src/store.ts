@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
 /**
@@ -42,7 +43,8 @@ CREATE TABLE IF NOT EXISTS users (
   -- The person's choice: send to the AI what its features need («IA en la nube»), on all their devices.
   ai_cloud INTEGER NOT NULL DEFAULT 1,
   -- How the account was created: null (invited or before), 'GROUP' (a group link), 'OPEN' (open sign-up).
-  joined_via TEXT
+  joined_via TEXT,
+  stripe_customer_id TEXT
 );
 -- Single-use links: password reset and invitations. Only hashes are stored.
 CREATE TABLE IF NOT EXISTS user_tokens (
@@ -233,6 +235,18 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   canceled_at TEXT
 );
 CREATE INDEX IF NOT EXISTS subscriptions_user ON subscriptions (user_id, status);
+-- Card payments (src/payments.ts). Every Stripe event is handled once (its id is kept), and each Stripe
+-- subscription remembers the time of the newest event applied, so a late old event cannot undo a newer one.
+CREATE TABLE IF NOT EXISTS stripe_events (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS stripe_subscriptions (
+  sub_id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  last_event INTEGER NOT NULL
+);
 -- Group invitation links: one link for many people (a Facebook group), with a cap and an end date.
 -- The token is kept so the admin can copy the link again; it only creates accounts within its cap.
 CREATE TABLE IF NOT EXISTS group_invites (
@@ -422,6 +436,8 @@ export interface UserRow {
   ai_blocked: number;
   ai_cloud: number;
   joined_via: 'GROUP' | 'OPEN' | null;
+  /** The customer in Stripe (cus_…), set when the person first pays. */
+  stripe_customer_id: string | null;
 }
 
 export interface GroupInviteRow {
@@ -552,6 +568,7 @@ export class RelayStore {
     if (columns('users').length > 0 && !columns('users').includes('ai_blocked')) this.db.exec('ALTER TABLE users ADD COLUMN ai_blocked INTEGER NOT NULL DEFAULT 0');
     if (columns('users').length > 0 && !columns('users').includes('ai_cloud')) this.db.exec('ALTER TABLE users ADD COLUMN ai_cloud INTEGER NOT NULL DEFAULT 1');
     if (columns('users').length > 0 && !columns('users').includes('joined_via')) this.db.exec('ALTER TABLE users ADD COLUMN joined_via TEXT');
+    if (columns('users').length > 0 && !columns('users').includes('stripe_customer_id')) this.db.exec('ALTER TABLE users ADD COLUMN stripe_customer_id TEXT');
     // Accounts from before the tour already know Siena: only new ones get it.
     if (columns('users').length > 0 && !columns('users').includes('tour_done_at')) this.db.exec("ALTER TABLE users ADD COLUMN tour_done_at TEXT; UPDATE users SET tour_done_at = created_at;");
     if (columns('devices').length > 0 && !columns('devices').includes('push_discreet')) this.db.exec('ALTER TABLE devices ADD COLUMN push_discreet INTEGER NOT NULL DEFAULT 1');
@@ -600,6 +617,64 @@ export class RelayStore {
   /** Active subscriptions of everyone (the admin's list). */
   activeSubscriptions(): SubscriptionRow[] {
     return this.db.prepare("SELECT * FROM subscriptions WHERE status = 'ACTIVE' ORDER BY starts_on, created_at, rowid").all() as unknown as SubscriptionRow[];
+  }
+
+  // --- Card payments (Stripe).
+
+  /** True the first time an event id is seen (and records it); false for a repeat. */
+  claimStripeEvent(id: string, type: string, at: string): boolean {
+    return Number(this.db.prepare('INSERT OR IGNORE INTO stripe_events (id, type, at) VALUES (?, ?, ?)').run(id, type, at).changes) > 0;
+  }
+
+  /** Forgets an event that failed halfway, so Stripe's retry is processed instead of skipped. */
+  releaseStripeEvent(id: string): void {
+    this.db.prepare('DELETE FROM stripe_events WHERE id = ?').run(id);
+  }
+
+  userByStripeCustomer(customerId: string): UserRow | undefined {
+    return this.db.prepare('SELECT * FROM users WHERE stripe_customer_id = ?').get(customerId) as UserRow | undefined;
+  }
+
+  /** The Stripe subscription row of an account that is still running, if any. */
+  activeStripeSubscription(userId: string, today: string): SubscriptionRow | undefined {
+    return this.db
+      .prepare("SELECT * FROM subscriptions WHERE user_id = ? AND source = 'STRIPE' AND status = 'ACTIVE' AND (ends_on IS NULL OR ends_on >= ?) ORDER BY created_at DESC LIMIT 1")
+      .get(userId, today) as SubscriptionRow | undefined;
+  }
+
+  /**
+   * Siena+ for a Stripe subscription: created on the first payment, and its end moved on each renewal.
+   * Events older than one already applied are ignored. Returns false when ignored.
+   */
+  applyStripeSubscription(s: { subId: string; userId: string; endsOn: string; eventCreated: number; at: string }): boolean {
+    const seen = this.db.prepare('SELECT last_event FROM stripe_subscriptions WHERE sub_id = ?').get(s.subId) as { last_event: number } | undefined;
+    if (seen && s.eventCreated < seen.last_event) return false;
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.db.prepare('INSERT INTO stripe_subscriptions (sub_id, user_id, last_event) VALUES (?, ?, ?) ON CONFLICT (sub_id) DO UPDATE SET last_event = excluded.last_event').run(s.subId, s.userId, s.eventCreated);
+      const row = this.db.prepare("SELECT id FROM subscriptions WHERE source = 'STRIPE' AND external_ref = ?").get(s.subId) as { id: string } | undefined;
+      if (row) {
+        this.db.prepare("UPDATE subscriptions SET status = 'ACTIVE', ends_on = ?, canceled_at = NULL WHERE id = ?").run(s.endsOn, row.id);
+      } else {
+        this.db
+          .prepare("INSERT INTO subscriptions (id, user_id, plan, source, status, starts_on, ends_on, external_ref, created_by, created_at) VALUES (?, ?, 'PLUS', 'STRIPE', 'ACTIVE', ?, ?, ?, NULL, ?)")
+          .run(randomUUID(), s.userId, s.at.slice(0, 10), s.endsOn, s.subId, s.at);
+      }
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+    return true;
+  }
+
+  /** The Stripe subscription ended (canceled, unpaid, refunded): Siena+ stops now. */
+  endStripeSubscription(subId: string, eventCreated: number, at: string): boolean {
+    const seen = this.db.prepare('SELECT last_event FROM stripe_subscriptions WHERE sub_id = ?').get(subId) as { last_event: number } | undefined;
+    if (seen && eventCreated < seen.last_event) return false;
+    if (seen) this.db.prepare('UPDATE stripe_subscriptions SET last_event = ? WHERE sub_id = ?').run(eventCreated, subId);
+    this.db.prepare("UPDATE subscriptions SET status = 'CANCELED', canceled_at = ? WHERE source = 'STRIPE' AND external_ref = ? AND status = 'ACTIVE'").run(at, subId);
+    return true;
   }
 
   /** Ends them now (an admin takes Siena+ away, or replaces what they gave). Only the given sources when listed. */
@@ -863,6 +938,7 @@ export class RelayStore {
       aiBlocked: boolean;
       aiCloud: boolean;
       joinedVia: 'GROUP' | 'OPEN' | null;
+      stripeCustomerId: string | null;
     }>,
   ): void {
     const map: Record<string, string> = {
@@ -886,6 +962,7 @@ export class RelayStore {
       aiBlocked: 'ai_blocked',
       aiCloud: 'ai_cloud',
       joinedVia: 'joined_via',
+      stripeCustomerId: 'stripe_customer_id',
     };
     const entries = Object.entries(patch).filter(([, v]) => v !== undefined);
     if (entries.length === 0) return;
@@ -909,6 +986,8 @@ export class RelayStore {
       this.db.prepare('DELETE FROM user_passkeys WHERE user_id = ?').run(id);
       this.db.prepare('DELETE FROM ai_usage WHERE user_id = ?').run(id);
       this.db.prepare('DELETE FROM promo_redemptions WHERE user_id = ?').run(id);
+      this.db.prepare('DELETE FROM subscriptions WHERE user_id = ?').run(id);
+      this.db.prepare('DELETE FROM stripe_subscriptions WHERE user_id = ?').run(id);
       this.db.prepare('UPDATE devices SET user_id = NULL WHERE user_id = ?').run(id);
       this.db.prepare('UPDATE audit SET user_id = NULL WHERE user_id = ?').run(id);
       this.db.prepare('DELETE FROM users WHERE id = ?').run(id);

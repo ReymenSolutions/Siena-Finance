@@ -44,7 +44,16 @@ export default function Terms() {
           ],
         },
         {
+          title: 'Siena+ y pagos',
+          paragraphs: [
+            'Lo básico de Siena es gratis. Siena+ es opcional: se paga con tarjeta, cada mes o cada año, en pesos mexicanos, y el pago lo procesa Stripe en su propia página. Siena no ve ni guarda los datos de tu tarjeta.',
+            'La suscripción se renueva sola hasta que la canceles. Puedes cancelarla, cambiar tu tarjeta y ver tus facturas cuando quieras en Siena+ → Administrar suscripción. Al cancelar conservas Siena+ hasta el final del periodo que ya pagaste.',
+            'Si el precio cambia, el cambio no afecta el periodo que ya pagaste. Si tienes un problema con un cobro, escribe al contacto del final para revisarlo.',
+          ],
+        },
+        {
           title: 'Uso permitido',
+
           paragraphs: [
             'No uses Siena para actividades ilegales, para intentar acceder a cuentas o datos de otras personas, para saturar o atacar el servidor, ni para hacer ingeniería inversa de sus medidas de seguridad.',
           ],

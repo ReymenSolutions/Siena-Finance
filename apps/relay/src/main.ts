@@ -95,6 +95,28 @@ if (process.env.SIENA_SMTP_URL) {
 } else {
   console.warn('SIENA_SMTP_URL no está definido: sin correos; los administradores comparten los enlaces de invitación y de restablecimiento.');
 }
+// Card payments for Siena+ (Stripe). All four or none: a half configuration would charge nobody or grant nothing.
+const stripeEnv = {
+  secretKey: process.env.SIENA_STRIPE_SECRET_KEY?.trim() ?? '',
+  webhookSecret: process.env.SIENA_STRIPE_WEBHOOK_SECRET?.trim() ?? '',
+  monthly: process.env.SIENA_STRIPE_PRICE_MONTHLY?.trim() ?? '',
+  annual: process.env.SIENA_STRIPE_PRICE_ANNUAL?.trim() ?? '',
+};
+let stripe;
+if (Object.values(stripeEnv).some(Boolean)) {
+  const problems = [
+    !/^(sk|rk)_(live|test)_[A-Za-z0-9]+$/.test(stripeEnv.secretKey) && 'SIENA_STRIPE_SECRET_KEY (sk_live_… o sk_test_…)',
+    !/^whsec_[A-Za-z0-9]+$/.test(stripeEnv.webhookSecret) && 'SIENA_STRIPE_WEBHOOK_SECRET (whsec_…)',
+    !/^price_[A-Za-z0-9]+$/.test(stripeEnv.monthly) && 'SIENA_STRIPE_PRICE_MONTHLY (price_…)',
+    !/^price_[A-Za-z0-9]+$/.test(stripeEnv.annual) && 'SIENA_STRIPE_PRICE_ANNUAL (price_…)',
+  ].filter(Boolean);
+  if (problems.length) {
+    console.error(`Pagos con Stripe: falta o no tiene el formato esperado: ${problems.join(', ')}.`);
+    process.exit(1);
+  }
+  stripe = { secretKey: stripeEnv.secretKey, webhookSecret: stripeEnv.webhookSecret, prices: { monthly: stripeEnv.monthly, annual: stripeEnv.annual } };
+  process.stdout.write(`Pagos con Stripe activos (modo ${stripeEnv.secretKey.includes('_live_') ? 'REAL' : 'prueba'}).\n`);
+}
 if (production && !publicOrigin) {
   console.error('SIENA_PUBLIC_ORIGIN es obligatorio en producción (los enlaces de los correos lo usan).');
   process.exit(1);
@@ -127,6 +149,7 @@ const handle = createRelay({
   ...(webPasswordHash ? { webPasswordHash, adminLogin } : {}),
   ...(sendMail ? { sendMail } : {}),
   dataDir: dirname(process.env.SIENA_RELAY_DB ?? '/data/relay.db'),
+  ...(stripe ? { stripe } : {}),
   secretKey,
   breachCheck: process.env.SIENA_PASSWORD_BREACH_CHECK !== '0',
   // The month of the AI allowance (TZ of the server's people; the container runs in UTC).

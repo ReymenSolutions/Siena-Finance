@@ -11,6 +11,8 @@ import { RateLimiter } from './rate-limit';
 import { hashSecret, newId, newSecret, sameHash } from './security';
 import { ACCESS_REQUEST_ANSWER, AccountError, AUTO_APPROVE, createAccounts, INVITES_BY_MAIL, parseCredentials, publicUser, SIGNUP_AI_QUOTA, SIGNUP_OPEN } from './account-routes';
 import { renderMail } from './mail-template';
+import { createPayments, PaymentError } from './payments';
+import type { StripeClient, StripeConfig } from './stripe';
 import { openSecret, sealSecret } from './accounts';
 import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse } from '@simplewebauthn/server';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
@@ -47,6 +49,11 @@ export interface RelayOptions {
   readonly sendMail?: SendMail | undefined;
   /** The folder of the database: «Estado del servidor» reads its free space. */
   readonly dataDir?: string;
+  /** Card payments for Siena+ (Stripe). Without it the app offers promo codes only. */
+  readonly stripe?: StripeConfig;
+  /** Tests: a fake Stripe in place of the real one. */
+  readonly stripeClient?: StripeClient;
+  readonly stripeFetch?: typeof fetch;
   /** 32-byte key that encrypts two-step verification seeds. Without it, 2FA cannot be turned on. */
   readonly secretKey?: Buffer | null;
   /** Check new passwords against Have I Been Pwned (k-anonymity: the password never leaves the server). */
@@ -275,6 +282,18 @@ async function readJson(req: IncomingMessage, maxBody = MAX_BODY): Promise<unkno
   }
 }
 
+/** The body exactly as it arrived (a webhook's signature covers these very bytes). */
+async function readRaw(req: IncomingMessage, maxBody: number): Promise<string> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > maxBody) throw new HttpError(413, 'payload_too_large', 'Solicitud demasiado grande');
+    chunks.push(chunk as Buffer);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
 function send(res: ServerResponse, status: number, body: unknown): void {
   const json = JSON.stringify(body);
   res.writeHead(status, {
@@ -345,6 +364,25 @@ export function createRelay(options: RelayOptions) {
     sendMail,
     secretKey: options.secretKey ?? null,
     breachCheck: !!options.breachCheck,
+  });
+  const payments = createPayments({
+    store,
+    config: options.stripe ?? null,
+    origin: options.publicOrigin,
+    now,
+    ...(options.stripeClient ? { client: options.stripeClient } : {}),
+    ...(options.stripeFetch ? { fetchImpl: options.stripeFetch } : {}),
+    // «Gracias por suscribirte» / «Tu Siena+ terminó»: best effort, never blocks the webhook.
+    notify: (user, kind) => {
+      if (!sendMail || !/@/.test(user.email)) return;
+      const { text, html } = renderMail(
+        kind === 'started'
+          ? { title: '¡Gracias por suscribirte a Siena+!', paragraphs: [`Hola ${user.name}: tu pago se recibió y Siena+ ya está activo en tu cuenta.`, 'Puedes administrar tu suscripción, cambiar tu tarjeta o cancelarla cuando quieras desde Siena+ en la app.'], button: { label: 'Abrir Siena', url: options.publicOrigin ?? '' } }
+          : { title: 'Tu Siena+ terminó', paragraphs: [`Hola ${user.name}: tu suscripción a Siena+ terminó. Tu cuenta sigue en el plan gratis, con todos tus datos.`, 'Si quieres volver, puedes suscribirte otra vez desde Siena+ en la app.'], button: { label: 'Abrir Siena', url: options.publicOrigin ?? '' } },
+        options.publicOrigin,
+      );
+      void sendMail({ to: user.email, subject: kind === 'started' ? 'Siena+: tu suscripción está activa' : 'Siena+: tu suscripción terminó', text, html }).catch(() => undefined);
+    },
   });
 
   // Account sync rows are encrypted at rest with the server key when there is one
@@ -487,6 +525,18 @@ export function createRelay(options: RelayOptions) {
     }
     if (!options.allowHttp && req.headers['x-forwarded-proto'] !== 'https') throw new HttpError(403, 'https_required', 'Usa HTTPS');
 
+    // --- Stripe's webhook: no cookie, no Origin; its signature over the raw body is the credential.
+    if (path === `${AUTH}/billing/webhook` && method === 'POST') {
+      try {
+        const raw = await readRaw(req, 256 * 1024);
+        const header = req.headers['stripe-signature'];
+        await payments.webhook(raw, Array.isArray(header) ? header[0] : header);
+        return send(res, 200, { received: true });
+      } catch (error) {
+        if (error instanceof PaymentError) throw new HttpError(error.status, error.code, error.message);
+        throw error;
+      }
+    }
     // --- Shortcut: the only endpoint a Shortcut token can use.
     if (path === `${PREFIX}/transactions` && method === 'POST') {
       const integration = authShortcut(req);
@@ -864,7 +914,7 @@ export function createRelay(options: RelayOptions) {
     if (path === `${AUTH}/me` && method === 'GET') {
       return send(res, 200, { user: me ? publicUser(me) : null, accounts: store.userCount() > 0, twoFactorAvailable: !!options.secretKey, mail: !!options.sendMail });
     }
-    if (path.startsWith(`${AUTH}/account`) || path.startsWith(`${AUTH}/users`) || path === `${AUTH}/settings/shortcut` || path.startsWith(`${AUTH}/settings/ai`) || path.startsWith(`${AUTH}/promo-codes`) || path.startsWith(`${AUTH}/group-invites`) || path === `${AUTH}/server-status` || path === `${AUTH}/settings/signup` || path === `${AUTH}/settings/mail` || path.startsWith(`${AUTH}/feedback`)) {
+    if (path.startsWith(`${AUTH}/account`) || path.startsWith(`${AUTH}/users`) || path === `${AUTH}/settings/shortcut` || path.startsWith(`${AUTH}/settings/ai`) || path.startsWith(`${AUTH}/promo-codes`) || path.startsWith(`${AUTH}/group-invites`) || path === `${AUTH}/server-status` || path.startsWith(`${AUTH}/billing`) || path === `${AUTH}/settings/signup` || path === `${AUTH}/settings/mail` || path.startsWith(`${AUTH}/feedback`)) {
       if (!me) throw new HttpError(403, 'forbidden', 'Este dispositivo no está asociado a una cuenta. Inicia sesión con tu correo.');
       if (path === `${AUTH}/account/password` && method === 'POST') {
         await accounts.changePassword(me, await readJson(req), at, device.id);
@@ -923,6 +973,14 @@ export function createRelay(options: RelayOptions) {
         }
         return send(res, 201, { ok: true, id });
       }
+      // --- Siena+ by card: what is offered, the payment page, and the portal to manage it.
+      if (path === `${AUTH}/billing` && method === 'GET') return send(res, 200, await payments.info(me));
+      if (path === `${AUTH}/billing/checkout` && method === 'POST') {
+        const b = parse(z.object({ interval: z.enum(['monthly', 'annual']) }), await readJson(req));
+        if (!limiter.allow(`checkout:${me.id}`, 20, 3_600_000)) throw new HttpError(429, 'rate_limited', 'Demasiados intentos. Intenta más tarde.');
+        return send(res, 200, await payments.checkout(me, b.interval));
+      }
+      if (path === `${AUTH}/billing/portal` && method === 'POST') return send(res, 200, await payments.portal(me));
       // --- Administration: only admins, and never across the data itself (it stays encrypted per user).
       if (me.role !== 'ADMIN') throw new HttpError(403, 'forbidden', 'Solo un administrador puede hacer esto');
       if (path === `${AUTH}/server-status` && method === 'GET') {
@@ -942,6 +1000,7 @@ export function createRelay(options: RelayOptions) {
           ...stats,
           disk,
           mail: !!options.sendMail,
+          payments: payments.available,
           aiPaused: aiPaused(store),
           feedbackImageDays: { resolved: FEEDBACK_IMAGE_DONE_DAYS, max: FEEDBACK_IMAGE_MAX_DAYS },
           at,
@@ -1411,7 +1470,7 @@ export function createRelay(options: RelayOptions) {
     try {
       await route(req, res);
     } catch (error) {
-      if (error instanceof HttpError || error instanceof AccountError) return send(res, error.status, { ok: false, error: error.code, message: error.message });
+      if (error instanceof HttpError || error instanceof AccountError || error instanceof PaymentError) return send(res, error.status, { ok: false, error: error.code, message: error.message });
       // Sanitised: no stack traces, no payload echoes.
       return send(res, 500, { ok: false, error: 'internal', message: 'Error interno' });
     }

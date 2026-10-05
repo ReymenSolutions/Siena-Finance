@@ -44,6 +44,7 @@ export default function Privacy() {
             '• Proveedores de precios y tipos de cambio (Finnhub, Yahoo Finance, Stooq, Frankfurter): solo los símbolos de las acciones o las monedas; nunca tus cantidades ni tu identidad.',
             '• Verificación de contraseñas filtradas (Have I Been Pwned): solo los primeros 5 caracteres de un hash de la contraseña, nunca la contraseña.',
             '• El servicio de correo del servidor, si está configurado, para invitaciones y recuperación de contraseña.',
+            '• Stripe, si te suscribes a Siena+: procesa el pago con tarjeta en su propia página. Siena nunca ve el número de tu tarjeta; solo guarda tu identificador de cliente en Stripe y las fechas de tu suscripción.',
             'También podríamos entregar datos si una autoridad competente lo exige conforme a la ley.',
           ],
         },

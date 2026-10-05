@@ -51,6 +51,11 @@ services:
       # Correo de la cuenta (enlaces para restablecer contraseña, invitaciones, avisos de seguridad). Opcional.
       SIENA_SMTP_URL: ${SIENA_SMTP_URL:-}
       SIENA_MAIL_FROM: ${SIENA_MAIL_FROM:-}
+      # Cobros de Siena+ con tarjeta (Stripe). Las cuatro o ninguna; vacías: Siena+ solo con códigos. Ver README «Cobros».
+      SIENA_STRIPE_SECRET_KEY: ${SIENA_STRIPE_SECRET_KEY:-}
+      SIENA_STRIPE_WEBHOOK_SECRET: ${SIENA_STRIPE_WEBHOOK_SECRET:-}
+      SIENA_STRIPE_PRICE_MONTHLY: ${SIENA_STRIPE_PRICE_MONTHLY:-}
+      SIENA_STRIPE_PRICE_ANNUAL: ${SIENA_STRIPE_PRICE_ANNUAL:-}
       SIENA_TIMEZONE: ${SIENA_TIMEZONE:-America/Mexico_City}
       # 0 desactiva la revisión de contraseñas filtradas (Have I Been Pwned, sin enviar la contraseña).
       SIENA_PASSWORD_BREACH_CHECK: ${SIENA_PASSWORD_BREACH_CHECK:-1}

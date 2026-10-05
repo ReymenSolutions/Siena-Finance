@@ -222,6 +222,7 @@ interface ServerStatus {
   feedbackImages: number;
   disk: { freeBytes: number; totalBytes: number } | null;
   mail: boolean;
+  payments?: boolean;
   aiPaused: boolean;
   feedbackImageDays: { resolved: number; max: number };
 }
@@ -269,6 +270,8 @@ export function ServerStatusCard() {
         />
         <Divider />
         <ListItem title="IA" subtitle={status.aiPaused ? 'En pausa para todos' : 'Activa'} />
+        <Divider />
+        <ListItem title="Pagos con tarjeta" subtitle={status.payments ? 'Activos con Stripe: quien se suscribe recibe Siena+ solo, cuando Stripe confirma el pago.' : 'No configurados: Siena+ solo se activa con códigos o desde Usuarios.'} />
         <Divider />
         <ListItem
           title="Base de datos"

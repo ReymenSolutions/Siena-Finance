@@ -12,7 +12,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import type { MarketDataProvider } from '@siena/domain';
 import type { AiEngine } from '../src/ai';
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { createRelay } from '../src/app';
 import { MAIL_LOGO_PNG_BASE64 } from '../src/mail-logo';
 import { MAIL_LOGO_CID } from '../src/mail-template';
@@ -80,6 +80,36 @@ const ai: AiEngine = {
 const adminPassword = process.env.SIENA_E2E_ADMIN_PASSWORD;
 const mails: Mail[] = [];
 const origin = `http://localhost:${portArg}`;
+// SIENA_E2E_STRIPE=1 (with accounts): a pretend Stripe. Its «checkout page» pays with one button and
+// then sends the server a correctly signed webhook, exactly what Stripe's servers do; «portal» cancels.
+const stripeOn = !!process.env.SIENA_E2E_STRIPE && !!adminPassword;
+const E2E_WHSEC = 'whsec_pruebaE2E';
+const pendingCheckouts = new Map<string, { userId: string; interval: string; successUrl: string }>();
+const fakeSubscriptions = new Map<string, Record<string, unknown>>();
+const subscriptionsByCustomer = new Map<string, string>();
+const fakeStripe = {
+  async checkout(p: { price: string; userId: string; successUrl: string }) {
+    const token = randomBytes(8).toString('hex');
+    pendingCheckouts.set(token, { userId: p.userId, interval: p.price === 'price_anual' ? 'annual' : 'monthly', successUrl: p.successUrl });
+    return { url: `${origin}/__e2e/stripe/checkout?s=${token}` };
+  },
+  async portal(p: { customerId: string }) {
+    return { url: `${origin}/__e2e/stripe/portal?c=${p.customerId}` };
+  },
+  async subscription(id: string) {
+    return fakeSubscriptions.get(id);
+  },
+  async price(id: string) {
+    return id === 'price_anual' ? { unit_amount: 39900, currency: 'mxn', recurring: { interval: 'year' } } : { unit_amount: 4900, currency: 'mxn', recurring: { interval: 'month' } };
+  },
+};
+async function sendStripeEvent(type: string, object: unknown): Promise<void> {
+  const raw = JSON.stringify({ id: `evt_${randomBytes(6).toString('hex')}`, type, created: Math.floor(Date.now() / 1000), data: { object } });
+  const t = Math.floor(Date.now() / 1000);
+  const signature = `t=${t},v1=${createHmac('sha256', E2E_WHSEC).update(`${t}.${raw}`).digest('hex')}`;
+  const res = await fetch(`http://127.0.0.1:${portArg}/api/auth/v1/billing/webhook`, { method: 'POST', headers: { 'content-type': 'application/json', 'stripe-signature': signature, 'x-forwarded-proto': 'https' }, body: raw });
+  if (!res.ok) throw new Error(`el webhook respondió ${res.status}`);
+}
 const relay = createRelay({
   // SIENA_E2E_DB: keep the server's data in a file (a test that swaps app versions keeps its users).
   store: new RelayStore(process.env.SIENA_E2E_DB ?? ':memory:'),
@@ -89,7 +119,7 @@ const relay = createRelay({
   allowHttp: true,
   dataDir: tmpdir(),
   ...(adminPassword
-    ? { webPasswordHash: await hashPassword(adminPassword), adminLogin: 'admin@siena.test', publicOrigin: origin, secretKey: process.env.SIENA_E2E_SECRET ? Buffer.from(process.env.SIENA_E2E_SECRET, 'base64') : randomBytes(32), sendMail: async (m: Mail) => void mails.push(m) }
+    ? { webPasswordHash: await hashPassword(adminPassword), adminLogin: 'admin@siena.test', publicOrigin: origin, secretKey: process.env.SIENA_E2E_SECRET ? Buffer.from(process.env.SIENA_E2E_SECRET, 'base64') : randomBytes(32), sendMail: async (m: Mail) => void mails.push(m), ...(stripeOn ? { stripe: { secretKey: 'sk_test_e2e', webhookSecret: E2E_WHSEC, prices: { monthly: 'price_mensual', annual: 'price_anual' } }, stripeClient: fakeStripe } : {}) }
     : {}),
 });
 const loginRoot = process.env.SIENA_LOGIN_ROOT ?? '../../deploy/siena/login';
@@ -118,6 +148,39 @@ async function serve(req: IncomingMessage, res: ServerResponse): Promise<void> {
       res.writeHead(200, { 'content-type': 'application/json' });
       // A browser cannot follow cid: (the mailer attaches the logo); show it inline instead.
       res.end(JSON.stringify(mails).replaceAll(`cid:${MAIL_LOGO_CID}`, `data:image/png;base64,${MAIL_LOGO_PNG_BASE64}`));
+      return;
+    }
+    if (stripeOn && pathname === '/__e2e/stripe/checkout') {
+      const token = new URL(req.url ?? '/', 'http://x').searchParams.get('s') ?? '';
+      const c = pendingCheckouts.get(token);
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(`<!doctype html><meta charset="utf-8"><title>Stripe (simulado)</title><body style="font-family:sans-serif;padding:32px"><h1>Stripe Checkout (simulado)</h1><p>Siena+ ${c?.interval === 'annual' ? 'anual · $399.00 MXN' : 'mensual · $49.00 MXN'}</p><p>Tarjeta de prueba 4242 4242 4242 4242</p><a href="/__e2e/stripe/pay?s=${token}"><button style="font-size:20px;padding:12px 24px">Pagar</button></a> <a href="/siena-plus?pago=cancelado">Volver</a></body>`);
+      return;
+    }
+    if (stripeOn && pathname === '/__e2e/stripe/pay') {
+      const c = pendingCheckouts.get(new URL(req.url ?? '/', 'http://x').searchParams.get('s') ?? '');
+      if (!c) { res.writeHead(404).end('sin pago pendiente'); return; }
+      const subId = `sub_e2e_${fakeSubscriptions.size + 1}`;
+      const customer = `cus_e2e_${c.userId.slice(0, 8)}`;
+      const days = c.interval === 'annual' ? 365 : 30;
+      const sub = { id: subId, status: 'active', customer, metadata: { user_id: c.userId }, current_period_end: Math.floor(Date.now() / 1000) + days * 86400 };
+      fakeSubscriptions.set(subId, sub);
+      subscriptionsByCustomer.set(customer, subId);
+      await sendStripeEvent('checkout.session.completed', { mode: 'subscription', customer, subscription: subId, client_reference_id: c.userId });
+      res.writeHead(302, { location: c.successUrl.replace(/^https?:\/\/[^/]+/, '') }).end();
+      return;
+    }
+    if (stripeOn && pathname === '/__e2e/stripe/portal') {
+      const customer = new URL(req.url ?? '/', 'http://x').searchParams.get('c') ?? '';
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(`<!doctype html><meta charset="utf-8"><title>Portal de Stripe (simulado)</title><body style="font-family:sans-serif;padding:32px"><h1>Portal de facturación (simulado)</h1><a href="/__e2e/stripe/cancel?c=${customer}"><button style="font-size:20px;padding:12px 24px">Cancelar suscripción</button></a></body>`);
+      return;
+    }
+    if (stripeOn && pathname === '/__e2e/stripe/cancel') {
+      const customer = new URL(req.url ?? '/', 'http://x').searchParams.get('c') ?? '';
+      const sub = fakeSubscriptions.get(subscriptionsByCustomer.get(customer) ?? '');
+      if (sub) await sendStripeEvent('customer.subscription.deleted', { ...sub, status: 'canceled' });
+      res.writeHead(302, { location: '/siena-plus' }).end();
       return;
     }
     if (pathname.startsWith('/login/')) {

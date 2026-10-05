@@ -678,6 +678,9 @@ export function createAccounts(deps: AccountDeps) {
     if (b.data.aiBlocked && (b.data.role ?? target.role) === 'ADMIN') throw new AccountError(400, 'admin_ai', 'Un administrador siempre puede usar la IA.');
     store.updateUser(id, { ...(b.data.role ? { role: b.data.role as UserRole } : {}), ...(b.data.name ? { name: b.data.name } : {}) });
     // Siena+ is a subscription given by the admin (src/billing.ts); FREE ends every period now.
+    if (b.data.plan === 'FREE' && store.activeStripeSubscription(id, at.slice(0, 10))) {
+      throw new AccountError(409, 'pays_by_card', 'Esta persona paga Siena+ con tarjeta: cancela su suscripción en Stripe (o que la cancele ella desde Siena+) antes de pasarla al plan gratis.');
+    }
     if (b.data.plan === 'FREE') revokeAll(store, id, at);
     else if (b.data.plan === 'PLUS' || b.data.planUntil !== undefined) grantByAdmin(store, id, b.data.planUntil ?? null, admin.id, at);
     if (b.data.plan !== undefined || b.data.planUntil !== undefined || b.data.aiQuota !== undefined) {
@@ -725,6 +728,9 @@ export function createAccounts(deps: AccountDeps) {
     if (!target) throw new AccountError(404, 'not_found', 'Usuario no encontrado');
     if (target.id === admin.id) throw new AccountError(400, 'self', 'No puedes eliminar tu propia cuenta desde aquí.');
     if (target.role === 'ADMIN' && admins().filter((u) => u.id !== target.id).length === 0) throw new AccountError(400, 'last_admin', 'Debe quedar al menos un administrador.');
+    if (store.activeStripeSubscription(id, at.slice(0, 10))) {
+      throw new AccountError(409, 'pays_by_card', 'Esta persona paga Siena+ con tarjeta: cancela primero su suscripción en Stripe para no seguir cobrándole.');
+    }
     store.deleteUser(id, at);
     store.audit('USER_DELETED', at, { userId: admin.id });
   }

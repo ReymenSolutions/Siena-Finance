@@ -251,6 +251,37 @@ O a mano, un cron diario:
 
 Tus datos financieros viven en tus dispositivos: respáldalos también desde la app (**Copia de seguridad** → Exportar) o con la sincronización cifrada.
 
+## 6b. Cobros de Siena+ con tarjeta (Stripe)
+
+Con Stripe, quien toca **Siena+ → Suscribirse** paga con tarjeta en la página de Stripe (Siena nunca ve la tarjeta) y, **cuando Stripe confirma el pago al servidor, su cuenta pasa sola a Siena+** hasta el final del periodo pagado; cada renovación lo extiende y, al cancelar, termina con el periodo. Sin las cuatro variables de abajo, todo sigue como antes (Siena+ solo con códigos o desde Usuarios).
+
+**Empieza siempre en modo prueba** (el interruptor «Modo de prueba» del panel de Stripe): no se cobra dinero real y la tarjeta de prueba es `4242 4242 4242 4242` (cualquier fecha futura y CVC).
+
+1. **Cuenta de Stripe** (stripe.com, México). Para cobrar de verdad tendrás que completar su verificación de negocio y cuenta bancaria; para probar no hace falta.
+2. **Producto y precios** (Catálogo de productos → Agregar producto): «Siena+» con dos precios recurrentes en **MXN**, uno **mensual** ($49) y otro **anual** ($399). Copia el identificador de cada uno (`price_…`). La app muestra los precios que tenga Stripe; si un precio no es en MXN o no tiene el periodo correcto, ese plan no se ofrece y el servidor lo avisa en su registro.
+3. **Llave de API** (Desarrolladores → Claves de API). Lo más seguro es una **clave restringida** (`rk_test_…`) con permiso de **escritura** en *Checkout Sessions* y *Customer portal*, y de **lectura** en *Subscriptions* y *Prices*; también sirve la clave secreta (`sk_test_…`). Es secreta: va solo en el `.env` del VPS (`chmod 600`), nunca en el repositorio, en capturas ni en mensajes.
+4. **Webhook** (Desarrolladores → Webhooks → Agregar endpoint): URL `https://siena.reymen.mx/api/auth/v1/billing/webhook` y los eventos `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated` y `customer.subscription.deleted`. Copia su **secreto de firma** (`whsec_…`): sin una firma válida, el servidor ignora cualquier llamada.
+5. **Portal del cliente** (Configuración → Facturación → Portal del cliente → Activar): permite cambiar la tarjeta, ver facturas y **cancelar** (déjalo en «al final del periodo de facturación»).
+6. En el `.env` del VPS agrega las cuatro variables (`.env.example` tiene la plantilla) y actualiza:
+
+   ```sh
+   cd /opt/siena && ./deploy/siena/update.sh
+   docker logs --tail 20 siena-relay | grep Pagos    # «Pagos con Stripe activos (modo prueba)»
+   ```
+   En la app, **Administración → Estado del servidor** debe decir «Pagos con tarjeta: Activos con Stripe».
+7. **Prueba** con una cuenta que no sea administradora: Siena+ → Suscribirse → paga con `4242…` → al volver verás «¡Gracias por suscribirte!» y el plan Siena+. En Stripe (Webhooks) cada evento debe salir con **200**. Prueba también Administrar suscripción → cancelar (Siena+ termina al final del periodo; si cancelas de inmediato desde el panel de Stripe, termina al instante).
+8. **Pasar a real:** repite los pasos 2 a 4 con el interruptor en modo real (producto, clave y webhook son **distintos** en cada modo), cambia las cuatro variables y actualiza: el registro debe decir «modo REAL». Haz una compra tuya y cancélala/reembólsala desde el panel de Stripe.
+
+Cómo se comporta:
+- **Nada se concede al volver de la página de pago**: solo el aviso firmado de Stripe cambia el plan (la pantalla espera unos segundos a que llegue).
+- Cada evento se procesa **una sola vez** y nunca hacia atrás en el tiempo; si algo falla a medias, Stripe reintenta durante días y el servidor lo procesa entonces.
+- Si falla una renovación, la persona conserva Siena+ hasta que termina lo ya pagado; si Stripe se rinde, termina.
+- Un reembolso o una disputa **no cancelan solos la suscripción**: cancélala en Stripe (eso envía `customer.subscription.deleted` y Siena+ termina).
+- Desde Usuarios no puedes pasar a «Gratis» ni eliminar a alguien que **paga con tarjeta** (seguirían cobrándole): cancela primero su suscripción en Stripe. Los regalos del administrador y los códigos se suman a lo que paga.
+- Siena guarda solo el identificador de cliente de Stripe y las fechas de la suscripción, y avisa por correo al activarse y al terminar.
+- **Facturas y fiscal:** Siena no emite CFDI. Los impuestos y las obligaciones fiscales de cobrar son tuyos (revisa con tu contador, y las tarifas vigentes de Stripe México).
+- Hoy es solo con **tarjeta y desde el navegador/PWA**. Si algún día se publica una app nativa en la App Store, las suscripciones digitales dentro de ella deberán usar las compras de Apple.
+
 ## 7. En el teléfono
 
 1. Abre `https://siena.reymen.mx` e inicia sesión.
