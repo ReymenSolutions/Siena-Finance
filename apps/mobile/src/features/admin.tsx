@@ -90,23 +90,33 @@ const compact = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(2)} 
 export function AiStatsRows() {
   const [stats, setStats] = useState<AiStats | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const load = () => {
-    authCall<AiStats>('/settings/ai-stats').then(
-      (r) => (setError(null), setStats(r)),
-      (e) => setError(errorMessage(e)),
-    );
-  };
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
-    load();
+    authCall<AiStats>('/settings/ai-stats').then(setStats, (e) => setError(errorMessage(e)));
   }, []);
-  if (error) return <Banner tone="negative">{error}</Banner>;
+  const load = () => {
+    setBusy(true);
+    authCall<AiStats>('/settings/ai-stats')
+      .then(
+        (r) => {
+          setError(null);
+          setStats(r);
+          toast({ message: 'Uso de IA actualizado' });
+        },
+        (e) => setError(errorMessage(e)),
+      )
+      .finally(() => setBusy(false));
+  };
+  if (error) return <ListItem title="No se pudo cargar el uso de IA" subtitle={`${error} Toca para reintentar.`} onPress={load} />;
   if (!stats) return <ListItem title="Uso de IA este mes" subtitle="Cargando…" />;
   const cost = stats.estimatedUsd == null ? (stats.calls > 0 ? 'costo no estimable para este modelo' : 'sin consultas todavía') : `≈ US$ ${stats.estimatedUsd.toFixed(2)}`;
   return (
     <>
       <ListItem
-        title="Uso de IA este mes"
+        title={busy ? 'Actualizando…' : 'Uso de IA este mes'}
         subtitle={`${stats.uses} usos de ${stats.accounts} ${stats.accounts === 1 ? 'cuenta' : 'cuentas'} · ${stats.calls} consultas a Anthropic · se reinicia el ${stats.resetsOn}`}
+        disabled={busy}
         onPress={load}
       />
       <ListItem
