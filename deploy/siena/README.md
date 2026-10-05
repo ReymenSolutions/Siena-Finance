@@ -247,7 +247,7 @@ O a mano, un cron diario:
 - En la app, **Administración → Estado del servidor** muestra el espacio libre en disco, las cuentas, los correos de las últimas 24 horas y lo que pesan las capturas de comentarios (se borran 7 días después de resolver el comentario, o a los 90 días).
 - Retención: 30 días (`SIENA_BACKUP_KEEP_DAYS`).
 - Copia fuera del VPS: `SIENA_BACKUP_OFFSITE_CMD='rclone copy "$1" remoto:siena-backups'` (o `scp`).
-- **Prueba de restauración (mensual)**: descarga el último respaldo a tu computadora y ejecuta `./deploy/siena/restore-check.sh ~/.config/siena/backup-key.txt siena-relay-….db.age`. Debe terminar con «RESTAURABLE: sí».
+- **Prueba de restauración (mensual)**: en el VPS, `./deploy/siena/restore-check.sh --ask` abre el respaldo más reciente con tu llave **privada** (la pegas en un campo oculto; no queda guardada en ningún lado) y debe terminar con «RESTAURABLE: sí». También acepta el archivo: `restore-check.sh --ask siena-relay-….db.age`. Sin Node en la máquina usa la imagen de Docker del relay.
 
 Tus datos financieros viven en tus dispositivos: respáldalos también desde la app (**Copia de seguridad** → Exportar) o con la sincronización cifrada.
 
