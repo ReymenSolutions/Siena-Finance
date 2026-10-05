@@ -49,6 +49,7 @@ export default function Terms() {
             'Lo básico de Siena es gratis. Siena+ es opcional: se paga con tarjeta, cada mes o cada año, en pesos mexicanos, y el pago lo procesa Stripe en su propia página. Siena no ve ni guarda los datos de tu tarjeta.',
             'La suscripción se renueva sola hasta que la canceles. Puedes cancelarla, cambiar tu tarjeta y ver tus facturas cuando quieras en Siena+ → Administrar suscripción. Al cancelar conservas Siena+ hasta el final del periodo que ya pagaste.',
             'También puedes pagar un periodo con Mercado Pago (tarjeta, OXXO, transferencia o saldo): un solo pago por un mes o un año, que no se renueva solo y se suma al tiempo de Siena+ que ya tengas. Mercado Pago tiene sus propios términos.',
+            'También hay un pago único: un año, o «de por vida» cuando está disponible. «De por vida» significa mientras Siena exista como servicio; si algún día se cierra, se avisará con anticipación para que exportes tu información.',
             'Si el precio cambia, el cambio no afecta el periodo que ya pagaste. Si tienes un problema con un cobro, escribe al contacto del final para revisarlo.',
           ],
         },

@@ -59,7 +59,7 @@ function useMoney(currency: string) {
 }
 
 /** Clean ticks (0 / 5k / 10k …) covering [min, max]. */
-function niceScale(min: number, max: number, count = 4): { lo: number; hi: number; ticks: number[] } {
+function niceScale(min: number, max: number, count = 4, integers = false): { lo: number; hi: number; ticks: number[] } {
   if (min === max) {
     const pad = Math.abs(max) || 100_00;
     min -= pad / 2;
@@ -67,7 +67,7 @@ function niceScale(min: number, max: number, count = 4): { lo: number; hi: numbe
   }
   const raw = (max - min) / (count - 1);
   const mag = 10 ** Math.floor(Math.log10(raw));
-  const step = ([1, 2, 2.5, 5, 10].find((m) => m * mag >= raw) ?? 10) * mag;
+  const step = (((integers ? [1, 2, 5, 10] : [1, 2, 2.5, 5, 10]).find((m) => m * mag >= raw) ?? 10) * mag);
   const lo = Math.floor(min / step) * step;
   const hi = Math.ceil(max / step) * step;
   const ticks: number[] = [];
@@ -304,22 +304,27 @@ export function ColumnChart({
   height = 150,
   accessibilityLabel,
   initial,
+  counts = false,
 }: {
+  /** `label` under the group (empty: none, for crowded axes); `long` in the readout. */
   groups: readonly { label: string; long: string; values: readonly bigint[] }[];
   series: readonly { label: string; color: string }[];
   currency: string;
   height?: number;
   accessibilityLabel: string;
   initial?: number;
+  /** The values are counts (people, orders), not money. */
+  counts?: boolean;
 }) {
   const p = usePalette();
   const c = chartColors(p);
   const compact = useCompact();
-  const money = useMoney(currency);
+  const moneyFmt = useMoney(currency);
+  const money = counts ? (v: bigint | null) => (v === null ? '—' : String(Number(v))) : moneyFmt;
   const [width, onLayout] = useWidth();
   const [sel, setSel] = useState<number>(initial ?? groups.length - 1);
   const max = Math.max(1, ...groups.flatMap((g) => g.values.map((v) => Math.max(0, Number(v)))));
-  const { hi, ticks } = niceScale(0, max);
+  const { hi, ticks } = niceScale(0, max, counts ? Math.min(4, max + 1) : 4, counts);
   const plotW = Math.max(1, width - PLOT_LEFT - 8);
   const band = plotW / Math.max(1, groups.length);
   const barW = Math.min(14, (band * 0.7 - 2 * (series.length - 1)) / series.length);
@@ -350,23 +355,25 @@ export function ColumnChart({
             ))}
             {ticks.map((t) => (
               <SvgText key={`t${t}`} x={PLOT_LEFT - 6} y={y(t) + 3.5} fontSize={10} fontFamily={AXIS_FONT} fill={p.textMuted} textAnchor="end">
-                {compact(t)}
+                {counts ? String(Math.round(t)) : compact(t)}
               </SvgText>
             ))}
             {sel >= 0 && sel < groups.length ? <Rect x={PLOT_LEFT + sel * band + 2} y={2} width={band - 4} height={height - 2} rx={6} fill={p.surface2} /> : null}
             {groups.map((grp, gi) => {
               const x0 = PLOT_LEFT + gi * band + (band - groupW) / 2;
               return (
-                <G key={grp.label}>
+                <G key={gi}>
                   {grp.values.map((v, si) => {
                     const n = Math.max(0, Number(v));
                     if (n === 0) return null;
                     const top = Math.min(base - 2, y(n));
                     return <Path key={si} d={columnPath(x0 + si * (barW + 2), top, barW, base)} fill={series[si]?.color} />;
                   })}
-                  <SvgText x={PLOT_LEFT + gi * band + band / 2} y={height + 14} fontSize={10} fontFamily={AXIS_FONT} fill={gi === sel ? p.text : p.textMuted} fontWeight={gi === sel ? '700' : '400'} textAnchor="middle">
-                    {grp.label}
-                  </SvgText>
+                  {grp.label ? (
+                    <SvgText x={PLOT_LEFT + gi * band + band / 2} y={height + 14} fontSize={10} fontFamily={AXIS_FONT} fill={gi === sel ? p.text : p.textMuted} fontWeight={gi === sel ? '700' : '400'} textAnchor="middle">
+                      {grp.label}
+                    </SvgText>
+                  ) : null}
                 </G>
               );
             })}
@@ -375,7 +382,7 @@ export function ColumnChart({
         {/* Hit targets: the whole band, not just the painted bars. */}
         <Row style={{ position: 'absolute', left: PLOT_LEFT, top: 0, width: plotW, height: height + AXIS_H }}>
           {groups.map((grp, gi) => (
-            <Pressable key={grp.label} style={{ flex: 1 }} accessibilityRole="button" accessibilityLabel={`Ver ${grp.long}`} onPress={() => setSel(gi)} />
+            <Pressable key={gi} style={{ flex: 1 }} accessibilityRole="button" accessibilityLabel={`Ver ${grp.long}`} onPress={() => setSel(gi)} />
           ))}
         </Row>
       </View>

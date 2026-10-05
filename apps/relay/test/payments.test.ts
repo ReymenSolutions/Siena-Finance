@@ -27,6 +27,7 @@ const CONFIG = { secretKey: 'sk_test_clavePrueba123', webhookSecret: WHSEC, pric
 function fakeStripe() {
   const state = {
     checkouts: [] as Record<string, unknown>[],
+    onces: [] as Record<string, unknown>[],
     portals: [] as Record<string, unknown>[],
     subscriptionCalls: 0,
     subscription: undefined as unknown,
@@ -40,6 +41,10 @@ function fakeStripe() {
     async checkout(p) {
       state.checkouts.push(p);
       return { url: 'https://checkout.stripe.com/c/pay/cs_test_1' };
+    },
+    async checkoutOnce(p) {
+      state.onces.push(p);
+      return { url: 'https://checkout.stripe.com/c/pay/cs_test_once' };
     },
     async portal(p) {
       state.portals.push(p);

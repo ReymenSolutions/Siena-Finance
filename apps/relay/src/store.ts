@@ -253,8 +253,29 @@ CREATE TABLE IF NOT EXISTS stripe_events (
 CREATE TABLE IF NOT EXISTS stripe_subscriptions (
   sub_id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,
-  last_event INTEGER NOT NULL
+  last_event INTEGER NOT NULL,
+  -- MONTH or YEAR, and what its last invoice charged (centavos): for the sales dashboard's recurring revenue.
+  term TEXT,
+  last_amount INTEGER
 );
+-- Every charge that gave Siena+ (src/sales.ts reads it): the money, not the days. One row per Stripe invoice,
+-- Stripe one-time checkout or Mercado Pago payment; a refund marks its row instead of deleting it.
+CREATE TABLE IF NOT EXISTS sales (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  provider TEXT NOT NULL CHECK (provider IN ('STRIPE', 'MERCADO_PAGO')),
+  mode TEXT NOT NULL CHECK (mode IN ('SUBSCRIPTION', 'ONE_TIME')),
+  term TEXT NOT NULL CHECK (term IN ('MONTH', 'YEAR', 'LIFETIME')),
+  -- MXN centavos.
+  amount INTEGER NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('PAID', 'REFUNDED')),
+  -- The provider's payment (Stripe payment_intent / invoice, Mercado Pago payment id): how a refund finds its sale.
+  ref TEXT,
+  at TEXT NOT NULL,
+  refunded_at TEXT
+);
+CREATE INDEX IF NOT EXISTS sales_at ON sales (at);
+CREATE INDEX IF NOT EXISTS sales_ref ON sales (ref);
 -- Group invitation links: one link for many people (a Facebook group), with a cap and an end date.
 -- The token is kept so the admin can copy the link again; it only creates accounts within its cap.
 CREATE TABLE IF NOT EXISTS group_invites (
@@ -500,6 +521,19 @@ export interface SubscriptionRow {
   canceled_at: string | null;
 }
 
+export interface SaleRow {
+  id: string;
+  user_id: string;
+  provider: 'STRIPE' | 'MERCADO_PAGO';
+  mode: 'SUBSCRIPTION' | 'ONE_TIME';
+  term: 'MONTH' | 'YEAR' | 'LIFETIME';
+  amount: number;
+  status: 'PAID' | 'REFUNDED';
+  ref: string | null;
+  at: string;
+  refunded_at: string | null;
+}
+
 export interface PromoCodeRow {
   code: string;
   days: number;
@@ -577,6 +611,8 @@ export class RelayStore {
     if (columns('users').length > 0 && !columns('users').includes('ai_blocked')) this.db.exec('ALTER TABLE users ADD COLUMN ai_blocked INTEGER NOT NULL DEFAULT 0');
     if (columns('users').length > 0 && !columns('users').includes('ai_cloud')) this.db.exec('ALTER TABLE users ADD COLUMN ai_cloud INTEGER NOT NULL DEFAULT 1');
     if (columns('users').length > 0 && !columns('users').includes('joined_via')) this.db.exec('ALTER TABLE users ADD COLUMN joined_via TEXT');
+    if (columns('stripe_subscriptions').length > 0 && !columns('stripe_subscriptions').includes('term')) this.db.exec('ALTER TABLE stripe_subscriptions ADD COLUMN term TEXT');
+    if (columns('stripe_subscriptions').length > 0 && !columns('stripe_subscriptions').includes('last_amount')) this.db.exec('ALTER TABLE stripe_subscriptions ADD COLUMN last_amount INTEGER');
     if (columns('users').length > 0 && !columns('users').includes('stripe_customer_id')) this.db.exec('ALTER TABLE users ADD COLUMN stripe_customer_id TEXT');
     // Accounts from before the tour already know Siena: only new ones get it.
     if (columns('users').length > 0 && !columns('users').includes('tour_done_at')) this.db.exec("ALTER TABLE users ADD COLUMN tour_done_at TEXT; UPDATE users SET tour_done_at = created_at;");
@@ -644,9 +680,82 @@ export class RelayStore {
     return this.db.prepare('SELECT * FROM subscriptions WHERE user_id = ? ORDER BY starts_on, created_at, rowid').all(userId) as unknown as SubscriptionRow[];
   }
 
+  /** Every Siena+ period of everyone, canceled ones too (the sales dashboard counts cancellations from them). */
+  allSubscriptions(): SubscriptionRow[] {
+    return this.db.prepare('SELECT * FROM subscriptions ORDER BY starts_on, created_at, rowid').all() as unknown as SubscriptionRow[];
+  }
+
   /** Active subscriptions of everyone (the admin's list). */
   activeSubscriptions(): SubscriptionRow[] {
     return this.db.prepare("SELECT * FROM subscriptions WHERE status = 'ACTIVE' ORDER BY starts_on, created_at, rowid").all() as unknown as SubscriptionRow[];
+  }
+
+  // --- Sales ledger (the money behind the days).
+
+  /** True when it was new; a repeated notice (the same payment) is not counted twice. */
+  recordSale(r: { id: string; userId: string; provider: SaleRow['provider']; mode: SaleRow['mode']; term: SaleRow['term']; amount: number; ref: string | null; at: string }): boolean {
+    return (
+      Number(
+        this.db
+          .prepare("INSERT OR IGNORE INTO sales (id, user_id, provider, mode, term, amount, status, ref, at) VALUES (?, ?, ?, ?, ?, ?, 'PAID', ?, ?)")
+          .run(r.id, r.userId, r.provider, r.mode, r.term, r.amount, r.ref, r.at).changes,
+      ) > 0
+    );
+  }
+
+  deleteSale(id: string): void {
+    this.db.prepare('DELETE FROM sales WHERE id = ?').run(id);
+  }
+
+  /** A sale found by what the provider calls it (a refund names the payment, not our id). */
+  saleByRef(ref: string): SaleRow | undefined {
+    return this.db.prepare("SELECT * FROM sales WHERE ref = ? AND status = 'PAID' ORDER BY at DESC LIMIT 1").get(ref) as SaleRow | undefined;
+  }
+
+  markSaleRefunded(id: string, at: string): boolean {
+    return Number(this.db.prepare("UPDATE sales SET status = 'REFUNDED', refunded_at = ? WHERE id = ? AND status = 'PAID'").run(at, id).changes) > 0;
+  }
+
+  /** Sales made (or refunded) since a moment, oldest first: the dashboard works on them in memory. */
+  salesSince(since: string): SaleRow[] {
+    return this.db.prepare('SELECT * FROM sales WHERE at >= ? OR refunded_at >= ? ORDER BY at').all(since, since) as unknown as SaleRow[];
+  }
+
+  recentSales(limit: number): SaleRow[] {
+    return this.db.prepare('SELECT * FROM sales ORDER BY at DESC LIMIT ?').all(limit) as unknown as SaleRow[];
+  }
+
+  /** When each paying person first paid (refunded or not): «new customers». */
+  firstSales(): Map<string, string> {
+    const rows = this.db.prepare('SELECT user_id, MIN(at) AS at FROM sales GROUP BY user_id').all() as { user_id: string; at: string }[];
+    return new Map(rows.map((r) => [r.user_id, r.at]));
+  }
+
+  /** Recurring subscriptions running now with what they pay each period (monthly recurring revenue). */
+  activeStripeTerms(today: string): { sub_id: string; user_id: string; term: string | null; last_amount: number | null }[] {
+    return this.db
+      .prepare(
+        `SELECT ss.sub_id, ss.user_id, ss.term, ss.last_amount FROM stripe_subscriptions ss
+         JOIN subscriptions s ON s.source = 'STRIPE' AND s.external_ref = ss.sub_id AND s.status = 'ACTIVE' AND (s.ends_on IS NULL OR s.ends_on >= ?)`,
+      )
+      .all(today) as unknown as { sub_id: string; user_id: string; term: string | null; last_amount: number | null }[];
+  }
+
+  /** What a subscription's invoice charged, remembered on it. */
+  setStripeSubscriptionAmount(subId: string, amount: number, term: string | null): void {
+    this.db.prepare('UPDATE stripe_subscriptions SET last_amount = ?, term = COALESCE(?, term) WHERE sub_id = ?').run(amount, term, subId);
+  }
+
+  stripeSubscriptionInfo(subId: string): { user_id: string; term: string | null } | undefined {
+    return this.db.prepare('SELECT user_id, term FROM stripe_subscriptions WHERE sub_id = ?').get(subId) as { user_id: string; term: string | null } | undefined;
+  }
+
+  /** Takes back the days a one-time payment gave (a refund), found by the reference its subscription row carries. */
+  cancelSubscriptionByRef(source: SubscriptionRow['source'], ref: string, at: string): string | undefined {
+    const row = this.db.prepare("SELECT id, user_id FROM subscriptions WHERE source = ? AND external_ref = ? AND status = 'ACTIVE'").get(source, ref) as { id: string; user_id: string } | undefined;
+    if (!row) return undefined;
+    this.db.prepare("UPDATE subscriptions SET status = 'CANCELED', canceled_at = ? WHERE id = ?").run(at, row.id);
+    return row.user_id;
   }
 
   // --- Mercado Pago.
@@ -687,7 +796,7 @@ export class RelayStore {
   /** The Stripe subscription row of an account that is still running, if any. */
   activeStripeSubscription(userId: string, today: string): SubscriptionRow | undefined {
     return this.db
-      .prepare("SELECT * FROM subscriptions WHERE user_id = ? AND source = 'STRIPE' AND status = 'ACTIVE' AND (ends_on IS NULL OR ends_on >= ?) ORDER BY created_at DESC LIMIT 1")
+      .prepare("SELECT * FROM subscriptions WHERE user_id = ? AND source = 'STRIPE' AND external_ref LIKE 'sub!_%' ESCAPE '!' AND status = 'ACTIVE' AND (ends_on IS NULL OR ends_on >= ?) ORDER BY created_at DESC LIMIT 1")
       .get(userId, today) as SubscriptionRow | undefined;
   }
 
@@ -695,12 +804,14 @@ export class RelayStore {
    * Siena+ for a Stripe subscription: created on the first payment, and its end moved on each renewal.
    * Events older than one already applied are ignored. Returns false when ignored.
    */
-  applyStripeSubscription(s: { subId: string; userId: string; endsOn: string; eventCreated: number; at: string }): boolean {
+  applyStripeSubscription(s: { subId: string; userId: string; endsOn: string; eventCreated: number; at: string; term?: 'MONTH' | 'YEAR' | null }): boolean {
     const seen = this.db.prepare('SELECT last_event FROM stripe_subscriptions WHERE sub_id = ?').get(s.subId) as { last_event: number } | undefined;
     if (seen && s.eventCreated < seen.last_event) return false;
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      this.db.prepare('INSERT INTO stripe_subscriptions (sub_id, user_id, last_event) VALUES (?, ?, ?) ON CONFLICT (sub_id) DO UPDATE SET last_event = excluded.last_event').run(s.subId, s.userId, s.eventCreated);
+      this.db
+        .prepare('INSERT INTO stripe_subscriptions (sub_id, user_id, last_event, term) VALUES (?, ?, ?, ?) ON CONFLICT (sub_id) DO UPDATE SET last_event = excluded.last_event, term = COALESCE(excluded.term, stripe_subscriptions.term)')
+        .run(s.subId, s.userId, s.eventCreated, s.term ?? null);
       const row = this.db.prepare("SELECT id FROM subscriptions WHERE source = 'STRIPE' AND external_ref = ?").get(s.subId) as { id: string } | undefined;
       if (row) {
         this.db.prepare("UPDATE subscriptions SET status = 'ACTIVE', ends_on = ?, canceled_at = NULL WHERE id = ?").run(s.endsOn, row.id);

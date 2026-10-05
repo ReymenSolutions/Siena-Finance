@@ -119,19 +119,29 @@ export function grantFromPromo(store: RelayStore, userId: string, code: string, 
 }
 
 /**
- * A paid period bought once (Mercado Pago): `days` counted from today, or from the day after the Siena+ the
- * person already has ends, so paying early never wastes days. It is always recorded: someone with Siena+ and no
- * end (an admin's gift) simply has it start today and run in parallel.
+ * A paid period bought once (Mercado Pago or a Stripe one-time payment): `days` counted from today, or from the day
+ * after the Siena+ the person already has ends, so paying early never wastes days. `days` null is «de por vida»: no
+ * end. It is always recorded: someone with Siena+ and no end (an admin's gift) simply has it start today and run in
+ * parallel.
  */
-export function grantFromPayment(store: RelayStore, userId: string, source: 'MERCADO_PAGO', paymentId: string, days: number, at: string): { until: string } {
+export function grantFromPayment(store: RelayStore, userId: string, source: 'MERCADO_PAGO' | 'STRIPE', paymentRef: string, days: number | null, at: string): { until: string | null } {
   const today = at.slice(0, 10);
   const c = coverage(store, userId, today);
-  const chain = c.plan === 'PLUS' && c.until !== null;
+  const chain = days !== null && c.plan === 'PLUS' && c.until !== null;
   const startsOn = chain ? addDays(c.until!, 1) : today;
-  const until = addDays(startsOn, days - 1);
-  store.insertSubscription({ id: randomUUID(), userId, source, startsOn, endsOn: until, externalRef: paymentId, createdBy: null, at });
+  const until = days === null ? null : addDays(startsOn, days - 1);
+  store.insertSubscription({ id: randomUUID(), userId, source, startsOn, endsOn: until, externalRef: paymentRef, createdBy: null, at });
   store.audit('SUBSCRIPTION_GRANTED', at, { userId });
   return { until };
+}
+
+/** What a one-time purchase buys, and what it costs (MXN). `lifetime` is offered only when the server sets its price. */
+export type OneTimeTerm = 'monthly' | 'annual' | 'lifetime';
+export const ONE_TIME_DAYS: Record<OneTimeTerm, number | null> = { monthly: 30, annual: 365, lifetime: null };
+export const TERM_OF: Record<OneTimeTerm, 'MONTH' | 'YEAR' | 'LIFETIME'> = { monthly: 'MONTH', annual: 'YEAR', lifetime: 'LIFETIME' };
+export function oneTimePrice(term: OneTimeTerm, lifetimePrice: number | null): number | null {
+  if (term === 'lifetime') return lifetimePrice;
+  return PLANS.PLUS.prices![term === 'monthly' ? 'monthly' : 'annual'];
 }
 
 /** For the admin: an account's Siena+ history, newest first. */

@@ -59,6 +59,8 @@ services:
       # Cobros de Siena+ con Mercado Pago (un pago por periodo: tarjeta, OXXO, SPEI). Las dos o ninguna. Ver README «Cobros».
       SIENA_MP_ACCESS_TOKEN: ${SIENA_MP_ACCESS_TOKEN:-}
       SIENA_MP_WEBHOOK_SECRET: ${SIENA_MP_WEBHOOK_SECRET:-}
+      # Precio (MXN, entero) del «pago único de por vida». Vacío: esa opción no se ofrece.
+      SIENA_PRICE_LIFETIME: ${SIENA_PRICE_LIFETIME:-}
       SIENA_TIMEZONE: ${SIENA_TIMEZONE:-America/Mexico_City}
       # 0 desactiva la revisión de contraseñas filtradas (Have I Been Pwned, sin enviar la contraseña).
       SIENA_PASSWORD_BREACH_CHECK: ${SIENA_PASSWORD_BREACH_CHECK:-1}

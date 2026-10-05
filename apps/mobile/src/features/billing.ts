@@ -13,21 +13,27 @@ export interface BillingInfo {
   readonly canManage: boolean;
   /** How it can be paid: by card with Stripe (renews by itself) and/or Mercado Pago (card, OXXO, SPEI; one period at a time). */
   readonly methods?: { readonly card: boolean; readonly mercadopago: boolean };
+  /** Paying once (no renewal): a month, a year or, when the server sets its price, for life. */
+  readonly oneTime?: {
+    readonly available: boolean;
+    readonly prices: { readonly monthly: Price; readonly annual: Price; readonly lifetime: Price | null };
+    readonly methods: { readonly card: boolean; readonly mercadopago: boolean };
+  };
 }
-interface Price {
+export interface Price {
   readonly amount: number;
   readonly currency: string;
 }
 
-export type BillingInterval = 'monthly' | 'annual';
+export type BillingInterval = 'monthly' | 'annual' | 'lifetime';
 export type BillingMethod = 'card' | 'mercadopago';
 
 /** A server without payments (or an older one) just says «no»: the screen falls back to promo codes. */
 export const billingInfo = (): Promise<BillingInfo | null> => authCall<BillingInfo>('/billing').catch(() => null);
 
 /** Opens the payment page (Stripe or Mercado Pago). Nothing is granted here: the plan changes when the provider confirms the payment to the server. */
-export async function startCheckout(interval: BillingInterval, method: BillingMethod = 'card'): Promise<void> {
-  const { url } = await authCall<{ url: string }>('/billing/checkout', { method: 'POST', body: { interval, method } });
+export async function startCheckout(interval: BillingInterval, method: BillingMethod = 'card', renew = method === 'card'): Promise<void> {
+  const { url } = await authCall<{ url: string }>('/billing/checkout', { method: 'POST', body: { interval, method, renew } });
   await goTo(url);
 }
 

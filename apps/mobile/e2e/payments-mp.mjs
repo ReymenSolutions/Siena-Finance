@@ -40,15 +40,19 @@ export default async function ({ page, shot, base, newDevice }) {
 
   // Siena+ with only Mercado Pago on: the server's prices and one button per period.
   await ana.goto(`${base}/siena-plus`, { waitUntil: 'networkidle' }); await wait(ana, 2500);
-  await expectText(ana, '$399', 'precio anual');
-  await expectText(ana, 'Pagar 1 año con Mercado Pago', 'botón del plan anual');
-  await expectText(ana, 'sin renovación automática', 'aviso de que no se renueva solo');
+  await expectText(ana, 'Pago mensual', 'la opción de pago mensual');
+  await expectText(ana, 'Pago único', 'la opción de pago único');
+  if ((await text(ana)).includes('Suscripción')) throw new Error('sin Stripe no debería ofrecerse una suscripción que se renueva sola');
+  await expectText(ana, '$49', 'precio del pago mensual');
+  await expectText(ana, 'Pagar con Mercado Pago', 'botón de Mercado Pago');
+  await expectText(ana, 'no se renueva', 'aviso de que no se renueva solo');
   await shot('mp1-plus', ana);
+  await ana.getByRole('tab', { name: 'Pago único' }).click(); await wait(ana, 500);
+  await expectText(ana, '$399', 'precio del pago único de un año');
+  await ana.getByRole('tab', { name: 'Pago mensual' }).click(); await wait(ana, 500);
 
   // 1 month, paid at OXXO: pending, nothing is given yet.
-  await ana.getByRole('tab', { name: 'Mensual' }).first().click().catch(async () => click(ana, 'Mensual', { exact: true }));
-  await wait(ana, 500);
-  await click(ana, 'Pagar 1 mes con Mercado Pago', { wait: 2500 });
+  await click(ana, 'Pagar con Mercado Pago', { wait: 2500 });
   await expectText(ana, 'Mercado Pago Checkout Pro (simulado)', 'la página de pago');
   await expectText(ana, '$49 MXN', 'el monto del plan mensual llegó a Mercado Pago');
   await shot('mp2-checkout', ana);
@@ -72,9 +76,7 @@ export default async function ({ page, shot, base, newDevice }) {
   await shot('mp4-active', ana);
 
   // 1 more month, by card: it starts after the first one (the short date has no year, so a month shows it).
-  await ana.getByRole('tab', { name: 'Mensual' }).first().click().catch(async () => click(ana, 'Mensual', { exact: true }));
-  await wait(ana, 500);
-  await click(ana, 'Pagar 1 mes con Mercado Pago', { wait: 2500 });
+  await click(ana, 'Pagar con Mercado Pago', { wait: 2500 });
   await ana.getByRole('button', { name: 'Pagar con tarjeta' }).click();
   await ana.waitForURL((u) => u.pathname.startsWith('/siena-plus'), { timeout: 15000 });
   await wait(ana, 5000);

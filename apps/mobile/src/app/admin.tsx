@@ -151,6 +151,8 @@ export default function Admin() {
 
       <SectionTitle title="Siena+" />
       <Card>
+        <ListItem title="Ventas" subtitle="Ingresos, suscripciones, clientes nuevos, reembolsos y últimos pagos" leading={<Icon name="chart" color={p.accentInk} />} onPress={() => router.push('/sales' as never)} />
+        <Divider />
         <ListItem title="Códigos promocionales" subtitle="Regala días de Siena+ con un código" leading={<Icon name="spark" color={p.accentInk} />} onPress={() => router.push('/promo-codes' as never)} />
         <Divider />
         <ListItem title="Cómo lo ven los usuarios" subtitle="La pantalla de Siena+ con planes y precios" leading={<Icon name="spark" color={p.accentInk} />} onPress={() => router.push('/siena-plus' as never)} />

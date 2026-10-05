@@ -4,7 +4,7 @@ import { ACCOUNT_TABLES, checkAccountRow, formatMoneyLabel, isDomainError, parse
 import { z } from 'zod';
 import type { AiEngine } from './ai';
 import { AI_COSTS, aiPaused, monthKey, quotas, resetsOn, setAiPaused, setQuotas, usageOf } from './ai-quota';
-import { entitlementsOf, publicSubscription } from './billing';
+import { entitlementsOf, PLANS, publicSubscription } from './billing';
 import { AiRefusal } from './ai';
 import { createPromo, PromoError, publicPromo, redeemPromo } from './promo';
 import { RateLimiter } from './rate-limit';
@@ -14,6 +14,7 @@ import { renderMail } from './mail-template';
 import { createPayments, PaymentError } from './payments';
 import type { StripeClient, StripeConfig } from './stripe';
 import { createMercadoPago } from './mp-payments';
+import { salesDashboard } from './sales';
 import type { MercadoPagoClient, MercadoPagoConfig } from './mercadopago';
 import { openSecret, sealSecret } from './accounts';
 import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse } from '@simplewebauthn/server';
@@ -58,6 +59,8 @@ export interface RelayOptions {
   readonly stripeFetch?: typeof fetch;
   /** Siena+ paid once with Mercado Pago (card, OXXO, SPEI). Without it that option is not offered. */
   readonly mercadoPago?: MercadoPagoConfig;
+  /** MXN price of paying once for Siena+ for life (both providers); not set: that option is not offered. */
+  readonly lifetimePrice?: number;
   /** Tests: a fake Mercado Pago. */
   readonly mpClient?: MercadoPagoClient;
   readonly mpFetch?: typeof fetch;
@@ -372,6 +375,24 @@ export function createRelay(options: RelayOptions) {
     secretKey: options.secretKey ?? null,
     breachCheck: !!options.breachCheck,
   });
+  /** «Recibimos tu pago» for a one-time purchase (Mercado Pago or a card): `until` null is for life. */
+  const paidMail = (user: UserRow, until: string | null, interval: 'monthly' | 'annual' | 'lifetime') => {
+    if (!sendMail || !/@/.test(user.email)) return;
+    const { text, html } = renderMail(
+      {
+        title: '¡Gracias por tu pago!',
+        paragraphs: [
+          until === null
+            ? `Hola ${user.name}: recibimos tu pago único y Siena+ ya está activo en tu cuenta, de por vida.`
+            : `Hola ${user.name}: recibimos tu pago de Siena+ (${interval === 'monthly' ? '1 mes' : '1 año'}) y ya está activo en tu cuenta hasta el ${until}.`,
+          until === null ? 'No necesitas volver a pagar.' : 'Este pago no se renueva solo. Cuando quieras seguir, vuelve a pagar desde Siena+ en la app: el nuevo periodo se suma al tiempo que te quede.',
+        ],
+        button: { label: 'Abrir Siena', url: options.publicOrigin ?? '' },
+      },
+      options.publicOrigin,
+    );
+    void sendMail({ to: user.email, subject: 'Siena+: recibimos tu pago', text, html }).catch(() => undefined);
+  };
   const mercadoPago = createMercadoPago({
     store,
     config: options.mercadoPago ?? null,
@@ -379,21 +400,8 @@ export function createRelay(options: RelayOptions) {
     now,
     ...(options.mpClient ? { client: options.mpClient } : {}),
     ...(options.mpFetch ? { fetchImpl: options.mpFetch } : {}),
-    notify: (user, until, interval) => {
-      if (!sendMail || !/@/.test(user.email)) return;
-      const { text, html } = renderMail(
-        {
-          title: '¡Gracias por tu pago!',
-          paragraphs: [
-            `Hola ${user.name}: recibimos tu pago de Siena+ (${interval === 'monthly' ? '1 mes' : '1 año'}) y ya está activo en tu cuenta hasta el ${until}.`,
-            'Este pago no se renueva solo. Cuando quieras seguir, vuelve a pagar desde Siena+ en la app: el nuevo periodo se suma al tiempo que te quede.',
-          ],
-          button: { label: 'Abrir Siena', url: options.publicOrigin ?? '' },
-        },
-        options.publicOrigin,
-      );
-      void sendMail({ to: user.email, subject: 'Siena+: recibimos tu pago', text, html }).catch(() => undefined);
-    },
+    lifetimePrice: options.lifetimePrice ?? null,
+    notify: paidMail,
   });
   const payments = createPayments({
     store,
@@ -402,6 +410,8 @@ export function createRelay(options: RelayOptions) {
     now,
     ...(options.stripeClient ? { client: options.stripeClient } : {}),
     ...(options.stripeFetch ? { fetchImpl: options.stripeFetch } : {}),
+    lifetimePrice: options.lifetimePrice ?? null,
+    notifyOnce: paidMail,
     // «Gracias por suscribirte» / «Tu Siena+ terminó»: best effort, never blocks the webhook.
     notify: (user, kind) => {
       if (!sendMail || !/@/.test(user.email)) return;
@@ -1028,16 +1038,40 @@ export function createRelay(options: RelayOptions) {
           // The card's prices are Stripe's; with only Mercado Pago, Siena's own.
           prices: card.available ? card.prices : mp.available ? mp.prices : card.prices,
           methods: { card: card.available, mercadopago: mp.available },
+          // Paying once (no renewal): a month, a year, or for life when the server sets that price.
+          oneTime: {
+            available: payments.available || mp.available,
+            prices: {
+              monthly: { amount: PLANS.PLUS.prices!.monthly, currency: 'MXN' },
+              annual: { amount: PLANS.PLUS.prices!.annual, currency: 'MXN' },
+              lifetime: options.lifetimePrice ? { amount: options.lifetimePrice, currency: 'MXN' } : null,
+            },
+            methods: { card: payments.available, mercadopago: mp.available },
+          },
         });
       }
       if (path === `${AUTH}/billing/checkout` && method === 'POST') {
-        const b = parse(z.object({ interval: z.enum(['monthly', 'annual']), method: z.enum(['card', 'mercadopago']).default('card') }), await readJson(req));
+        // interval: what is bought. method: «card» (Stripe) or «mercadopago». renew (card only, default yes): a subscription
+        // that renews by itself; renew false is a single payment (a month, a year or, if offered, for life).
+        const b = parse(z.object({ interval: z.enum(['monthly', 'annual', 'lifetime']), method: z.enum(['card', 'mercadopago']).default('card'), renew: z.boolean().optional() }), await readJson(req));
         if (!limiter.allow(`checkout:${me.id}`, 20, 3_600_000)) throw new HttpError(429, 'rate_limited', 'Demasiados intentos. Intenta más tarde.');
-        return send(res, 200, b.method === 'mercadopago' ? await mercadoPago.checkout(me, b.interval) : await payments.checkout(me, b.interval));
+        if (b.method === 'mercadopago') return send(res, 200, await mercadoPago.checkout(me, b.interval));
+        if (b.renew ?? true) {
+          if (b.interval === 'lifetime') throw new HttpError(400, 'invalid_payload', 'Una suscripción no puede ser de por vida.');
+          return send(res, 200, await payments.checkout(me, b.interval));
+        }
+        return send(res, 200, await payments.checkoutOnce(me, b.interval));
       }
       if (path === `${AUTH}/billing/portal` && method === 'POST') return send(res, 200, await payments.portal(me));
       // --- Administration: only admins, and never across the data itself (it stays encrypted per user).
       if (me.role !== 'ADMIN') throw new HttpError(403, 'forbidden', 'Solo un administrador puede hacer esto');
+      // The sales dashboard: money in and out, recurring revenue, new and leaving customers. Only counts and names the
+      // administrator already sees in Usuarios; nobody's finances.
+      if (path === `${AUTH}/billing/sales` && method === 'GET') {
+        const raw = Number(url.searchParams.get('days') ?? 28);
+        const days = Number.isInteger(raw) ? Math.min(90, Math.max(7, raw)) : 28;
+        return send(res, 200, salesDashboard(store, now(), timeZone, days));
+      }
       if (path === `${AUTH}/server-status` && method === 'GET') {
         const day = new Date(now().getTime() - 86_400_000).toISOString();
         const week = new Date(now().getTime() - 7 * 86_400_000).toISOString();

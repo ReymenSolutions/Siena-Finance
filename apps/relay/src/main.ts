@@ -132,6 +132,17 @@ if (mpEnv.accessToken || mpEnv.webhookSecret) {
   mercadoPago = { accessToken: mpEnv.accessToken, webhookSecret: mpEnv.webhookSecret };
   process.stdout.write(`Pagos con Mercado Pago activos (modo ${mpEnv.accessToken.startsWith('TEST-') ? 'prueba' : 'REAL'}).\n`);
 }
+// «Pago único de por vida»: the price (MXN, a whole number) you choose; not set, that option is not offered.
+const lifetimeRaw = process.env.SIENA_PRICE_LIFETIME?.trim() ?? '';
+let lifetimePrice: number | undefined;
+if (lifetimeRaw) {
+  const n = Number(lifetimeRaw);
+  if (!Number.isInteger(n) || n < 1 || n > 100_000) {
+    console.error('SIENA_PRICE_LIFETIME debe ser un número entero de pesos entre 1 y 100000 (por ejemplo 1499), o déjalo vacío.');
+    process.exit(1);
+  }
+  lifetimePrice = n;
+}
 if (production && !publicOrigin) {
   console.error('SIENA_PUBLIC_ORIGIN es obligatorio en producción (los enlaces de los correos lo usan).');
   process.exit(1);
@@ -166,6 +177,7 @@ const handle = createRelay({
   dataDir: dirname(process.env.SIENA_RELAY_DB ?? '/data/relay.db'),
   ...(stripe ? { stripe } : {}),
   ...(mercadoPago ? { mercadoPago } : {}),
+  ...(lifetimePrice ? { lifetimePrice } : {}),
   secretKey,
   breachCheck: process.env.SIENA_PASSWORD_BREACH_CHECK !== '0',
   // The month of the AI allowance (TZ of the server's people; the container runs in UTC).

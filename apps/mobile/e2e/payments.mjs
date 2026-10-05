@@ -42,15 +42,17 @@ export default async function ({ page, shot, base, newDevice }) {
   await ana.goto(`${base}/siena-plus`, { waitUntil: 'networkidle' }); await wait(ana, 2500);
   await expectText(ana, '$399', 'precio anual del servidor');
   await expectText(ana, 'Siena no ve ni guarda los datos de tu tarjeta', 'aviso de Stripe');
-  if (await ana.getByRole('button', { name: 'Suscribirse', exact: true }).isDisabled()) throw new Error('Suscribirse debería estar activo');
+  await expectText(ana, 'Suscripción', 'la opción de suscripción');
+  await expectText(ana, 'Pago único', 'la opción de pago único');
+  if (await ana.getByRole('button', { name: 'Suscribirme con tarjeta', exact: true }).isDisabled()) throw new Error('Suscribirme con tarjeta debería estar activo');
   await shot('pay1-plus', ana);
 
   // Subscribes (monthly): Stripe's page, «pays», and comes back.
-  await ana.getByRole('tab', { name: 'Mensual' }).first().click().catch(async () => click(ana, 'Mensual', { exact: true }));
+  await ana.getByRole('tab', { name: 'Mensual', exact: true }).click();
   await wait(ana, 500);
-  await click(ana, 'Suscribirse', { exact: true, wait: 2500 });
+  await click(ana, 'Suscribirme con tarjeta', { exact: true, wait: 2500 });
   await expectText(ana, 'Stripe Checkout (simulado)', 'la página de pago de Stripe');
-  await expectText(ana, 'mensual · $49.00 MXN', 'el plan elegido llegó a Stripe');
+  await expectText(ana, 'Suscripción · Siena+ mensual · $49.00 MXN', 'el plan elegido llegó a Stripe');
   await shot('pay2-stripe', ana);
   await ana.getByRole('button', { name: 'Pagar' }).click();
   await ana.waitForURL((u) => u.pathname.startsWith('/siena-plus'), { timeout: 15000 });

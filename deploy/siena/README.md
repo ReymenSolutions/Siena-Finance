@@ -253,14 +253,21 @@ Tus datos financieros viven en tus dispositivos: respáldalos también desde la 
 
 ## 6b. Cobros de Siena+ con tarjeta (Stripe)
 
-Con Stripe, quien toca **Siena+ → Suscribirse** paga con tarjeta en la página de Stripe (Siena nunca ve la tarjeta) y, **cuando Stripe confirma el pago al servidor, su cuenta pasa sola a Siena+** hasta el final del periodo pagado; cada renovación lo extiende y, al cancelar, termina con el periodo. Sin las cuatro variables de abajo, todo sigue como antes (Siena+ solo con códigos o desde Usuarios).
+**Tres formas de comprar Siena+** (la pantalla muestra solo las que tu servidor puede cobrar):
+- **Suscripción** (tarjeta con Stripe): $49 al mes o $399 al año, **se renueva sola**.
+- **Pago mensual**: **un mes** por un solo pago ($49), sin renovar (tarjeta con Stripe o Mercado Pago).
+- **Pago único**: **un año** por un solo pago ($399) o **de por vida** si defines su precio con `SIENA_PRICE_LIFETIME` (por ejemplo `1499`; vacío: no se ofrece). Los pagos únicos se suman después del Siena+ que la persona ya tenga; «de por vida» deja Siena+ sin fecha de fin.
+
+En **Administración → Ventas** ves el tablero: ingresos (netos de reembolsos) contra el periodo anterior, ingreso recurrente al mes, cuántas personas pagan, clientes y cuentas nuevas, reembolsos, bajas, conversión, gráficas por día, qué se vende, por dónde se paga y los últimos pagos. Cada cobro se guarda como una venta (monto y estado): lo que cobró el proveedor, **sin descontar comisiones ni impuestos**. El tablero empieza a contar desde que lo actualizas: lo anterior no se reconstruye.
+
+Con Stripe, quien toca **Siena+ → Suscribirme con tarjeta** paga con tarjeta en la página de Stripe (Siena nunca ve la tarjeta) y, **cuando Stripe confirma el pago al servidor, su cuenta pasa sola a Siena+** hasta el final del periodo pagado; cada renovación lo extiende y, al cancelar, termina con el periodo. Sin las cuatro variables de abajo, todo sigue como antes (Siena+ solo con códigos o desde Usuarios).
 
 **Empieza siempre en modo prueba** (el interruptor «Modo de prueba» del panel de Stripe): no se cobra dinero real y la tarjeta de prueba es `4242 4242 4242 4242` (cualquier fecha futura y CVC).
 
 1. **Cuenta de Stripe** (stripe.com, México). Para cobrar de verdad tendrás que completar su verificación de negocio y cuenta bancaria; para probar no hace falta.
 2. **Producto y precios** (Catálogo de productos → Agregar producto): «Siena+» con dos precios recurrentes en **MXN**, uno **mensual** ($49) y otro **anual** ($399). Copia el identificador de cada uno (`price_…`). La app muestra los precios que tenga Stripe; si un precio no es en MXN o no tiene el periodo correcto, ese plan no se ofrece y el servidor lo avisa en su registro.
 3. **Llave de API** (Desarrolladores → Claves de API). Lo más seguro es una **clave restringida** (`rk_test_…`) con permiso de **escritura** en *Checkout Sessions* y *Customer portal*, y de **lectura** en *Subscriptions* y *Prices*; también sirve la clave secreta (`sk_test_…`). Es secreta: va solo en el `.env` del VPS (`chmod 600`), nunca en el repositorio, en capturas ni en mensajes.
-4. **Webhook** (Desarrolladores → Webhooks → Agregar endpoint): URL `https://siena.reymen.mx/api/auth/v1/billing/webhook` y los eventos `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated` y `customer.subscription.deleted`. Copia su **secreto de firma** (`whsec_…`): sin una firma válida, el servidor ignora cualquier llamada.
+4. **Webhook** (Desarrolladores → Webhooks → Agregar endpoint): URL `https://siena.reymen.mx/api/auth/v1/billing/webhook` y los eventos `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid` y `charge.refunded` (los dos últimos alimentan el tablero de ventas y los reembolsos). Copia su **secreto de firma** (`whsec_…`): sin una firma válida, el servidor ignora cualquier llamada.
 5. **Portal del cliente** (Configuración → Facturación → Portal del cliente → Activar): permite cambiar la tarjeta, ver facturas y **cancelar** (déjalo en «al final del periodo de facturación»).
 6. En el `.env` del VPS agrega las cuatro variables (`.env.example` tiene la plantilla) y actualiza:
 
@@ -276,7 +283,7 @@ Cómo se comporta:
 - **Nada se concede al volver de la página de pago**: solo el aviso firmado de Stripe cambia el plan (la pantalla espera unos segundos a que llegue).
 - Cada evento se procesa **una sola vez** y nunca hacia atrás en el tiempo; si algo falla a medias, Stripe reintenta durante días y el servidor lo procesa entonces.
 - Si falla una renovación, la persona conserva Siena+ hasta que termina lo ya pagado; si Stripe se rinde, termina.
-- Un reembolso o una disputa **no cancelan solos la suscripción**: cancélala en Stripe (eso envía `customer.subscription.deleted` y Siena+ termina).
+- Un **reembolso total** de un pago único (un mes, un año o de por vida) **quita sus días solo** y lo marca en Ventas; el de una **suscripción** solo se marca en Ventas: cancélala además en Stripe (eso envía `customer.subscription.deleted` y Siena+ termina). Una disputa no cancela nada sola.
 - Desde Usuarios no puedes pasar a «Gratis» ni eliminar a alguien que **paga con tarjeta** (seguirían cobrándole): cancela primero su suscripción en Stripe. Los regalos del administrador y los códigos se suman a lo que paga.
 - Siena guarda solo el identificador de cliente de Stripe y las fechas de la suscripción, y avisa por correo al activarse y al terminar.
 - **Facturas y fiscal:** Siena no emite CFDI. Los impuestos y las obligaciones fiscales de cobrar son tuyos (revisa con tu contador, y las tarifas vigentes de Stripe México).
@@ -284,7 +291,7 @@ Cómo se comporta:
 
 ### Mercado Pago (un pago por periodo)
 
-Es el complemento para quien no usa tarjeta o prefiere **OXXO, transferencia (SPEI) o saldo de Mercado Pago**. Cada pago compra **1 mes ($49) o 1 año ($399)** de Siena+, **no se renueva solo** y se **suma después del Siena+ que la persona ya tenga**. Si activas también Stripe, la persona elige; si solo activas este, es la única opción. Mantén los precios de Stripe iguales a los de Siena (49 y 399) para que las dos opciones muestren lo mismo.
+Es el complemento para quien no usa tarjeta o prefiere **OXXO, transferencia (SPEI) o saldo de Mercado Pago**. Cada pago compra **1 mes ($49), 1 año ($399) o de por vida** (si defines `SIENA_PRICE_LIFETIME`) de Siena+, **no se renueva solo** y se **suma después del Siena+ que la persona ya tenga**. Si activas también Stripe, la persona elige; si solo activas este, es la única opción. Mantén los precios de Stripe iguales a los de Siena (49 y 399) para que las dos opciones muestren lo mismo.
 
 1. **Cuenta de Mercado Pago** (mercadopago.com.mx) y, en **Tus integraciones**, crea una **aplicación** de tipo «Pagos en línea / Checkout Pro».
 2. **Credenciales** (en la aplicación): empieza con las de **prueba** (el access token empieza con `TEST-`); para cobrar de verdad, las de **producción** (`APP_USR-…`). Son secretas: solo en el `.env` del VPS.

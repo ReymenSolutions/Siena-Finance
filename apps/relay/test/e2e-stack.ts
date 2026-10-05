@@ -84,13 +84,19 @@ const origin = `http://localhost:${portArg}`;
 // then sends the server a correctly signed webhook, exactly what Stripe's servers do; «portal» cancels.
 const stripeOn = !!process.env.SIENA_E2E_STRIPE && !!adminPassword;
 const E2E_WHSEC = 'whsec_pruebaE2E';
-const pendingCheckouts = new Map<string, { userId: string; interval: string; successUrl: string }>();
+const pendingCheckouts = new Map<string, { userId: string; interval: string; successUrl: string; once?: boolean; amountCents?: number }>();
 const fakeSubscriptions = new Map<string, Record<string, unknown>>();
+let stripeOnceCount = 0;
 const subscriptionsByCustomer = new Map<string, string>();
 const fakeStripe = {
   async checkout(p: { price: string; userId: string; successUrl: string }) {
     const token = randomBytes(8).toString('hex');
     pendingCheckouts.set(token, { userId: p.userId, interval: p.price === 'price_anual' ? 'annual' : 'monthly', successUrl: p.successUrl });
+    return { url: `${origin}/__e2e/stripe/checkout?s=${token}` };
+  },
+  async checkoutOnce(p: { term: string; amountCents: number; userId: string; successUrl: string }) {
+    const token = randomBytes(8).toString('hex');
+    pendingCheckouts.set(token, { userId: p.userId, interval: p.term, successUrl: p.successUrl, once: true, amountCents: p.amountCents });
     return { url: `${origin}/__e2e/stripe/checkout?s=${token}` };
   },
   async portal(p: { customerId: string }) {
@@ -146,7 +152,7 @@ const relay = createRelay({
   allowHttp: true,
   dataDir: tmpdir(),
   ...(adminPassword
-    ? { webPasswordHash: await hashPassword(adminPassword), adminLogin: 'admin@siena.test', publicOrigin: origin, secretKey: process.env.SIENA_E2E_SECRET ? Buffer.from(process.env.SIENA_E2E_SECRET, 'base64') : randomBytes(32), sendMail: async (m: Mail) => void mails.push(m), ...(stripeOn ? { stripe: { secretKey: 'sk_test_e2e', webhookSecret: E2E_WHSEC, prices: { monthly: 'price_mensual', annual: 'price_anual' } }, stripeClient: fakeStripe } : {}), ...(mpOn ? { mercadoPago: { accessToken: 'TEST-e2e-token', webhookSecret: E2E_MP_SECRET }, mpClient: fakeMp } : {}) }
+    ? { webPasswordHash: await hashPassword(adminPassword), adminLogin: 'admin@siena.test', publicOrigin: origin, secretKey: process.env.SIENA_E2E_SECRET ? Buffer.from(process.env.SIENA_E2E_SECRET, 'base64') : randomBytes(32), sendMail: async (m: Mail) => void mails.push(m), ...(stripeOn ? { stripe: { secretKey: 'sk_test_e2e', webhookSecret: E2E_WHSEC, prices: { monthly: 'price_mensual', annual: 'price_anual' } }, stripeClient: fakeStripe } : {}), ...(mpOn ? { mercadoPago: { accessToken: 'TEST-e2e-token', webhookSecret: E2E_MP_SECRET }, mpClient: fakeMp } : {}), ...(process.env.SIENA_E2E_LIFETIME ? { lifetimePrice: Number(process.env.SIENA_E2E_LIFETIME) } : {}) }
     : {}),
 });
 const loginRoot = process.env.SIENA_LOGIN_ROOT ?? '../../deploy/siena/login';
@@ -212,19 +218,29 @@ async function serve(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const token = new URL(req.url ?? '/', 'http://x').searchParams.get('s') ?? '';
       const c = pendingCheckouts.get(token);
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-      res.end(`<!doctype html><meta charset="utf-8"><title>Stripe (simulado)</title><body style="font-family:sans-serif;padding:32px"><h1>Stripe Checkout (simulado)</h1><p>Siena+ ${c?.interval === 'annual' ? 'anual · $399.00 MXN' : 'mensual · $49.00 MXN'}</p><p>Tarjeta de prueba 4242 4242 4242 4242</p><a href="/__e2e/stripe/pay?s=${token}"><button style="font-size:20px;padding:12px 24px">Pagar</button></a> <a href="/siena-plus?pago=cancelado">Volver</a></body>`);
+      res.end(`<!doctype html><meta charset="utf-8"><title>Stripe (simulado)</title><body style="font-family:sans-serif;padding:32px"><h1>Stripe Checkout (simulado)</h1><p>${c?.once ? 'Pago único' : 'Suscripción'} · Siena+ ${c?.interval === 'lifetime' ? 'de por vida' : c?.interval === 'annual' ? 'anual' : 'mensual'} · $${((c?.amountCents ?? (c?.interval === 'annual' ? 39900 : 4900)) / 100).toFixed(2)} MXN</p><p>Tarjeta de prueba 4242 4242 4242 4242</p><a href="/__e2e/stripe/pay?s=${token}"><button style="font-size:20px;padding:12px 24px">Pagar</button></a> <a href="/siena-plus?pago=cancelado">Volver</a></body>`);
       return;
     }
     if (stripeOn && pathname === '/__e2e/stripe/pay') {
       const c = pendingCheckouts.get(new URL(req.url ?? '/', 'http://x').searchParams.get('s') ?? '');
       if (!c) { res.writeHead(404).end('sin pago pendiente'); return; }
-      const subId = `sub_e2e_${fakeSubscriptions.size + 1}`;
+      const n = fakeSubscriptions.size + stripeOnceCount++ + 1;
       const customer = `cus_e2e_${c.userId.slice(0, 8)}`;
-      const days = c.interval === 'annual' ? 365 : 30;
-      const sub = { id: subId, status: 'active', customer, metadata: { user_id: c.userId }, current_period_end: Math.floor(Date.now() / 1000) + days * 86400 };
-      fakeSubscriptions.set(subId, sub);
-      subscriptionsByCustomer.set(customer, subId);
-      await sendStripeEvent('checkout.session.completed', { mode: 'subscription', customer, subscription: subId, client_reference_id: c.userId });
+      if (c.once) {
+        // A single payment: one paid Checkout Session.
+        await sendStripeEvent('checkout.session.completed', {
+          id: `cs_e2e_${n}`, mode: 'payment', payment_status: 'paid', customer, client_reference_id: c.userId,
+          metadata: { user_id: c.userId, term: c.interval }, amount_total: c.amountCents, currency: 'mxn', payment_intent: `pi_e2e_${n}`,
+        });
+      } else {
+        const subId = `sub_e2e_${n}`;
+        const days = c.interval === 'annual' ? 365 : 30;
+        const sub = { id: subId, status: 'active', customer, metadata: { user_id: c.userId }, current_period_end: Math.floor(Date.now() / 1000) + days * 86400, items: { data: [{ price: { recurring: { interval: c.interval === 'annual' ? 'year' : 'month' } } }] } };
+        fakeSubscriptions.set(subId, sub);
+        subscriptionsByCustomer.set(customer, subId);
+        await sendStripeEvent('checkout.session.completed', { mode: 'subscription', customer, subscription: subId, client_reference_id: c.userId });
+        await sendStripeEvent('invoice.paid', { id: `in_e2e_${n}`, amount_paid: c.interval === 'annual' ? 39900 : 4900, currency: 'mxn', subscription: subId, payment_intent: `pi_e2e_${n}` });
+      }
       res.writeHead(302, { location: c.successUrl.replace(/^https?:\/\/[^/]+/, '') }).end();
       return;
     }
