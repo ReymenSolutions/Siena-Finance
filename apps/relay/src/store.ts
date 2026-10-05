@@ -223,7 +223,7 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users (id),
   plan TEXT NOT NULL CHECK (plan IN ('PLUS')),
-  source TEXT NOT NULL CHECK (source IN ('ADMIN', 'PROMO', 'APP_STORE', 'STRIPE')),
+  source TEXT NOT NULL CHECK (source IN ('ADMIN', 'PROMO', 'APP_STORE', 'STRIPE', 'MERCADO_PAGO')),
   status TEXT NOT NULL CHECK (status IN ('ACTIVE', 'CANCELED')),
   -- Days (YYYY-MM-DD) in the server's calendar; ends_on null: no end.
   starts_on TEXT NOT NULL,
@@ -235,6 +235,14 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   canceled_at TEXT
 );
 CREATE INDEX IF NOT EXISTS subscriptions_user ON subscriptions (user_id, status);
+-- Mercado Pago payments already turned into Siena+ days (src/mp-payments.ts): one row per payment id, so a
+-- notification that arrives twice (they do) grants once.
+CREATE TABLE IF NOT EXISTS mp_payments (
+  payment_id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  interval TEXT NOT NULL,
+  at TEXT NOT NULL
+);
 -- Card payments (src/payments.ts). Every Stripe event is handled once (its id is kept), and each Stripe
 -- subscription remembers the time of the newest event applied, so a late old event cannot undo a newer one.
 CREATE TABLE IF NOT EXISTS stripe_events (
@@ -482,7 +490,7 @@ export interface SubscriptionRow {
   id: string;
   user_id: string;
   plan: 'PLUS';
-  source: 'ADMIN' | 'PROMO' | 'APP_STORE' | 'STRIPE';
+  source: 'ADMIN' | 'PROMO' | 'APP_STORE' | 'STRIPE' | 'MERCADO_PAGO';
   status: 'ACTIVE' | 'CANCELED';
   starts_on: string;
   ends_on: string | null;
@@ -546,6 +554,7 @@ export class RelayStore {
     this.migrate();
     this.db.exec(SCHEMA);
     this.migrateSubscriptions();
+    this.migrateSubscriptionSources();
   }
 
   /** Relay databases created before shared spaces. */
@@ -584,6 +593,27 @@ export class RelayStore {
   }
 
   /** Siena+ given before subscriptions existed (users.plan / plan_until) becomes a subscription, once. */
+  /**
+   * Servers from before Mercado Pago: the table's CHECK only knew four sources, and SQLite cannot change a
+   * CHECK in place, so the table is rebuilt once, inside a transaction, keeping every row.
+   */
+  private migrateSubscriptionSources(): void {
+    const row = this.db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'subscriptions'").get() as { sql: string } | undefined;
+    if (!row || row.sql.includes('MERCADO_PAGO')) return;
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.db.exec('ALTER TABLE subscriptions RENAME TO subscriptions_old');
+      this.db.exec(row.sql.replace("'STRIPE')", "'STRIPE', 'MERCADO_PAGO')"));
+      this.db.exec('INSERT INTO subscriptions SELECT * FROM subscriptions_old');
+      this.db.exec('DROP TABLE subscriptions_old');
+      this.db.exec('CREATE INDEX IF NOT EXISTS subscriptions_user ON subscriptions (user_id, status)');
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
   private migrateSubscriptions(): void {
     if (this.setting('migration.subscriptions') === '1') return;
     const at = new Date().toISOString();
@@ -617,6 +647,25 @@ export class RelayStore {
   /** Active subscriptions of everyone (the admin's list). */
   activeSubscriptions(): SubscriptionRow[] {
     return this.db.prepare("SELECT * FROM subscriptions WHERE status = 'ACTIVE' ORDER BY starts_on, created_at, rowid").all() as unknown as SubscriptionRow[];
+  }
+
+  // --- Mercado Pago.
+
+  /** True the first time a payment id is seen (and records it); false for a repeat. */
+  claimMpPayment(paymentId: string, userId: string, interval: string, at: string): boolean {
+    return Number(this.db.prepare('INSERT OR IGNORE INTO mp_payments (payment_id, user_id, interval, at) VALUES (?, ?, ?, ?)').run(paymentId, userId, interval, at).changes) > 0;
+  }
+
+  releaseMpPayment(paymentId: string): void {
+    this.db.prepare('DELETE FROM mp_payments WHERE payment_id = ?').run(paymentId);
+  }
+
+  /** A refunded or charged-back payment takes back the days it gave. Returns the owner, or undefined when nothing was given. */
+  cancelMpPayment(paymentId: string, at: string): string | undefined {
+    const row = this.db.prepare("SELECT id, user_id FROM subscriptions WHERE source = 'MERCADO_PAGO' AND external_ref = ? AND status = 'ACTIVE'").get(paymentId) as { id: string; user_id: string } | undefined;
+    if (!row) return undefined;
+    this.db.prepare("UPDATE subscriptions SET status = 'CANCELED', canceled_at = ? WHERE id = ?").run(at, row.id);
+    return row.user_id;
   }
 
   // --- Card payments (Stripe).

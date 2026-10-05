@@ -282,6 +282,24 @@ Cómo se comporta:
 - **Facturas y fiscal:** Siena no emite CFDI. Los impuestos y las obligaciones fiscales de cobrar son tuyos (revisa con tu contador, y las tarifas vigentes de Stripe México).
 - Hoy es solo con **tarjeta y desde el navegador/PWA**. Si algún día se publica una app nativa en la App Store, las suscripciones digitales dentro de ella deberán usar las compras de Apple.
 
+### Mercado Pago (un pago por periodo)
+
+Es el complemento para quien no usa tarjeta o prefiere **OXXO, transferencia (SPEI) o saldo de Mercado Pago**. Cada pago compra **1 mes ($49) o 1 año ($399)** de Siena+, **no se renueva solo** y se **suma después del Siena+ que la persona ya tenga**. Si activas también Stripe, la persona elige; si solo activas este, es la única opción. Mantén los precios de Stripe iguales a los de Siena (49 y 399) para que las dos opciones muestren lo mismo.
+
+1. **Cuenta de Mercado Pago** (mercadopago.com.mx) y, en **Tus integraciones**, crea una **aplicación** de tipo «Pagos en línea / Checkout Pro».
+2. **Credenciales** (en la aplicación): empieza con las de **prueba** (el access token empieza con `TEST-`); para cobrar de verdad, las de **producción** (`APP_USR-…`). Son secretas: solo en el `.env` del VPS.
+3. **Webhooks** (en la aplicación → Webhooks): URL `https://siena.reymen.mx/api/auth/v1/billing/mercadopago/webhook`, evento **Pagos**. Copia la **clave secreta** que muestra (firma cada notificación). Configura el modo de prueba y el de producción por separado.
+4. En el `.env` del VPS: `SIENA_MP_ACCESS_TOKEN=…` y `SIENA_MP_WEBHOOK_SECRET=…` (las dos), y actualiza (`./deploy/siena/update.sh`). El registro debe decir «Pagos con Mercado Pago activos (modo prueba)».
+5. **Prueba** con una cuenta no administradora y los **usuarios y tarjetas de prueba** de Mercado Pago (su documentación los lista): Siena+ → «Pagar 1 mes con Mercado Pago» → paga → al volver, «Siena+ ya está activo». Un pago por OXXO o SPEI queda **pendiente** y se activa solo cuando Mercado Pago lo confirma.
+6. **Pasar a real:** cambia a las credenciales y a la clave de webhooks de producción, actualiza y haz un pago tuyo (puedes reembolsarlo desde el panel de Mercado Pago).
+
+Cómo se comporta:
+- **Nada se concede al volver de la página de pago:** Mercado Pago avisa al servidor con una notificación firmada y el servidor **vuelve a leer el pago** a Mercado Pago; solo un pago **aprobado**, en **MXN**, por el **monto del plan** y creado desde Siena+ da días, y cada pago los da **una sola vez**.
+- Un **reembolso o contracargo** quita los días de ese pago.
+- No hay renovación automática: cuando termina, la persona vuelve a pagar desde Siena+.
+- Mientras alguien paga con tarjeta (Stripe) o tiene Siena+ sin fecha de fin, no se le deja pagar con Mercado Pago, para no cobrarle de más.
+- **Facturas y fiscal:** igual que con Stripe, Siena no emite CFDI.
+
 ## 7. En el teléfono
 
 1. Abre `https://siena.reymen.mx` e inicia sesión.

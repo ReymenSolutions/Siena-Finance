@@ -13,6 +13,8 @@ import { ACCESS_REQUEST_ANSWER, AccountError, AUTO_APPROVE, createAccounts, INVI
 import { renderMail } from './mail-template';
 import { createPayments, PaymentError } from './payments';
 import type { StripeClient, StripeConfig } from './stripe';
+import { createMercadoPago } from './mp-payments';
+import type { MercadoPagoClient, MercadoPagoConfig } from './mercadopago';
 import { openSecret, sealSecret } from './accounts';
 import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse } from '@simplewebauthn/server';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
@@ -54,6 +56,11 @@ export interface RelayOptions {
   /** Tests: a fake Stripe in place of the real one. */
   readonly stripeClient?: StripeClient;
   readonly stripeFetch?: typeof fetch;
+  /** Siena+ paid once with Mercado Pago (card, OXXO, SPEI). Without it that option is not offered. */
+  readonly mercadoPago?: MercadoPagoConfig;
+  /** Tests: a fake Mercado Pago. */
+  readonly mpClient?: MercadoPagoClient;
+  readonly mpFetch?: typeof fetch;
   /** 32-byte key that encrypts two-step verification seeds. Without it, 2FA cannot be turned on. */
   readonly secretKey?: Buffer | null;
   /** Check new passwords against Have I Been Pwned (k-anonymity: the password never leaves the server). */
@@ -365,6 +372,29 @@ export function createRelay(options: RelayOptions) {
     secretKey: options.secretKey ?? null,
     breachCheck: !!options.breachCheck,
   });
+  const mercadoPago = createMercadoPago({
+    store,
+    config: options.mercadoPago ?? null,
+    origin: options.publicOrigin,
+    now,
+    ...(options.mpClient ? { client: options.mpClient } : {}),
+    ...(options.mpFetch ? { fetchImpl: options.mpFetch } : {}),
+    notify: (user, until, interval) => {
+      if (!sendMail || !/@/.test(user.email)) return;
+      const { text, html } = renderMail(
+        {
+          title: '¡Gracias por tu pago!',
+          paragraphs: [
+            `Hola ${user.name}: recibimos tu pago de Siena+ (${interval === 'monthly' ? '1 mes' : '1 año'}) y ya está activo en tu cuenta hasta el ${until}.`,
+            'Este pago no se renueva solo. Cuando quieras seguir, vuelve a pagar desde Siena+ en la app: el nuevo periodo se suma al tiempo que te quede.',
+          ],
+          button: { label: 'Abrir Siena', url: options.publicOrigin ?? '' },
+        },
+        options.publicOrigin,
+      );
+      void sendMail({ to: user.email, subject: 'Siena+: recibimos tu pago', text, html }).catch(() => undefined);
+    },
+  });
   const payments = createPayments({
     store,
     config: options.stripe ?? null,
@@ -525,6 +555,21 @@ export function createRelay(options: RelayOptions) {
     }
     if (!options.allowHttp && req.headers['x-forwarded-proto'] !== 'https') throw new HttpError(403, 'https_required', 'Usa HTTPS');
 
+    // --- Mercado Pago's webhook: its signature (over the payment id and request id) is the credential.
+    if (path === `${AUTH}/billing/mercadopago/webhook` && method === 'POST') {
+      try {
+        const raw = await readRaw(req, 64 * 1024);
+        const h = (name: string) => {
+          const v = req.headers[name];
+          return Array.isArray(v) ? v[0] : v;
+        };
+        await mercadoPago.webhook(raw, { signature: h('x-signature'), requestId: h('x-request-id') }, url.searchParams.get('data.id') ?? undefined);
+        return send(res, 200, { received: true });
+      } catch (error) {
+        if (error instanceof PaymentError) throw new HttpError(error.status, error.code, error.message);
+        throw error;
+      }
+    }
     // --- Stripe's webhook: no cookie, no Origin; its signature over the raw body is the credential.
     if (path === `${AUTH}/billing/webhook` && method === 'POST') {
       try {
@@ -974,11 +1019,21 @@ export function createRelay(options: RelayOptions) {
         return send(res, 201, { ok: true, id });
       }
       // --- Siena+ by card: what is offered, the payment page, and the portal to manage it.
-      if (path === `${AUTH}/billing` && method === 'GET') return send(res, 200, await payments.info(me));
+      if (path === `${AUTH}/billing` && method === 'GET') {
+        const card = await payments.info(me);
+        const mp = mercadoPago.info();
+        return send(res, 200, {
+          ...card,
+          available: card.available || mp.available,
+          // The card's prices are Stripe's; with only Mercado Pago, Siena's own.
+          prices: card.available ? card.prices : mp.available ? mp.prices : card.prices,
+          methods: { card: card.available, mercadopago: mp.available },
+        });
+      }
       if (path === `${AUTH}/billing/checkout` && method === 'POST') {
-        const b = parse(z.object({ interval: z.enum(['monthly', 'annual']) }), await readJson(req));
+        const b = parse(z.object({ interval: z.enum(['monthly', 'annual']), method: z.enum(['card', 'mercadopago']).default('card') }), await readJson(req));
         if (!limiter.allow(`checkout:${me.id}`, 20, 3_600_000)) throw new HttpError(429, 'rate_limited', 'Demasiados intentos. Intenta más tarde.');
-        return send(res, 200, await payments.checkout(me, b.interval));
+        return send(res, 200, b.method === 'mercadopago' ? await mercadoPago.checkout(me, b.interval) : await payments.checkout(me, b.interval));
       }
       if (path === `${AUTH}/billing/portal` && method === 'POST') return send(res, 200, await payments.portal(me));
       // --- Administration: only admins, and never across the data itself (it stays encrypted per user).
@@ -1000,7 +1055,8 @@ export function createRelay(options: RelayOptions) {
           ...stats,
           disk,
           mail: !!options.sendMail,
-          payments: payments.available,
+          payments: payments.available || mercadoPago.available,
+          paymentMethods: { card: payments.available, mercadopago: mercadoPago.available },
           aiPaused: aiPaused(store),
           feedbackImageDays: { resolved: FEEDBACK_IMAGE_DONE_DAYS, max: FEEDBACK_IMAGE_MAX_DAYS },
           at,

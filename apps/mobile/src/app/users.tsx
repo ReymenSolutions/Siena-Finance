@@ -27,7 +27,7 @@ type Tab = 'users' | 'requests' | 'invites';
 
 interface Subscription {
   id: string;
-  source: 'ADMIN' | 'PROMO' | 'APP_STORE' | 'STRIPE';
+  source: 'ADMIN' | 'PROMO' | 'APP_STORE' | 'STRIPE' | 'MERCADO_PAGO';
   status: 'ACTIVE' | 'CANCELED';
   startsOn: string;
   endsOn: string | null;
@@ -35,7 +35,7 @@ interface Subscription {
 }
 /** «3 de octubre de 2026»: Siena+ periods can span years. */
 const dayWithYear = (d: string) => `${formatShortDate(d)} de ${d.slice(0, 4)}`;
-const SOURCE_LABEL: Record<Subscription['source'], string> = { ADMIN: 'Dado por un admin', PROMO: 'Código', APP_STORE: 'App Store', STRIPE: 'Pago con tarjeta' };
+const SOURCE_LABEL: Record<Subscription['source'], string> = { ADMIN: 'Dado por un admin', PROMO: 'Código', APP_STORE: 'App Store', STRIPE: 'Pago con tarjeta', MERCADO_PAGO: 'Mercado Pago' };
 type Filter = 'all' | 'active' | 'inactive';
 
 /**

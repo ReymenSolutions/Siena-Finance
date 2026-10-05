@@ -1,0 +1,148 @@
+import { z } from 'zod';
+import { grantFromPayment, PLANS } from './billing';
+import { createMercadoPagoClient, MercadoPagoError, verifyMercadoPagoSignature } from './mercadopago';
+import type { MercadoPagoClient, MercadoPagoConfig } from './mercadopago';
+import { PaymentError } from './payments';
+import type { BillingInterval } from './payments';
+import type { RelayStore, UserRow } from './store';
+import { randomBytes } from 'node:crypto';
+import { coverage } from './billing';
+
+/**
+ * Siena+ bought once with Mercado Pago (Checkout Pro): card, OXXO, SPEI or Mercado Pago balance. One payment
+ * buys one month or one year, added after any Siena+ the person already has; it does not renew by itself.
+ *
+ * As with cards, nothing is granted for coming back from the payment page. Mercado Pago tells the server, with a
+ * signed notification, that a payment changed; the server then READS that payment from Mercado Pago (the
+ * notification itself is never trusted for amounts or status) and only an approved payment of the right amount,
+ * in MXN, made for a Siena+ checkout of a real account gives days. Each payment id gives days once; a refund or a
+ * chargeback takes them back. A payment still pending (an OXXO slip not paid yet) gives nothing until it is approved.
+ */
+export interface MpDeps {
+  readonly store: RelayStore;
+  /** Null: Mercado Pago off. */
+  readonly config: MercadoPagoConfig | null;
+  readonly origin: string | undefined;
+  readonly now: () => Date;
+  readonly client?: MercadoPagoClient;
+  readonly fetchImpl?: typeof fetch;
+  /** «Recibimos tu pago» (best effort). */
+  readonly notify?: (user: UserRow, until: string, interval: BillingInterval) => void;
+}
+
+const DAYS: Record<BillingInterval, number> = { monthly: 30, annual: 365 };
+const REFERENCE = /^siena:([0-9a-f-]{36}):(monthly|annual):[0-9a-f]{8,}$/;
+
+const paymentSchema = z
+  .object({
+    id: z.union([z.number(), z.string()]),
+    status: z.string(),
+    external_reference: z.string().nullish(),
+    transaction_amount: z.number().optional(),
+    currency_id: z.string().nullish(),
+  })
+  .passthrough();
+
+const notificationSchema = z.object({ type: z.string().optional(), data: z.object({ id: z.union([z.string(), z.number()]) }).optional() }).passthrough();
+
+export function createMercadoPago(deps: MpDeps) {
+  const { store, config, origin } = deps;
+  const client = deps.client ?? (config ? createMercadoPagoClient(config, deps.fetchImpl) : null);
+  const available = !!config && !!client && !!origin;
+  const log = (message: string) => console.warn(`Mercado Pago: ${message}`);
+  const price = (interval: BillingInterval) => PLANS.PLUS.prices![interval === 'monthly' ? 'monthly' : 'annual'];
+
+  async function checkout(user: UserRow, interval: BillingInterval): Promise<{ url: string }> {
+    if (!available) throw new PaymentError(503, 'payments_off', 'Mercado Pago aún no está activo en este servidor.');
+    const today = deps.now().toISOString().slice(0, 10);
+    if (store.activeStripeSubscription(user.id, today)) {
+      throw new PaymentError(409, 'already_subscribed', 'Ya tienes una suscripción con tarjeta activa. Puedes administrarla desde esta pantalla.');
+    }
+    const c = coverage(store, user.id, today);
+    if (c.plan === 'PLUS' && c.until === null) throw new PaymentError(409, 'no_end', 'Tu Siena+ no tiene fecha de fin: no necesitas pagar.');
+    const reference = `siena:${user.id}:${interval}:${randomBytes(6).toString('hex')}`;
+    try {
+      return await client!.preference({
+        title: interval === 'monthly' ? 'Siena+ · 1 mes' : 'Siena+ · 1 año',
+        amount: price(interval),
+        reference,
+        email: user.email,
+        userId: user.id,
+        interval,
+        successUrl: `${origin}/siena-plus?pago=ok`,
+        pendingUrl: `${origin}/siena-plus?pago=pendiente`,
+        failureUrl: `${origin}/siena-plus?pago=cancelado`,
+        notificationUrl: `${origin}/api/auth/v1/billing/mercadopago/webhook?source_news=webhooks`,
+        idempotencyKey: reference,
+      });
+    } catch (e) {
+      log(`no pude crear la página de pago (${e instanceof Error ? e.message : String(e)}).`);
+      throw new PaymentError(502, 'mp_error', 'No pudimos abrir la página de pago. Intenta de nuevo en un momento.');
+    }
+  }
+
+  /** One payment, as Mercado Pago says it is now. */
+  function apply(raw: unknown, at: string): boolean {
+    const payment = paymentSchema.parse(raw);
+    const id = String(payment.id);
+    const match = REFERENCE.exec(payment.external_reference ?? '');
+    if (!match) return false; // not a Siena+ checkout (the account may sell other things)
+    const user = store.user(match[1]!);
+    if (!user) {
+      log(`el pago ${id} es de una cuenta que ya no existe.`);
+      return false;
+    }
+    const interval = match[2] as BillingInterval;
+    if (payment.status === 'approved') {
+      if (payment.currency_id !== 'MXN' || (payment.transaction_amount ?? 0) < price(interval)) {
+        log(`el pago ${id} no coincide con el precio de Siena+ (${payment.transaction_amount} ${payment.currency_id}); no se activa nada.`);
+        return false;
+      }
+      if (!store.claimMpPayment(id, user.id, interval, at)) return false; // already applied
+      try {
+        const { until } = grantFromPayment(store, user.id, 'MERCADO_PAGO', id, DAYS[interval], at);
+        deps.notify?.(user, until, interval);
+      } catch (e) {
+        store.releaseMpPayment(id); // so the retry can do it
+        throw e;
+      }
+      return true;
+    }
+    if (payment.status === 'refunded' || payment.status === 'charged_back') {
+      const owner = store.cancelMpPayment(id, at);
+      if (owner) store.audit('SUBSCRIPTION_CANCELED', at, { userId: owner });
+      return !!owner;
+    }
+    // pending, in_process, in_mediation, rejected, cancelled…: nothing to give (yet).
+    return false;
+  }
+
+  /** Verifies the signature, reads the payment from Mercado Pago and applies it. */
+  async function webhook(rawBody: string, headers: { signature?: string | undefined; requestId?: string | undefined }, queryDataId: string | undefined): Promise<{ handled: boolean }> {
+    if (!available) throw new PaymentError(503, 'payments_off', 'Mercado Pago desactivado');
+    if (!verifyMercadoPagoSignature({ signature: headers.signature, requestId: headers.requestId, dataId: queryDataId, secret: config!.webhookSecret })) {
+      throw new PaymentError(401, 'invalid_signature', 'Firma inválida');
+    }
+    let notice: z.infer<typeof notificationSchema>;
+    try {
+      notice = notificationSchema.parse(rawBody ? JSON.parse(rawBody) : {});
+    } catch {
+      throw new PaymentError(400, 'invalid_payload', 'Notificación inválida');
+    }
+    // Only payments matter. The id the signature covers (the URL's) must be the one we then read.
+    if (notice.type !== 'payment' || !notice.data || !queryDataId || String(notice.data.id).toLowerCase() !== queryDataId.toLowerCase()) return { handled: false };
+    const at = deps.now().toISOString();
+    try {
+      return { handled: apply(await client!.payment(String(notice.data.id)), at) };
+    } catch (e) {
+      // Mercado Pago retries a notification that did not get a 2xx: let it, instead of losing a payment.
+      log(`no pude procesar el pago ${String(notice.data.id)} (${e instanceof Error ? e.message : String(e)}).`);
+      if (e instanceof MercadoPagoError || e instanceof Error) throw new PaymentError(500, 'processing_failed', 'No se pudo procesar el pago');
+      throw e;
+    }
+  }
+
+  const info = () => ({ available, prices: { monthly: { amount: price('monthly'), currency: 'MXN' }, annual: { amount: price('annual'), currency: 'MXN' } } });
+
+  return { available, info, checkout, webhook };
+}

@@ -223,6 +223,7 @@ interface ServerStatus {
   disk: { freeBytes: number; totalBytes: number } | null;
   mail: boolean;
   payments?: boolean;
+  paymentMethods?: { card: boolean; mercadopago: boolean };
   aiPaused: boolean;
   feedbackImageDays: { resolved: number; max: number };
 }
@@ -271,7 +272,16 @@ export function ServerStatusCard() {
         <Divider />
         <ListItem title="IA" subtitle={status.aiPaused ? 'En pausa para todos' : 'Activa'} />
         <Divider />
-        <ListItem title="Pagos con tarjeta" subtitle={status.payments ? 'Activos con Stripe: quien se suscribe recibe Siena+ solo, cuando Stripe confirma el pago.' : 'No configurados: Siena+ solo se activa con códigos o desde Usuarios.'} />
+        <ListItem
+          title="Cobros de Siena+"
+          subtitle={
+            status.paymentMethods && (status.paymentMethods.card || status.paymentMethods.mercadopago)
+              ? `Activos: ${[status.paymentMethods.card ? 'tarjeta (Stripe)' : null, status.paymentMethods.mercadopago ? 'Mercado Pago' : null].filter(Boolean).join(' y ')}. Quien paga recibe Siena+ solo, cuando se confirma el pago.`
+              : status.payments
+                ? 'Activos: quien paga recibe Siena+ solo, cuando se confirma el pago.'
+                : 'No configurados: Siena+ solo se activa con códigos o desde Usuarios.'
+          }
+        />
         <Divider />
         <ListItem
           title="Base de datos"

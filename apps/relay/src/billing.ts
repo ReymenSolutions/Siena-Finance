@@ -118,6 +118,22 @@ export function grantFromPromo(store: RelayStore, userId: string, code: string, 
   return { until };
 }
 
+/**
+ * A paid period bought once (Mercado Pago): `days` counted from today, or from the day after the Siena+ the
+ * person already has ends, so paying early never wastes days. It is always recorded: someone with Siena+ and no
+ * end (an admin's gift) simply has it start today and run in parallel.
+ */
+export function grantFromPayment(store: RelayStore, userId: string, source: 'MERCADO_PAGO', paymentId: string, days: number, at: string): { until: string } {
+  const today = at.slice(0, 10);
+  const c = coverage(store, userId, today);
+  const chain = c.plan === 'PLUS' && c.until !== null;
+  const startsOn = chain ? addDays(c.until!, 1) : today;
+  const until = addDays(startsOn, days - 1);
+  store.insertSubscription({ id: randomUUID(), userId, source, startsOn, endsOn: until, externalRef: paymentId, createdBy: null, at });
+  store.audit('SUBSCRIPTION_GRANTED', at, { userId });
+  return { until };
+}
+
 /** For the admin: an account's Siena+ history, newest first. */
 export const publicSubscription = (s: SubscriptionRow) => ({
   id: s.id,

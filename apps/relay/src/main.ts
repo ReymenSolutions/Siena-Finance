@@ -117,6 +117,21 @@ if (Object.values(stripeEnv).some(Boolean)) {
   stripe = { secretKey: stripeEnv.secretKey, webhookSecret: stripeEnv.webhookSecret, prices: { monthly: stripeEnv.monthly, annual: stripeEnv.annual } };
   process.stdout.write(`Pagos con Stripe activos (modo ${stripeEnv.secretKey.includes('_live_') ? 'REAL' : 'prueba'}).\n`);
 }
+// Siena+ paid once with Mercado Pago. Both or none.
+const mpEnv = { accessToken: process.env.SIENA_MP_ACCESS_TOKEN?.trim() ?? '', webhookSecret: process.env.SIENA_MP_WEBHOOK_SECRET?.trim() ?? '' };
+let mercadoPago;
+if (mpEnv.accessToken || mpEnv.webhookSecret) {
+  const problems = [
+    !/^(APP_USR|TEST)-[A-Za-z0-9_-]+$/.test(mpEnv.accessToken) && 'SIENA_MP_ACCESS_TOKEN (APP_USR-… o TEST-…)',
+    !/^[A-Za-z0-9_-]{16,}$/.test(mpEnv.webhookSecret) && 'SIENA_MP_WEBHOOK_SECRET (la clave secreta de los webhooks)',
+  ].filter(Boolean);
+  if (problems.length) {
+    console.error(`Pagos con Mercado Pago: falta o no tiene el formato esperado: ${problems.join(', ')}.`);
+    process.exit(1);
+  }
+  mercadoPago = { accessToken: mpEnv.accessToken, webhookSecret: mpEnv.webhookSecret };
+  process.stdout.write(`Pagos con Mercado Pago activos (modo ${mpEnv.accessToken.startsWith('TEST-') ? 'prueba' : 'REAL'}).\n`);
+}
 if (production && !publicOrigin) {
   console.error('SIENA_PUBLIC_ORIGIN es obligatorio en producción (los enlaces de los correos lo usan).');
   process.exit(1);
@@ -150,6 +165,7 @@ const handle = createRelay({
   ...(sendMail ? { sendMail } : {}),
   dataDir: dirname(process.env.SIENA_RELAY_DB ?? '/data/relay.db'),
   ...(stripe ? { stripe } : {}),
+  ...(mercadoPago ? { mercadoPago } : {}),
   secretKey,
   breachCheck: process.env.SIENA_PASSWORD_BREACH_CHECK !== '0',
   // The month of the AI allowance (TZ of the server's people; the container runs in UTC).

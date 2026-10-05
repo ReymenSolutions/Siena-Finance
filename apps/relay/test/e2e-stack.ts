@@ -103,6 +103,33 @@ const fakeStripe = {
     return id === 'price_anual' ? { unit_amount: 39900, currency: 'mxn', recurring: { interval: 'year' } } : { unit_amount: 4900, currency: 'mxn', recurring: { interval: 'month' } };
   },
 };
+// SIENA_E2E_MP=1 (with accounts): a pretend Mercado Pago. Its page pays by card (approved) or OXXO (pending);
+// «approve» is the OXXO slip being paid later. Each change is sent to the server as a signed notification.
+const mpOn = !!process.env.SIENA_E2E_MP && !!adminPassword;
+const E2E_MP_SECRET = 'secreto-mp-e2e-1234567890';
+const mpCheckouts = new Map<string, { reference: string; amount: number; successUrl: string; pendingUrl: string }>();
+const mpPayments = new Map<string, Record<string, unknown>>();
+const fakeMp = {
+  async preference(p: { reference: string; amount: number; successUrl: string; pendingUrl: string }) {
+    const token = randomBytes(8).toString('hex');
+    mpCheckouts.set(token, { reference: p.reference, amount: p.amount, successUrl: p.successUrl, pendingUrl: p.pendingUrl });
+    return { url: `${origin}/__e2e/mp/checkout?s=${token}` };
+  },
+  async payment(id: string) {
+    return mpPayments.get(id);
+  },
+};
+async function sendMpNotice(paymentId: string): Promise<void> {
+  const ts = String(Date.now());
+  const requestId = randomBytes(6).toString('hex');
+  const signature = `ts=${ts},v1=${createHmac('sha256', E2E_MP_SECRET).update(`id:${paymentId};request-id:${requestId};ts:${ts};`).digest('hex')}`;
+  const res = await fetch(`http://127.0.0.1:${portArg}/api/auth/v1/billing/mercadopago/webhook?data.id=${paymentId}&type=payment&source_news=webhooks`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-signature': signature, 'x-request-id': requestId, 'x-forwarded-proto': 'https' },
+    body: JSON.stringify({ action: 'payment.updated', type: 'payment', data: { id: paymentId } }),
+  });
+  if (!res.ok) throw new Error(`el webhook de Mercado Pago respondió ${res.status}`);
+}
 async function sendStripeEvent(type: string, object: unknown): Promise<void> {
   const raw = JSON.stringify({ id: `evt_${randomBytes(6).toString('hex')}`, type, created: Math.floor(Date.now() / 1000), data: { object } });
   const t = Math.floor(Date.now() / 1000);
@@ -119,7 +146,7 @@ const relay = createRelay({
   allowHttp: true,
   dataDir: tmpdir(),
   ...(adminPassword
-    ? { webPasswordHash: await hashPassword(adminPassword), adminLogin: 'admin@siena.test', publicOrigin: origin, secretKey: process.env.SIENA_E2E_SECRET ? Buffer.from(process.env.SIENA_E2E_SECRET, 'base64') : randomBytes(32), sendMail: async (m: Mail) => void mails.push(m), ...(stripeOn ? { stripe: { secretKey: 'sk_test_e2e', webhookSecret: E2E_WHSEC, prices: { monthly: 'price_mensual', annual: 'price_anual' } }, stripeClient: fakeStripe } : {}) }
+    ? { webPasswordHash: await hashPassword(adminPassword), adminLogin: 'admin@siena.test', publicOrigin: origin, secretKey: process.env.SIENA_E2E_SECRET ? Buffer.from(process.env.SIENA_E2E_SECRET, 'base64') : randomBytes(32), sendMail: async (m: Mail) => void mails.push(m), ...(stripeOn ? { stripe: { secretKey: 'sk_test_e2e', webhookSecret: E2E_WHSEC, prices: { monthly: 'price_mensual', annual: 'price_anual' } }, stripeClient: fakeStripe } : {}), ...(mpOn ? { mercadoPago: { accessToken: 'TEST-e2e-token', webhookSecret: E2E_MP_SECRET }, mpClient: fakeMp } : {}) }
     : {}),
 });
 const loginRoot = process.env.SIENA_LOGIN_ROOT ?? '../../deploy/siena/login';
@@ -148,6 +175,37 @@ async function serve(req: IncomingMessage, res: ServerResponse): Promise<void> {
       res.writeHead(200, { 'content-type': 'application/json' });
       // A browser cannot follow cid: (the mailer attaches the logo); show it inline instead.
       res.end(JSON.stringify(mails).replaceAll(`cid:${MAIL_LOGO_CID}`, `data:image/png;base64,${MAIL_LOGO_PNG_BASE64}`));
+      return;
+    }
+    if (mpOn && pathname === '/__e2e/mp/checkout') {
+      const token = new URL(req.url ?? '/', 'http://x').searchParams.get('s') ?? '';
+      const c = mpCheckouts.get(token);
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(`<!doctype html><meta charset="utf-8"><title>Mercado Pago (simulado)</title><body style="font-family:sans-serif;padding:32px"><h1>Mercado Pago Checkout Pro (simulado)</h1><p>Siena+ · $${c?.amount ?? 0} MXN</p><a href="/__e2e/mp/pay?s=${token}&r=approved"><button style="font-size:20px;padding:12px 24px">Pagar con tarjeta</button></a> <a href="/__e2e/mp/pay?s=${token}&r=pending"><button style="font-size:20px;padding:12px 24px">Pagar en OXXO</button></a></body>`);
+      return;
+    }
+    if (mpOn && pathname === '/__e2e/mp/pay') {
+      const q = new URL(req.url ?? '/', 'http://x').searchParams;
+      const c = mpCheckouts.get(q.get('s') ?? '');
+      if (!c) { res.writeHead(404).end('sin pago pendiente'); return; }
+      const id = String(9000 + mpPayments.size + 1);
+      const approved = q.get('r') === 'approved';
+      mpPayments.set(id, { id: Number(id), status: approved ? 'approved' : 'pending', external_reference: c.reference, transaction_amount: c.amount, currency_id: 'MXN' });
+      await sendMpNotice(id);
+      res.writeHead(302, { location: (approved ? c.successUrl : c.pendingUrl).replace(/^https?:\/\/[^/]+/, '') }).end();
+      return;
+    }
+    if (mpOn && pathname === '/__e2e/mp/payments') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify([...mpPayments.values()]));
+      return;
+    }
+    if (mpOn && pathname === '/__e2e/mp/approve') {
+      const id = new URL(req.url ?? '/', 'http://x').searchParams.get('p') ?? '';
+      const payment = mpPayments.get(id);
+      if (payment) { payment.status = 'approved'; await sendMpNotice(id); }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: !!payment }));
       return;
     }
     if (stripeOn && pathname === '/__e2e/stripe/checkout') {

@@ -79,6 +79,6 @@ export default async function ({ page, shot, base, newDevice }) {
 
   // The admin sees payments on in the server status.
   await page.goto(`${base}/admin`, { waitUntil: 'networkidle' }); await wait(page, 2500);
-  await expectText(page, 'Pagos con tarjeta', 'estado de los pagos en Administración');
+  await expectText(page, 'Cobros de Siena+', 'estado de los pagos en Administración');
   console.log('payments ok');
 }

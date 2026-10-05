@@ -4,6 +4,7 @@ import { View } from 'react-native';
 import { errorMessage } from '../data/errors';
 import { formatShortDate } from '../data/format';
 import { useData } from '../data/session';
+import type { BillingMethod } from '../features/billing';
 import { billingInfo, openBillingPortal, startCheckout } from '../features/billing';
 import { aiUsage, redeemPromoCode } from '../features/shortcuts-relay';
 import { refreshAiStatus } from '../features/ai-status';
@@ -17,9 +18,10 @@ import { radius, space, usePalette } from '../ui/theme';
 const PRICES = { monthly: 49, annual: 399 } as const;
 
 /**
- * «Siena+»: what it adds, monthly or annual, paying by card (Stripe) or with a promo code.
- * The card is typed on Stripe's page: Siena never sees it. The plan changes when Stripe confirms the
- * payment to the server, so on coming back this screen waits a few seconds for it.
+ * «Siena+»: what it adds, monthly or annual, paying by card (Stripe, renews by itself), with Mercado Pago
+ * (card, OXXO, SPEI or its balance; one period at a time) or with a promo code. The card is typed on the
+ * provider's page: Siena never sees it. The plan changes when the provider confirms the payment to the
+ * server, so on coming back this screen waits a few seconds for it.
  */
 export default function SienaPlus() {
   const p = usePalette();
@@ -28,13 +30,15 @@ export default function SienaPlus() {
   const { data, error } = useData(async () => ({ usage: await aiUsage(), billing: await billingInfo() }), [version]);
   const [period, setPeriod] = useState<'monthly' | 'annual'>('annual');
   const [redeeming, setRedeeming] = useState(false);
-  const [paying, setPaying] = useState(false);
-  // Coming back from Stripe's page: ?pago=ok (paid) or ?pago=cancelado.
+  const [paying, setPaying] = useState<BillingMethod | 'portal' | null>(null);
+  // Coming back from the payment page: ?pago=ok (paid), pendiente (OXXO/SPEI not paid yet) or cancelado.
   const { pago } = useLocalSearchParams<{ pago?: string }>();
   const waiting = pago === 'ok' && data?.usage.plan !== 'PLUS';
+  const confirming = pago === 'ok';
   useEffect(() => {
-    if (!waiting) return;
-    // The confirmation reaches the server a moment after the payment: look again every 2 s for ~30 s.
+    if (!confirming) return;
+    // The confirmation reaches the server a moment after the payment (also when it extends a Siena+ the person
+    // already has): look again every 2 s for ~30 s.
     let tries = 0;
     const timer = setInterval(() => {
       tries += 1;
@@ -42,7 +46,7 @@ export default function SienaPlus() {
       if (tries >= 15) clearInterval(timer);
     }, 2000);
     return () => clearInterval(timer);
-  }, [waiting]);
+  }, [confirming]);
   useEffect(() => {
     if (pago === 'ok' && data?.usage.plan === 'PLUS') void refreshAiStatus(true);
   }, [pago, data?.usage.plan]);
@@ -53,28 +57,30 @@ export default function SienaPlus() {
   const { usage, billing } = data;
   const plans = usage.plans ?? { free: 25, plus: 300 };
   const plus = usage.plan === 'PLUS';
-  const cardOn = !!billing?.available;
+  const cardOn = !!billing?.methods?.card || (!!billing?.available && !billing?.methods);
+  const mpOn = !!billing?.methods?.mercadopago;
   const amount = { monthly: billing?.prices.monthly?.amount ?? PRICES.monthly, annual: billing?.prices.annual?.amount ?? PRICES.annual };
   const annualDiscount = Math.round((1 - amount.annual / (amount.monthly * 12)) * 100);
-  const offered = cardOn && !!billing?.prices[period];
-  const pay = async () => {
-    setPaying(true);
+  const offered = !!billing?.prices[period];
+  const pay = async (method: BillingMethod) => {
+    setPaying(method);
     try {
-      await startCheckout(period);
+      await startCheckout(period, method);
     } catch (e) {
       toast({ message: errorMessage(e) });
-      setPaying(false);
+      setPaying(null);
     }
   };
   const manage = async () => {
-    setPaying(true);
+    setPaying('portal');
     try {
       await openBillingPortal();
     } catch (e) {
       toast({ message: errorMessage(e) });
-      setPaying(false);
+      setPaying(null);
     }
   };
+  const anyMethod = cardOn || mpOn;
   const benefits = [
     { title: `${plans.plus} usos de IA al mes`, body: `En el plan gratis son ${plans.free}. Se renuevan cada día 1.` },
     { title: 'Registra con una frase', body: 'Escribe o dicta «súper 850, gasolina 950» y Siena lo entiende con IA.' },
@@ -91,7 +97,10 @@ export default function SienaPlus() {
         <Text tone="muted" style={{ textAlign: 'center' }}>Más IA para registrar y entender tus finanzas en segundos.</Text>
       </View>
 
-      {waiting ? <Banner tone="accent">Estamos confirmando tu pago con Stripe. Esto tarda solo unos segundos…</Banner> : null}
+      {waiting ? <Banner tone="accent">Estamos confirmando tu pago. Esto tarda solo unos segundos…</Banner> : null}
+      {pago === 'pendiente' && !plus ? (
+        <Banner tone="accent">Tu pago está pendiente. En cuanto Mercado Pago lo confirme, Siena+ se activa solo; con OXXO o transferencia puede tardar unas horas. No necesitas hacer nada más aquí.</Banner>
+      ) : null}
       {pago === 'ok' && plus ? <Banner tone="accent">¡Gracias por suscribirte! Siena+ ya está activo en tu cuenta.</Banner> : null}
       {pago === 'cancelado' && !plus ? <Banner tone="warning">No se hizo ningún cobro. Cuando quieras, puedes suscribirte otra vez.</Banner> : null}
       {plus ? (
@@ -132,14 +141,31 @@ export default function SienaPlus() {
 
       {billing?.paying ? (
         <Banner tone="accent">Tu suscripción está activa y se renueva sola. Puedes cambiar tu tarjeta, ver tus facturas o cancelarla cuando quieras.</Banner>
-      ) : cardOn ? (
-        <Button label="Suscribirse" busy={paying} disabled={!offered || paying} onPress={() => void pay()} />
-      ) : null}
-      {billing?.canManage ? <Button kind={billing.paying ? 'primary' : 'secondary'} label={billing.paying ? 'Administrar suscripción' : 'Ver mis pagos y facturas'} busy={paying} disabled={paying} onPress={() => void manage()} /> : null}
+      ) : (
+        <>
+          {cardOn ? <Button label={mpOn ? 'Suscribirme con tarjeta' : 'Suscribirse'} busy={paying === 'card'} disabled={!offered || paying !== null} onPress={() => void pay('card')} /> : null}
+          {mpOn ? (
+            <Button
+              kind={cardOn ? 'secondary' : 'primary'}
+              label={`Pagar ${period === 'monthly' ? '1 mes' : '1 año'} con Mercado Pago`}
+              busy={paying === 'mercadopago'}
+              disabled={!offered || paying !== null}
+              onPress={() => void pay('mercadopago')}
+            />
+          ) : null}
+        </>
+      )}
+      {billing?.canManage ? <Button kind={billing.paying ? 'primary' : 'secondary'} label={billing.paying ? 'Administrar suscripción' : 'Ver mis pagos y facturas'} busy={paying === 'portal'} disabled={paying !== null} onPress={() => void manage()} /> : null}
       <Button kind="secondary" icon="spark" label="Tengo un código promocional" onPress={() => setRedeeming(true)} />
-      {cardOn ? (
+      {anyMethod ? (
         <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>
-          El pago lo procesa Stripe en su propia página: Siena no ve ni guarda los datos de tu tarjeta. Se cobra en pesos mexicanos y se renueva solo hasta que lo canceles; al cancelar conservas Siena+ hasta el final del periodo que ya pagaste.
+          {[
+            cardOn ? 'Con tarjeta (Stripe): se cobra en pesos mexicanos y se renueva solo hasta que lo canceles; al cancelar conservas Siena+ hasta el final del periodo que ya pagaste.' : null,
+            mpOn ? 'Con Mercado Pago: tarjeta, OXXO, transferencia o saldo; un solo pago por periodo, sin renovación automática. Si ya tienes Siena+, el nuevo periodo se suma al que te queda.' : null,
+            'El pago se hace en la página del proveedor: Siena no ve ni guarda los datos de tu tarjeta.',
+          ]
+            .filter(Boolean)
+            .join(' ')}
         </Text>
       ) : (
         <>
