@@ -38,7 +38,7 @@ El `.env` nunca entra a git (`.gitignore`) ni a las imágenes Docker (`.dockerig
 ### Activar la IA
 
 1. Crea una cuenta en https://console.anthropic.com, agrega saldo en *Billing* y crea una clave en *API keys*.
-2. En el `.env`: `ANTHROPIC_API_KEY=sk-ant-…` (y, si quieres gastar menos, `SIENA_AI_MODEL=claude-sonnet-5-5` o `claude-opus-5-5`; por defecto `claude-opus-5`). Después `chmod 600 deploy/siena/.env`.
+2. En el `.env`: `ANTHROPIC_API_KEY=sk-ant-…` (el modelo por defecto es `claude-sonnet-5-5`, económico; para más capacidad `SIENA_AI_MODEL=claude-opus-5-5` o `claude-opus-5`). Después `chmod 600 deploy/siena/.env`.
 3. `./deploy/siena/update.sh`.
 4. En la app: Administración → Inteligencia artificial → **Probar la IA**. Dice si la clave es válida, si hay saldo y si el modelo existe. Si la IA estaba pausada, desactiva «Pausar IA para todos».
 

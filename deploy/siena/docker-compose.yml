@@ -70,7 +70,7 @@ services:
       SIENA_MARKET_FINNHUB_KEY: ${SIENA_MARKET_FINNHUB_KEY:-}
       # Opcional: Siena IA (registro en texto libre, recibos, asistente). Sin clave, la IA queda apagada.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      SIENA_AI_MODEL: ${SIENA_AI_MODEL:-claude-opus-5}
+      SIENA_AI_MODEL: ${SIENA_AI_MODEL:-claude-sonnet-5-5}
     volumes:
       - siena-relay-data:/data
     tmpfs:

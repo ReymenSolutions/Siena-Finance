@@ -313,7 +313,7 @@ export class ClaudeAi implements AiEngine {
 
   constructor(
     apiKey: string,
-    private readonly model = "claude-opus-5",
+    private readonly model = "claude-sonnet-5-5",
   ) {
     this.client = new Anthropic({ apiKey, timeout: 60_000, maxRetries: 1 });
   }
