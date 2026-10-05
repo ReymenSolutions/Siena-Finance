@@ -43,6 +43,8 @@ const market: MarketDataProvider = {
 };
 // Fake Siena AI: deterministic answers so the browser flows can check the whole path.
 const ai: AiEngine = {
+  modelId: 'e2e-model',
+  async ping() {},
   async parse(req) {
     const food = req.categories.find((c) => c.kind === 'EXPENSE' && /comida|súper|super/i.test(c.name));
     const amount = /(\d[\d,]*(?:\.\d+)?)/.exec(req.text)?.[1]?.replace(/,/g, '') ?? '0';

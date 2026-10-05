@@ -3,6 +3,7 @@ import type { MarketDataProvider } from '@siena/domain';
 import { ACCOUNT_TABLES, checkAccountRow, formatMoneyLabel, isDomainError, parseMoney, parseShortcutEvent, vaultEnvelopeSchema } from '@siena/domain';
 import { z } from 'zod';
 import type { AiEngine } from './ai';
+import { describeAiFailure } from './ai';
 import { AI_COSTS, aiPaused, monthKey, quotas, resetsOn, setAiPaused, setQuotas, usageOf } from './ai-quota';
 import { entitlementsOf, PLANS, publicSubscription } from './billing';
 import { AiRefusal } from './ai';
@@ -1089,6 +1090,7 @@ export function createRelay(options: RelayOptions) {
           ...stats,
           disk,
           mail: !!options.sendMail,
+          ai: { configured: !!options.ai, model: options.ai?.modelId ?? null },
           payments: payments.available || mercadoPago.available,
           paymentMethods: { card: payments.available, mercadopago: mercadoPago.available },
           aiPaused: aiPaused(store),
@@ -1194,6 +1196,20 @@ export function createRelay(options: RelayOptions) {
         store.disablePromoCode(pm[1]!, at);
         store.audit('PROMO_DISABLED', at, { userId: me.id });
         return send(res, 200, { ok: true });
+      }
+      // «Probar la IA»: one minimal real request, and the reason in plain words when it fails.
+      if (path === `${AUTH}/settings/ai-test` && method === 'POST') {
+        if (!limiter.allow(`ai-test:${me.id}`, 10, 3_600_000)) throw new HttpError(429, 'rate_limited', 'Demasiadas pruebas seguidas. Intenta en un rato.');
+        const ai = options.ai;
+        if (!ai) return send(res, 200, { ok: false, reason: 'no_key', message: 'Falta la clave de Anthropic: pon ANTHROPIC_API_KEY en el .env del servidor y actualiza.' });
+        try {
+          await ai.ping?.();
+          return send(res, 200, { ok: true, model: ai.modelId ?? null, message: `La IA responde bien${ai.modelId ? ` (modelo ${ai.modelId})` : ''}.` });
+        } catch (error) {
+          const failure = describeAiFailure(error, ai.modelId ?? 'desconocido');
+          console.warn(`IA: la prueba falló (${failure.reason}).`);
+          return send(res, 200, { ok: false, ...failure });
+        }
       }
       // Pause or resume the AI for everyone.
       if (path === `${AUTH}/settings/ai-pause` && method === 'PUT') {

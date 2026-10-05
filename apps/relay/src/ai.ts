@@ -63,6 +63,10 @@ export interface StatementResult {
 }
 
 export interface AiEngine {
+  /** The model the server asks (shown to the administrator). */
+  readonly modelId?: string;
+  /** A minimal real request: proves the key, the balance, the model and the connection work. Throws what Anthropic answered. */
+  ping?(): Promise<void>;
   parse(input: ParseRequest): Promise<ParseResult>;
   receipt(input: ReceiptRequest): Promise<ReceiptResult>;
   ask(input: AskRequest): Promise<{ answer: string }>;
@@ -70,6 +74,39 @@ export interface AiEngine {
 }
 
 export class AiRefusal extends Error {}
+
+/**
+ * What went wrong when Anthropic did not answer, in words the administrator can act on. Never includes the key:
+ * only what the error class says and Anthropic's own message about the request.
+ */
+export function describeAiFailure(error: unknown, model: string): { reason: string; message: string } {
+  const detail = error instanceof Error ? error.message.slice(0, 200) : '';
+  if (error instanceof Anthropic.AuthenticationError) {
+    return { reason: 'invalid_key', message: 'Anthropic no acepta la clave: es incorrecta, está incompleta o fue revocada. Crea una nueva en console.anthropic.com → API keys y cámbiala en el .env del servidor.' };
+  }
+  if (error instanceof Anthropic.PermissionDeniedError) {
+    return { reason: 'forbidden', message: `La clave no tiene permiso para usar el modelo «${model}». Revisa en console.anthropic.com que tu organización tenga acceso, o elige otro modelo en SIENA_AI_MODEL.` };
+  }
+  if (error instanceof Anthropic.NotFoundError) {
+    return { reason: 'model', message: `El modelo «${model}» no existe o no está disponible para tu cuenta. Cámbialo en SIENA_AI_MODEL del .env (por ejemplo claude-sonnet-5-5 o claude-opus-5-5).` };
+  }
+  if (error instanceof Anthropic.BadRequestError) {
+    if (/credit balance|billing/i.test(detail)) {
+      return { reason: 'no_credit', message: 'Tu cuenta de Anthropic no tiene saldo. Agrega créditos en console.anthropic.com → Settings → Billing y vuelve a probar.' };
+    }
+    return { reason: 'bad_request', message: `Anthropic rechazó la consulta de prueba: ${detail}` };
+  }
+  if (error instanceof Anthropic.RateLimitError) {
+    return { reason: 'rate_limit', message: 'Anthropic dice que hay demasiadas consultas o que se agotó el límite de tu cuenta. Espera un minuto; si sigue, revisa los límites en console.anthropic.com.' };
+  }
+  if (error instanceof Anthropic.APIConnectionError) {
+    return { reason: 'network', message: 'El servidor no pudo conectarse con Anthropic (api.anthropic.com). Revisa que tu VPS tenga salida a internet y que ningún firewall bloquee ese dominio.' };
+  }
+  if (error instanceof Anthropic.APIError && (error.status ?? 0) >= 500) {
+    return { reason: 'anthropic_down', message: 'Anthropic tiene un problema del lado suyo (error 5xx). Prueba de nuevo en unos minutos.' };
+  }
+  return { reason: 'unknown', message: `No se pudo probar la IA${detail ? `: ${detail}` : ''}.` };
+}
 
 // --- Output schemas sent to the model (structured outputs: simple shapes, no regex).
 const aiEntry = z.object({
@@ -279,6 +316,15 @@ export class ClaudeAi implements AiEngine {
     private readonly model = "claude-opus-5",
   ) {
     this.client = new Anthropic({ apiKey, timeout: 60_000, maxRetries: 1 });
+  }
+
+  get modelId(): string {
+    return this.model;
+  }
+
+  /** The smallest real request there is: it fails with Anthropic's own error when something is wrong. */
+  async ping(): Promise<void> {
+    await this.client.messages.create({ model: this.model, max_tokens: 256, messages: [{ role: "user", content: "Responde solo con la palabra: listo" }] });
   }
 
   private async structured<T extends z.ZodType>(

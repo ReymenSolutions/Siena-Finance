@@ -29,11 +29,18 @@ Edita `deploy/siena/.env`:
 1. `SIENA_PUBLIC_ORIGIN=https://siena.reymen.mx` (obligatorio para entrar con Face ID / llaves de acceso: su dominio es el de las passkeys).
 2. `SIENA_SECRET_KEY=` el resultado de `openssl rand -base64 32`. Cifra en reposo los datos de cada cuenta y las semillas de la verificación en dos pasos. **Guárdala también fuera del VPS**: sin ella, los datos guardados en el servidor no se pueden leer (docs/adr/0003).
 3. Correo (recomendado, para «¿Olvidaste tu contraseña?», invitaciones y avisos): `SIENA_SMTP_URL=smtps://usuario:contraseña@smtp.tu-proveedor.com:465` y `SIENA_MAIL_FROM="Siena <no-reply@tu-dominio>"`. Sirve cualquier proveedor con SMTP (el de tu dominio, Gmail con contraseña de aplicación, Brevo, Amazon SES…). Sin correo, el administrador genera y comparte los enlaces desde la app.
-4. Opcionales: `ANTHROPIC_API_KEY` (IA) y `SIENA_MARKET_FINNHUB_KEY` (precios en tiempo real).
+4. Opcionales: `ANTHROPIC_API_KEY` (IA; ver «Activar la IA» abajo) y `SIENA_MARKET_FINNHUB_KEY` (precios en tiempo real).
 
 **¿Ya tenías Siena con una sola contraseña?** Deja `SIENA_WEB_PASSWORD_HASH` como estaba y agrega `SIENA_ADMIN_EMAIL=tu@correo.com`. Al arrancar, esa contraseña pasa a ser la de tu cuenta de administrador (usuario: tu correo), con tus datos, tu copia cifrada y tus teléfonos de siempre. `SIENA_RELAY_PAIRING_CODE` ya no es necesario (los teléfonos inician sesión con correo); puedes dejarlo vacío.
 
 El `.env` nunca entra a git (`.gitignore`) ni a las imágenes Docker (`.dockerignore`). El contenedor web no recibe ningún secreto; el relay recibe solo sus variables.
+
+### Activar la IA
+
+1. Crea una cuenta en https://console.anthropic.com, agrega saldo en *Billing* y crea una clave en *API keys*.
+2. En el `.env`: `ANTHROPIC_API_KEY=sk-ant-…` (y, si quieres gastar menos, `SIENA_AI_MODEL=claude-sonnet-5-5` o `claude-opus-5-5`; por defecto `claude-opus-5`). Después `chmod 600 deploy/siena/.env`.
+3. `./deploy/siena/update.sh`.
+4. En la app: Administración → Inteligencia artificial → **Probar la IA**. Dice si la clave es válida, si hay saldo y si el modelo existe. Si la IA estaba pausada, desactiva «Pausar IA para todos».
 
 ## 3. Arrancar
 

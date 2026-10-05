@@ -38,6 +38,38 @@ export function AiPauseRow() {
 }
 
 /**
+ * «Probar la IA»: one minimal real request to Anthropic. It says in plain words whether the key, the balance, the
+ * model and the server's connection work, or which of them does not.
+ */
+export function AiTestRow() {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const run = async () => {
+    setBusy(true);
+    setResult(null);
+    try {
+      const r = await authCall<{ ok: boolean; message: string }>('/settings/ai-test', { method: 'POST' });
+      setResult({ ok: r.ok, message: r.message });
+    } catch (e) {
+      setResult({ ok: false, message: errorMessage(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <ListItem
+        title={busy ? 'Probando la IA…' : 'Probar la IA'}
+        subtitle="Hace una consulta mínima a Anthropic para comprobar la clave, el saldo y el modelo"
+        disabled={busy}
+        onPress={() => void run()}
+      />
+      {result ? <Banner tone={result.ok ? 'accent' : 'negative'}>{result.message}</Banner> : null}
+    </>
+  );
+}
+
+/**
  * «Enviar invitaciones por correo»: on, invitations (and approved requests, and
  * reset links an admin makes) go out by email by themselves; off, the admin
  * copies each link and shares it.
@@ -223,6 +255,7 @@ interface ServerStatus {
   disk: { freeBytes: number; totalBytes: number } | null;
   mail: boolean;
   payments?: boolean;
+  ai?: { configured: boolean; model: string | null };
   paymentMethods?: { card: boolean; mercadopago: boolean };
   aiPaused: boolean;
   feedbackImageDays: { resolved: number; max: number };
@@ -270,7 +303,14 @@ export function ServerStatusCard() {
           subtitle={status.mail ? `${status.mailsToday} enviados${status.mailFailuresToday ? ` · ${status.mailFailuresToday} con error` : ''}. El plan gratuito de Brevo permite unos 300 al día.` : 'Tu servidor no envía correos.'}
         />
         <Divider />
-        <ListItem title="IA" subtitle={status.aiPaused ? 'En pausa para todos' : 'Activa'} />
+        <ListItem
+          title="IA"
+          subtitle={
+            status.ai && !status.ai.configured
+              ? 'Sin configurar: falta ANTHROPIC_API_KEY en el .env del servidor'
+              : `${status.aiPaused ? 'En pausa para todos' : 'Activa'}${status.ai?.model ? ` · modelo ${status.ai.model}` : ''}`
+          }
+        />
         <Divider />
         <ListItem
           title="Cobros de Siena+"

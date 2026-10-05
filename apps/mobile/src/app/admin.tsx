@@ -4,7 +4,7 @@ import { Pressable, View } from 'react-native';
 import { errorMessage } from '../data/errors';
 import { formatShortDate } from '../data/format';
 import { useData } from '../data/session';
-import { AiPauseRow, InvitesByMailRow, OpenSignupRow, QuotasSheet, ServerStatusCard } from '../features/admin';
+import { AiPauseRow, AiTestRow, InvitesByMailRow, OpenSignupRow, QuotasSheet, ServerStatusCard } from '../features/admin';
 import { useAiPaused } from '../features/ai-status';
 import type { RemoteUser } from '../features/shortcuts-relay';
 import { authCall } from '../features/shortcuts-relay';
@@ -130,6 +130,8 @@ export default function Admin() {
       <SectionTitle title="Inteligencia artificial" />
       <Card>
         <AiPauseRow />
+        <Divider />
+        <AiTestRow />
         <Divider />
         <ListItem
           title="Límites de IA"

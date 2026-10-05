@@ -27,6 +27,9 @@ export default async function ({ page, shot, base }) {
 
   // Pause from Administración.
   await page.goto(`${base}/admin`, { waitUntil: 'networkidle' }); await wait(2500);
+  // «Probar la IA» checks key, balance and model end to end.
+  await click('Probar la IA', { wait: 2000 });
+  await expectText('La IA responde bien', 'resultado de Probar la IA');
   await page.getByLabel('Pausar IA para todos').click(); await wait(1500);
   await expectText('IA en pausa para todos', 'confirmación de pausa');
   await shot('ap1-account-paused');
