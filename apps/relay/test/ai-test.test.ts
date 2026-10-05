@@ -46,7 +46,7 @@ async function start(ai?: AiEngine) {
     return { status: res.status, body: (text ? JSON.parse(text) : {}) as Record<string, unknown>, cookie: setCookie ? setCookie.split(';')[0]! : null };
   };
   const admin = async () => (await call('POST', '/api/auth/v1/login', { body: { email: 'reynol@example.com', password: ADMIN_PW } })).cookie!;
-  return { call, admin };
+  return { call, admin, store };
 }
 
 describe('describeAiFailure', () => {
@@ -99,5 +99,21 @@ describe('workspace-scoped keys', () => {
     const out = describeAiFailure(err, 'claude-sonnet-5-5');
     expect(out.reason).toBe('workspace');
     expect(out.message).toContain('ANTHROPIC_WORKSPACE_ID');
+  });
+});
+
+describe('estadísticas de la IA del mes', () => {
+  it('sums the tokens really spent and estimates the cost, for administrators only', async () => {
+    const t = await start(engine());
+    expect((await t.call('GET', '/api/auth/v1/settings/ai-stats')).status).toBe(401);
+    const cookie = await t.admin();
+    expect((await t.call('GET', '/api/auth/v1/settings/ai-stats', { cookie })).body).toMatchObject({ month: '2026-10', uses: 0, calls: 0, estimatedUsd: null });
+    t.store.addAiTokens('2026-10', 'claude-sonnet-5-5', 1_000_000, 100_000);
+    t.store.addAiTokens('2026-10', 'claude-sonnet-5-5', 500_000, 0);
+    const r = (await t.call('GET', '/api/auth/v1/settings/ai-stats', { cookie })).body;
+    expect(r).toMatchObject({ calls: 2, inputTokens: 1_500_000, outputTokens: 100_000 });
+    expect(r.estimatedUsd).toBeCloseTo(1.5 * 2 + 0.1 * 10, 6);
+    t.store.addAiTokens('2026-10', 'un-modelo-nuevo', 10, 10);
+    expect((await t.call('GET', '/api/auth/v1/settings/ai-stats', { cookie })).body.estimatedUsd).toBeNull();
   });
 });

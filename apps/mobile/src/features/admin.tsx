@@ -69,6 +69,55 @@ export function AiTestRow() {
   );
 }
 
+interface AiStats {
+  month: string;
+  resetsOn: string;
+  uses: number;
+  accounts: number;
+  top: { email: string; used: number }[];
+  calls: number;
+  inputTokens: number;
+  outputTokens: number;
+  estimatedUsd: number | null;
+}
+
+const compact = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(2)} M` : n >= 1000 ? `${(n / 1000).toFixed(1)} mil` : String(n));
+
+/**
+ * What the AI did this month: uses (what the accounts' allowances count), who uses it most, and the tokens the
+ * server really spent with an estimated cost. The balance itself lives only in Anthropic's console.
+ */
+export function AiStatsRows() {
+  const [stats, setStats] = useState<AiStats | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = () => {
+    authCall<AiStats>('/settings/ai-stats').then(
+      (r) => (setError(null), setStats(r)),
+      (e) => setError(errorMessage(e)),
+    );
+  };
+  useEffect(() => {
+    load();
+  }, []);
+  if (error) return <Banner tone="negative">{error}</Banner>;
+  if (!stats) return <ListItem title="Uso de IA este mes" subtitle="Cargando…" />;
+  const cost = stats.estimatedUsd == null ? (stats.calls > 0 ? 'costo no estimable para este modelo' : 'sin consultas todavía') : `≈ US$ ${stats.estimatedUsd.toFixed(2)}`;
+  return (
+    <>
+      <ListItem
+        title="Uso de IA este mes"
+        subtitle={`${stats.uses} usos de ${stats.accounts} ${stats.accounts === 1 ? 'cuenta' : 'cuentas'} · ${stats.calls} consultas a Anthropic · se reinicia el ${stats.resetsOn}`}
+        onPress={load}
+      />
+      <ListItem
+        title={`Gasto estimado: ${cost}`}
+        subtitle={`${compact(stats.inputTokens)} tokens de entrada · ${compact(stats.outputTokens)} de salida. Es una estimación; el saldo real está en console.anthropic.com → Billing.`}
+      />
+      {stats.top.length > 0 ? <ListItem title="Quién más la usa" subtitle={stats.top.map((t) => `${t.email}: ${t.used}`).join('\n')} /> : null}
+    </>
+  );
+}
+
 /**
  * «Enviar invitaciones por correo»: on, invitations (and approved requests, and
  * reset links an admin makes) go out by email by themselves; off, the admin

@@ -3,7 +3,7 @@ import type { MarketDataProvider } from '@siena/domain';
 import { ACCOUNT_TABLES, checkAccountRow, formatMoneyLabel, isDomainError, parseMoney, parseShortcutEvent, vaultEnvelopeSchema } from '@siena/domain';
 import { z } from 'zod';
 import type { AiEngine } from './ai';
-import { describeAiFailure } from './ai';
+import { describeAiFailure, estimateCostUsd } from './ai';
 import { AI_COSTS, aiPaused, monthKey, quotas, resetsOn, setAiPaused, setQuotas, usageOf } from './ai-quota';
 import { entitlementsOf, PLANS, publicSubscription } from './billing';
 import { AiRefusal } from './ai';
@@ -1196,6 +1196,26 @@ export function createRelay(options: RelayOptions) {
         store.disablePromoCode(pm[1]!, at);
         store.audit('PROMO_DISABLED', at, { userId: me.id });
         return send(res, 200, { ok: true });
+      }
+      // The month's AI: uses, who uses it most, tokens really spent and an estimated cost.
+      if (path === `${AUTH}/settings/ai-stats` && method === 'GET') {
+        const month = monthKey(now(), timeZone);
+        const used = store.aiUsageByUser(month);
+        const emails = new Map(accounts.listUsers(at).users.map((u) => [u.id, u.email]));
+        const top = [...used.entries()].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, n]) => ({ email: emails.get(id) ?? 'cuenta eliminada', used: n }));
+        const tokens = store.aiTokens(month);
+        const known = tokens.map((t) => estimateCostUsd(t.model, t.input, t.output));
+        return send(res, 200, {
+          month,
+          resetsOn: resetsOn(month),
+          uses: [...used.values()].reduce((a, b) => a + b, 0),
+          accounts: [...used.values()].filter((n) => n > 0).length,
+          top,
+          calls: tokens.reduce((a, t) => a + t.calls, 0),
+          inputTokens: tokens.reduce((a, t) => a + t.input, 0),
+          outputTokens: tokens.reduce((a, t) => a + t.output, 0),
+          estimatedUsd: tokens.length > 0 && known.every((k) => k != null) ? known.reduce<number>((a, k) => a + (k ?? 0), 0) : null,
+        });
       }
       // «Probar la IA»: one minimal real request, and the reason in plain words when it fails.
       if (path === `${AUTH}/settings/ai-test` && method === 'POST') {

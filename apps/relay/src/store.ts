@@ -198,6 +198,15 @@ CREATE TABLE IF NOT EXISTS ai_usage (
   units INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (user_id, month)
 );
+-- Tokens the AI really spent per month and model (counts only, never what was asked): the admin's cost estimate.
+CREATE TABLE IF NOT EXISTS ai_tokens (
+  month TEXT NOT NULL,
+  model TEXT NOT NULL,
+  input_tokens INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0,
+  calls INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (month, model)
+);
 -- Siena+ promo codes an admin hands out: each gives days of Siena+, a limited number of times.
 CREATE TABLE IF NOT EXISTS promo_codes (
   code TEXT PRIMARY KEY,
@@ -980,6 +989,15 @@ export class RelayStore {
 
   addAiUsage(userId: string, month: string, units: number): void {
     this.db.prepare('INSERT INTO ai_usage (user_id, month, units) VALUES (?, ?, ?) ON CONFLICT (user_id, month) DO UPDATE SET units = units + excluded.units').run(userId, month, units);
+  }
+
+  addAiTokens(month: string, model: string, input: number, output: number): void {
+    this.db.prepare('INSERT INTO ai_tokens (month, model, input_tokens, output_tokens, calls) VALUES (?, ?, ?, ?, 1) ON CONFLICT (month, model) DO UPDATE SET input_tokens = input_tokens + excluded.input_tokens, output_tokens = output_tokens + excluded.output_tokens, calls = calls + 1').run(month, model, input, output);
+  }
+
+  aiTokens(month: string): { model: string; input: number; output: number; calls: number }[] {
+    const rows = this.db.prepare('SELECT model, input_tokens, output_tokens, calls FROM ai_tokens WHERE month = ?').all(month) as { model: string; input_tokens: number; output_tokens: number; calls: number }[];
+    return rows.map((r) => ({ model: r.model, input: Number(r.input_tokens), output: Number(r.output_tokens), calls: Number(r.calls) }));
   }
 
   /** Everyone's uses in a month (the admin's list of users). */
