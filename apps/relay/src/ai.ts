@@ -94,6 +94,9 @@ export function describeAiFailure(error: unknown, model: string): { reason: stri
     if (/credit balance|billing/i.test(detail)) {
       return { reason: 'no_credit', message: 'Tu cuenta de Anthropic no tiene saldo. Agrega créditos en console.anthropic.com → Settings → Billing y vuelve a probar.' };
     }
+    if (/workspace/i.test(detail)) {
+      return { reason: 'workspace', message: 'Tu clave no está ligada a un workspace de Anthropic. Agrega ANTHROPIC_WORKSPACE_ID=wrkspc_… (el ID del workspace, en console.anthropic.com → Settings → Workspaces) al .env del servidor, o crea la clave dentro de un workspace.' };
+    }
     return { reason: 'bad_request', message: `Anthropic rechazó la consulta de prueba: ${detail}` };
   }
   if (error instanceof Anthropic.RateLimitError) {
@@ -314,8 +317,15 @@ export class ClaudeAi implements AiEngine {
   constructor(
     apiKey: string,
     private readonly model = "claude-sonnet-5-5",
+    workspaceId?: string,
   ) {
-    this.client = new Anthropic({ apiKey, timeout: 60_000, maxRetries: 1 });
+    // Keys not scoped to a workspace must say which one the request is for.
+    this.client = new Anthropic({
+      apiKey,
+      timeout: 60_000,
+      maxRetries: 1,
+      ...(workspaceId ? { defaultHeaders: { "anthropic-workspace-id": workspaceId } } : {}),
+    });
   }
 
   get modelId(): string {

@@ -71,6 +71,7 @@ services:
       # Opcional: Siena IA (registro en texto libre, recibos, asistente). Sin clave, la IA queda apagada.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       SIENA_AI_MODEL: ${SIENA_AI_MODEL:-claude-sonnet-5-5}
+      ANTHROPIC_WORKSPACE_ID: ${ANTHROPIC_WORKSPACE_ID:-}
     volumes:
       - siena-relay-data:/data
     tmpfs:

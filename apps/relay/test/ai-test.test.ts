@@ -92,3 +92,12 @@ describe('«Probar la IA»', () => {
     expect((await off.call('GET', '/api/auth/v1/server-status', { cookie: await off.admin() })).body).toMatchObject({ ai: { configured: false, model: null } });
   });
 });
+
+describe('workspace-scoped keys', () => {
+  it('explains the missing workspace instead of dumping the raw error', () => {
+    const err = Anthropic.APIError.generate(400, { type: 'error', error: { type: 'invalid_request_error', message: 'This API key is not scoped to a workspace, so this request must include the anthropic-workspace-id header' } }, undefined, new Headers());
+    const out = describeAiFailure(err, 'claude-sonnet-5-5');
+    expect(out.reason).toBe('workspace');
+    expect(out.message).toContain('ANTHROPIC_WORKSPACE_ID');
+  });
+});

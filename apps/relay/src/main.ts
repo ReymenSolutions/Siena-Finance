@@ -165,7 +165,7 @@ async function sendPush(message: { to: string; title: string; body: string; data
 
 const market = process.env.SIENA_MARKET_ENABLED === '0' ? undefined : marketFromEnv(process.env);
 // Siena AI only when the server has an Anthropic API key (never on the phone).
-const ai = process.env.ANTHROPIC_API_KEY ? new ClaudeAi(process.env.ANTHROPIC_API_KEY, process.env.SIENA_AI_MODEL || 'claude-sonnet-5-5') : undefined;
+const ai = process.env.ANTHROPIC_API_KEY ? new ClaudeAi(process.env.ANTHROPIC_API_KEY, process.env.SIENA_AI_MODEL || 'claude-sonnet-5-5', process.env.ANTHROPIC_WORKSPACE_ID || undefined) : undefined;
 const handle = createRelay({
   store,
   pairingCode,
