@@ -20,8 +20,6 @@ IMAGE="${SIENA_RELAY_IMAGE:-siena-relay:latest}"
 # Docker: directly, or with sudo when this user cannot reach the socket (the same rule as update.sh).
 DOCKER=docker
 docker info >/dev/null 2>&1 || DOCKER="sudo docker"
-# The container reads the volume as this user (a root cron passes the owner in SIENA_BACKUP_RUN_AS).
-RUN_AS="${SIENA_BACKUP_RUN_AS:-$(id -u):$(id -g)}"
 command -v age >/dev/null || { echo "Instala age (apt install age)" >&2; exit 1; }
 
 umask 077
@@ -31,16 +29,21 @@ chmod 700 "$WORK"
 trap 'rm -rf "$WORK"' EXIT
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 
-# The snapshot is written by a throwaway container that can only see the volume and the temp dir.
-$DOCKER run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
-  --user "$RUN_AS" -v "$VOLUME:/data" -v "$WORK:/out" "$IMAGE" \
+# The snapshot is made by a throwaway container that runs as the image's own user (the owner of the
+# volume), offline and read-only, with a memory-backed /tmp. The finished copy leaves through stdout
+# into the private temp folder, so no permission of a host folder can get in the way.
+$DOCKER run --rm --network none --read-only --tmpfs "/tmp:size=${SIENA_BACKUP_TMP_SIZE:-2g}" --cap-drop ALL --security-opt no-new-privileges:true \
+  -v "$VOLUME:/data" "$IMAGE" \
   node --disable-warning=ExperimentalWarning -e "
+    const fs = require('node:fs');
     const { DatabaseSync } = require('node:sqlite');
     const db = new DatabaseSync('/data/relay.db');
-    db.exec(\"VACUUM INTO '/out/relay.db'\");
-    const ok = new DatabaseSync('/out/relay.db', { readOnly: true }).prepare('PRAGMA integrity_check').get();
+    db.exec(\"VACUUM INTO '/tmp/relay.db'\");
+    const ok = new DatabaseSync('/tmp/relay.db', { readOnly: true }).prepare('PRAGMA integrity_check').get();
     if (Object.values(ok)[0] !== 'ok') { console.error('integrity_check falló'); process.exit(1); }
-  "
+    fs.createReadStream('/tmp/relay.db').pipe(process.stdout);
+  " > "$WORK/relay.db"
+[ -s "$WORK/relay.db" ] || { echo "El respaldo salió vacío; no se guardó nada." >&2; exit 1; }
 
 OUT="$DIR/siena-relay-$STAMP.db.age"
 age -r "$SIENA_BACKUP_AGE_RECIPIENT" -o "$OUT" "$WORK/relay.db"
