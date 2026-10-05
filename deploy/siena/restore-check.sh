@@ -37,7 +37,14 @@ if [ "$KEY" = "--ask" ]; then
   { read -r SECRET < /dev/tty; } 2>/dev/null || read -r SECRET
   stty echo 2>/dev/null || true
   echo
+  # Copying from a terminal that wrapped the line leaves spaces or breaks inside the key: drop them.
+  SECRET="$(printf '%s' "$SECRET" | tr -d '[:space:]')"
   case "$SECRET" in AGE-SECRET-KEY-*) ;; *) echo "Eso no parece una llave privada de age (empieza con AGE-SECRET-KEY-)." >&2; exit 1 ;; esac
+  # A private key is AGE-SECRET-KEY- plus 59 characters (74 in all); less means the paste was cut.
+  if [ "${#SECRET}" -ne 74 ]; then
+    echo "La llave mide ${#SECRET} caracteres y debe medir 74: quedó cortada o con de más. Cópiala completa de tu gestor de contraseñas." >&2
+    exit 1
+  fi
   printf '%s\n' "$SECRET" > "$KEYFILE"
   SECRET=""
   KEY="$KEYFILE"
