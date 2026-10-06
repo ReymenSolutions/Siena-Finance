@@ -36,6 +36,35 @@ async function env() {
   return e;
 }
 
+describe('split watch', () => {
+  const quote = (price: string, asOf: string): MarketDataProvider => fakeProvider({ getQuotes: async () => [{ symbol: 'META', price, currency: 'USD', asOf, source: 'fake' }] });
+
+  it('warns once when the price jumps by a whole factor, and never for an ordinary move', async () => {
+    const e = await env();
+    await e.services.market.refreshQuotes(e.ctx, quote('600', '2026-09-14T20:00:00Z'));
+    await e.services.market.refreshQuotes(e.ctx, quote('630', '2026-09-15T14:00:00Z')); // +5%: nothing
+    expect(await e.services.notifications.list(e.ctx)).toHaveLength(0);
+    await e.services.market.refreshQuotes(e.ctx, quote('210', '2026-09-15T16:00:00Z')); // 630 → 210: split 3:1
+    const alerts = await e.services.notifications.list(e.ctx);
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toMatchObject({ type: 'INVESTMENT', title: 'Posible split de META', relatedEntityType: 'asset', relatedEntityId: 'META', metadata: { suggestion: '3:1' } });
+    // The same day's later refreshes (now compared with the new price) do not repeat it.
+    await e.services.market.refreshQuotes(e.ctx, quote('211', '2026-09-15T17:00:00Z'));
+    expect(await e.services.notifications.list(e.ctx)).toHaveLength(1);
+  });
+
+  it('a reverse split is suggested as 1:N, and a stale or last-trade price is not compared', async () => {
+    const e = await env();
+    // Only the buy price is known (a stock that simply rose): no alert.
+    await e.services.market.refreshQuotes(e.ctx, quote('1800', '2026-09-13T14:00:00Z'));
+    expect(await e.services.notifications.list(e.ctx)).toHaveLength(0);
+    await e.services.market.refreshQuotes(e.ctx, quote('600', '2026-09-14T15:00:00Z'));
+    await e.services.market.refreshQuotes(e.ctx, quote('1800.5', '2026-09-15T16:00:00Z'));
+    const suggestions = (await e.services.notifications.list(e.ctx)).map((n) => n.metadata.suggestion);
+    expect(suggestions.sort()).toEqual(['1:3', '3:1']); // 1800 → 600 was a split; 600 → 1800 a reverse split
+  });
+});
+
 describe('market data (Alpha 0.4)', () => {
   it('prices held positions only, rejects other currencies, and keeps one provider price per day', async () => {
     const e = await env();

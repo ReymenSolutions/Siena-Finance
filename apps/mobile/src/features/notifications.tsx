@@ -57,6 +57,7 @@ export function hrefFor(n: Notification): string | null {
   if (n.relatedEntityType === 'budget' && n.relatedEntityId) return `/budget/${n.relatedEntityId}`;
   if (n.relatedEntityType === 'recurring_rule' && n.relatedEntityId) return `/recurring/${n.relatedEntityId}`;
   if (n.relatedEntityType === 'transaction' && n.relatedEntityId) return `/transaction/${n.relatedEntityId}`;
+  if (n.relatedEntityType === 'asset' && n.relatedEntityId) return `/asset/${n.relatedEntityId}`;
   return null;
 }
 

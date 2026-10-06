@@ -10,6 +10,8 @@ import { formatFixed8, parseFixed8 } from '../shared/decimal';
 import { DomainError } from '../shared/errors';
 import type { ExchangeRateId, PriceSnapshotId } from '../shared/ids';
 import { newSyncMetadata } from '../shared/sync';
+import { publishNotification } from '../notifications/service';
+import { splitHint } from './split-watch';
 import type { MarketDataProvider, SymbolMatch } from './provider';
 
 export interface QuoteRefresh {
@@ -25,6 +27,13 @@ export interface QuoteRefresh {
 export interface RateRefresh {
   readonly updated: number;
   readonly missing: readonly string[];
+}
+
+/** The most recent recorded quote (manual or from a provider) of an asset; trades are not quotes. */
+function latestSnapshot(snapshots: readonly PriceSnapshot[], assetId: string, currency: string): PriceSnapshot | null {
+  let best: PriceSnapshot | null = null;
+  for (const s of snapshots) if (s.deletedAt === null && s.assetId === assetId && s.currency === currency && (!best || s.asOf > best.asOf)) best = s;
+  return best;
 }
 
 const SYMBOL = /^[A-Z0-9.\-^=]{1,15}$/;
@@ -59,7 +68,8 @@ export class MarketService {
       throw new DomainError('UNAVAILABLE', 'No se pudieron consultar los precios. Se mantienen los últimos conocidos.');
     }
     const repos = this.deps.store.forWorkspace(ctx);
-    const [assets, snapshots] = await Promise.all([repos.assets.list(), repos.priceSnapshots.list()]);
+    const [assets, snapshots, txs] = await Promise.all([repos.assets.list(), repos.priceSnapshots.list(), repos.investmentTransactions.list()]);
+    const positions = [...replayPositions(txs).values()].filter((p) => p.quantity > 0n);
     let updated = 0;
     let unchanged = 0;
     const seen = new Set<string>();
@@ -82,6 +92,24 @@ export class MarketService {
       const asOfMs = Date.parse(q.asOf);
       if (price <= 0n || !Number.isFinite(asOfMs)) continue;
       const asOf = new Date(Math.min(asOfMs, this.deps.clock.now().getTime())).toISOString();
+      // A price that jumped by a whole factor against what we knew is probably a split: tell the person to review it.
+      for (const position of positions.filter((p) => p.assetId === asset.id && p.currency === asset.currency)) {
+        const before = latestSnapshot(snapshots, position.assetId, position.currency);
+        const hint = before ? splitHint(Number(formatFixed8(before.unitPrice)), Number(formatFixed8(price))) : null;
+        // Only against a recent quote: a stock that simply doubled since you bought it is not a split.
+        if (!before || !hint || asOfMs - Date.parse(before.asOf) > 10 * 86_400_000) continue;
+        const factor = hint.factor >= 1 ? hint.factor : 1 / hint.factor;
+        const ratio = hint.suggestion ? `${hint.suggestion.numerator}:${hint.suggestion.denominator}` : null;
+        await publishNotification(this.deps, ctx, repos, {
+          type: 'INVESTMENT',
+          title: `Posible split de ${symbol}`,
+          message: `El precio pasó de ${formatFixed8(before.unitPrice)} a ${formatFixed8(price)} (${hint.factor >= 1 ? '×' : '÷'}${factor.toFixed(1)}).${ratio ? ` Si fue un split ${ratio}, regístralo para ajustar tu posición.` : ' Si fue un split, regístralo para ajustar tu posición.'} Si no, ignora este aviso.`,
+          relatedEntityType: 'asset',
+          relatedEntityId: symbol,
+          dedupeKey: `split:${symbol}:${asOf.slice(0, 10)}`,
+          metadata: { symbol, factor: Number(hint.factor.toFixed(4)), suggestion: ratio },
+        });
+      }
       const sameDay = snapshots.find((s) => s.deletedAt === null && s.assetId === asset.id && s.source === 'PROVIDER' && s.asOf.slice(0, 10) === asOf.slice(0, 10));
       if (sameDay) {
         if (sameDay.unitPrice === price && sameDay.asOf === asOf) {

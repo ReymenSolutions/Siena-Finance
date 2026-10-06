@@ -11,7 +11,7 @@ import { marketSourceOf } from '../../features/market';
 import { InvestmentRow } from '../../features/rows';
 import { ConfirmSheet, useToast } from '../../ui/feedback';
 import { Amount, QuantityInput } from '../../ui/money';
-import { Banner, Button, Card, Divider, Field, IconButton, Loading, Row, Screen, SectionTitle, Text } from '../../ui/primitives';
+import { Banner, Button, Card, Divider, Field, IconButton, Input, Loading, Row, Screen, SectionTitle, Text } from '../../ui/primitives';
 import { space } from '../../ui/theme';
 
 /** Position detail (spec §81): lots, cost, gains, history, manual price (spec §95). */
@@ -23,6 +23,9 @@ export default function AssetDetail() {
   const [price, setPrice] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [toDelete, setToDelete] = useState<string | null>(null);
+  const [splitNew, setSplitNew] = useState('');
+  const [splitOld, setSplitOld] = useState('');
+  const [confirmSplit, setConfirmSplit] = useState(false);
   const { data } = useData(async (s) => {
     const snapshot = await s.services.finance.snapshot(s.ctx);
     const asset = snapshot.assets.find((a) => a.symbol === String(symbol).toUpperCase()) ?? null;
@@ -119,6 +122,23 @@ export default function AssetDetail() {
       </Card>
       {error ? <Banner tone="negative">{error}</Banner> : null}
 
+      {positions.length > 0 ? (
+        <Card>
+          <Field label="Registrar un split" hint="Si la empresa dividió (o agrupó) sus acciones, tu cantidad cambia pero tu inversión no. Ej.: split 3 por 1 → escribe 3 y 1; split inverso 1 por 3 → escribe 1 y 3.">
+            <Row gap={space.sm}>
+              <View style={{ flex: 1 }}>
+                <Input value={splitNew} onChangeText={setSplitNew} keyboardType="number-pad" placeholder="Nuevas" accessibilityLabel="Acciones nuevas del split" />
+              </View>
+              <Text tone="muted">por</Text>
+              <View style={{ flex: 1 }}>
+                <Input value={splitOld} onChangeText={setSplitOld} keyboardType="number-pad" placeholder="Antes" accessibilityLabel="Acciones anteriores del split" />
+              </View>
+              <Button label="Registrar" kind="secondary" disabled={!/^\d+$/.test(splitNew) || !/^\d+$/.test(splitOld)} onPress={() => setConfirmSplit(true)} />
+            </Row>
+          </Field>
+        </Card>
+      ) : null}
+
       <SectionTitle title="Historial" />
       <Text variant="caption" tone="muted">Toca una operación para eliminarla.</Text>
       <Card>
@@ -129,6 +149,27 @@ export default function AssetDetail() {
           </View>
         ))}
       </Card>
+      <ConfirmSheet
+        visible={confirmSplit}
+        title={`¿Registrar split ${splitNew}:${splitOld} de ${asset.symbol}?`}
+        message="Cambia la cantidad de tus acciones y su costo por acción; el costo total no cambia. Confírmalo con tu broker antes de registrarlo. Puedes quitarlo eliminando la operación del historial."
+        confirmLabel="Registrar split"
+        onClose={() => setConfirmSplit(false)}
+        onConfirm={async () => {
+          setConfirmSplit(false);
+          try {
+            for (const position of positions) {
+              await session.services.investments.recordSplit(session.ctx, { accountId: position.accountId, symbol: asset.symbol, numerator: Number(splitNew), denominator: Number(splitOld) });
+            }
+            setSplitNew('');
+            setSplitOld('');
+            toast({ message: `Split de ${asset.symbol} registrado` });
+            session.refresh();
+          } catch (e) {
+            setError(errorMessage(e));
+          }
+        }}
+      />
       <ConfirmSheet
         visible={toDelete !== null}
         title="¿Eliminar esta operación?"
