@@ -5,6 +5,31 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSession } from '../data/session';
 import { isPaired, marketCall } from './shortcuts-relay';
 
+const SOURCES = 'siena.market.sources';
+const SOURCE_NAMES: Record<string, string> = { finnhub: 'Finnhub', yahoo: 'Yahoo', stooq: 'Stooq' };
+
+/** Which provider gave each symbol's last market price, kept to explain odd prices. */
+function rememberSources(quotes: readonly MarketQuote[]): void {
+  try {
+    const known = JSON.parse(Storage.getItemSync(SOURCES) ?? '{}') as Record<string, string>;
+    for (const q of quotes) if (q.source) known[String(q.symbol).toUpperCase()] = q.source;
+    Storage.setItemSync(SOURCES, JSON.stringify(known));
+  } catch {
+    // A note for the user only; never breaks a refresh.
+  }
+}
+
+/** «Yahoo», «Finnhub» or «Stooq» for the provider of this symbol's last market price, or null if unknown. */
+export function marketSourceOf(symbol: string): string | null {
+  try {
+    const known = JSON.parse(Storage.getItemSync(SOURCES) ?? '{}') as Record<string, string>;
+    const source = known[symbol.toUpperCase()];
+    return source ? (SOURCE_NAMES[source] ?? source) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The Siena server's market endpoints; its providers' keys never reach the phone. */
 export const serverMarket: MarketDataProvider = {
   async getQuotes(symbols) {
@@ -13,6 +38,7 @@ export const serverMarket: MarketDataProvider = {
       const chunk = symbols.slice(i, i + 50).join(',');
       out.push(...(await marketCall<{ quotes: MarketQuote[] }>(`/quotes?symbols=${encodeURIComponent(chunk)}`)).quotes);
     }
+    rememberSources(out);
     return out;
   },
   async searchSymbol(query) {

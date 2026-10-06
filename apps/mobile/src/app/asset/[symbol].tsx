@@ -7,6 +7,7 @@ import { errorMessage } from '../../data/errors';
 import { formatDay, formatPercent, formatPrice, formatQuantity, formatTimeAgo } from '../../data/format';
 import { useData, useReady } from '../../data/session';
 import { buildLookups, today } from '../../features/lookups';
+import { marketSourceOf } from '../../features/market';
 import { InvestmentRow } from '../../features/rows';
 import { ConfirmSheet, useToast } from '../../ui/feedback';
 import { Amount, QuantityInput } from '../../ui/money';
@@ -74,7 +75,7 @@ export default function AssetDetail() {
             {[
               ['Costo promedio', <Text key="a">{session.prefs.privacy === 'normal' ? formatPrice(v.averageCost) : '****'}</Text>],
               ['Capital', <Amount key="c" minor={position.costBasisMinor} currency={position.currency} />],
-              ['Precio actual', <Text key="p">{quote ? `${formatPrice(quote.unitPrice)} · ${quote.source === 'LAST_TRADE' ? 'última operación' : quote.source === 'PROVIDER' ? `mercado, ${formatTimeAgo(quote.asOf).toLowerCase()}` : 'manual'}` : '—'}</Text>],
+              ['Precio actual', <Text key="p">{quote ? `${formatPrice(quote.unitPrice)} · ${quote.source === 'LAST_TRADE' ? 'última operación' : quote.source === 'PROVIDER' ? `mercado${marketSourceOf(symbol) ? ` (${marketSourceOf(symbol)})` : ''}, ${formatTimeAgo(quote.asOf).toLowerCase()}` : 'manual'}` : '—'}</Text>],
               ['No realizado', <Text key="u" tone={(v.unrealizedGainMinor ?? 0n) < 0n ? 'negative' : 'positive'}><Amount minor={v.unrealizedGainMinor ?? 0n} currency={position.currency} signed tone={(v.unrealizedGainMinor ?? 0n) < 0n ? 'negative' : 'positive'} /> {session.prefs.privacy === 'normal' ? formatPercent(v.unrealizedRatio) : ''}</Text>],
               ['Realizado', <Amount key="r" minor={position.realizedGainMinor} currency={position.currency} signed />],
               ['Dividendos', <Amount key="d" minor={position.dividendsMinor} currency={position.currency} signed />],
