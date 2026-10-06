@@ -5,13 +5,15 @@ import { calculateAccountBalance } from '../engine/balances';
 import { creditCardStatements } from '../engine/credit-cards';
 import { publishNotification } from '../notifications/service';
 import type { LocalDate } from '../shared/dates';
-import { dayLabel, diffDays } from '../shared/dates';
+import { addDays, addMonths, dayLabel, diffDays } from '../shared/dates';
 import { DomainError } from '../shared/errors';
 import { formatMinor, formatMoneyLabel, parseMoney } from '../shared/money';
 import { amountField, localDateField, optionalText } from '../shared/schemas';
 import { parseInput } from '../shared/validation';
 import type { LedgerServiceDeps } from './deps';
-import type { Transaction } from './model';
+import { recordAudit, touch } from './deps';
+import type { Account, LendPeriod, Transaction } from './model';
+import { LEND_PERIOD_LABELS } from './model';
 import { TransactionService } from './transaction-service';
 
 const changeInput = z.object({
@@ -63,6 +65,57 @@ export class ObligationService {
     return sent;
   }
 
+  /**
+   * Interest on loans you made to people (Me deben): every period (15 days or a month) since the loan date,
+   * a share of what they still owe in capital is added to what they owe. Simple interest, never on the
+   * interest itself; payments reduce the capital first. Each period is charged once however often this runs,
+   * and past periods are caught up when the app was closed. Returns how many charges were made.
+   */
+  async accrueLendingInterest(ctx: AccessContext, today: LocalDate): Promise<number> {
+    requireScope(ctx, 'transactions:write');
+    const repos = this.deps.store.forWorkspace(ctx);
+    const accounts = (await repos.accounts.list()).filter((a) => a.deletedAt === null && a.archivedAt === null && a.purpose === 'RECEIVABLE' && a.lendRateBps && a.lendPeriod && a.lendStartOn);
+    let charges = 0;
+    for (const account of accounts) {
+      const rate = BigInt(account.lendRateBps!);
+      const period = account.lendPeriod!;
+      let charged = account.lendPeriodsCharged;
+      let interestTotal = account.lendInterestMinor;
+      const [txs, inv] = await Promise.all([repos.transactions.query({ accountId: account.id }), repos.investmentTransactions.list()]);
+      let owed = calculateAccountBalance(account, txs, inv);
+      // A safety stop: months of catch-up at most, never an endless loop on a bad date.
+      for (let guard = 0; guard < 120; guard++) {
+        const boundary = lendBoundary(account.lendStartOn!, period, charged + 1);
+        if (boundary > today) break;
+        const capital = owed - interestTotal;
+        charged += 1;
+        // Another device charged this period first (its adjustment arrived by sync): count it, never twice.
+        const already = txs.find((t) => t.deletedAt === null && t.type === 'ADJUSTMENT' && t.occurredOn === boundary && t.adjustmentDirection === 'INCREASE' && (t.note ?? '').startsWith('Interés '));
+        if (already) {
+          interestTotal += already.amountMinor;
+          continue;
+        }
+        if (capital <= 0n) continue; // paid back: the periods pass without charging
+        const interest = (capital * rate + 5000n) / 10000n;
+        if (interest <= 0n) continue;
+        await this.transactions.recordAdjustment(ctx, {
+          accountId: account.id,
+          newBalance: formatMinor(owed + interest, account.currency),
+          note: `Interés ${LEND_PERIOD_LABELS[period]} (${formatRate(account.lendRateBps!)}%)`,
+          occurredOn: boundary,
+        });
+        owed += interest;
+        interestTotal += interest;
+        charges += 1;
+      }
+      if (charged !== account.lendPeriodsCharged) {
+        await repos.accounts.save(touch(account, this.deps.clock, { lendPeriodsCharged: charged, lendInterestMinor: interestTotal }));
+        await recordAudit(this.deps, ctx, repos, 'UPDATE', 'account', account.id);
+      }
+    }
+    return charges;
+  }
+
   /** RECEIVABLE: they owe you more. LOAN: you owe more (interest, charges). */
   async addOwed(ctx: AccessContext, input: z.input<typeof changeInput>): Promise<Transaction> {
     return this.change(ctx, input, 'MORE');
@@ -99,4 +152,19 @@ export class ObligationService {
     if (!tx) throw new DomainError('VALIDATION_FAILED', 'Sin cambios');
     return tx;
   }
+}
+
+/** The end of the nth period: every 15 days, or the same day each month (counted from the start, so it never drifts). */
+export function lendBoundary(start: LocalDate, period: LendPeriod, n: number): LocalDate {
+  return period === 'MONTHLY' ? addMonths(start, n) : addDays(start, 15 * n);
+}
+
+const formatRate = (bps: number): string => String(bps / 100);
+
+/** What the loan will have earned by `until` if nothing is paid back: capital × rate × periods. */
+export function projectedLendInterest(account: Pick<Account, 'lendRateBps' | 'lendPeriod' | 'lendStartOn'>, capitalMinor: bigint, until: LocalDate): bigint {
+  if (!account.lendRateBps || !account.lendPeriod || !account.lendStartOn) return 0n;
+  let periods = 0;
+  while (periods < 600 && lendBoundary(account.lendStartOn, account.lendPeriod, periods + 1) <= until) periods++;
+  return ((capitalMinor * BigInt(account.lendRateBps) + 5000n) / 10000n) * BigInt(periods);
 }

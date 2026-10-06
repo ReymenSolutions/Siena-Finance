@@ -14,7 +14,8 @@ import type { LedgerServiceDeps } from './deps';
 import type { Patch } from './deps';
 import { recordAudit, touch } from './deps';
 import type { Account, YieldTier } from './model';
-import { ACCOUNT_PURPOSES, ACCOUNT_TYPES, canEarnYield, isLiquidByDefault } from './model';
+import { ACCOUNT_PURPOSES, ACCOUNT_TYPES, canEarnYield, isLiquidByDefault, LEND_PERIODS } from './model';
+import type { LocalDate } from '../shared/dates';
 import { toLocalDate } from '../shared/dates';
 
 const dayField = z.number().int().min(1).max(31).optional().nullable();
@@ -46,6 +47,17 @@ const accountFields = {
     .optional()
     .nullable(),
   interestVat: z.boolean().optional(),
+  /** RECEIVABLE: interest charged to who owes you, in percent per period («3» = 3% every period). */
+  lendRate: z
+    .string()
+    .trim()
+    .regex(/^\d{1,2}(\.\d{1,2})?$/, 'Tasa inválida: escribe algo como 3 o 2.5')
+    .refine((v) => Number(v) <= 50, 'La tasa parece demasiado alta')
+    .optional()
+    .nullable(),
+  lendPeriod: z.enum(LEND_PERIODS).optional().nullable(),
+  /** The loan date: interest counts from here. */
+  lendStartOn: localDateField.optional(),
   /** Effective IVA over the interest in percent («16», or «10.44» when charged on real interest). */
   interestVatRate: z
     .string()
@@ -73,6 +85,18 @@ const accountFields = {
     .optional()
     .nullable(),
 };
+
+/** The interest terms of a loan you made to someone (RECEIVABLE); empty for everything else. */
+function lendFields(purpose: Account['purpose'], rate: string | null | undefined, period: Account['lendPeriod'] | undefined, startOn: LocalDate) {
+  const on = purpose === 'RECEIVABLE' && rate && Number(rate) > 0 && period;
+  return {
+    lendRateBps: on ? rateBps(rate) : null,
+    lendPeriod: on ? (period as NonNullable<Account['lendPeriod']>) : null,
+    lendStartOn: on ? startOn : null,
+    lendPeriodsCharged: 0,
+    lendInterestMinor: 0n,
+  };
+}
 
 /** "15.49" → 1549. */
 const rateBps = (v: string | null | undefined): number | null => (v ? Math.round(Number(v) * 100) : null);
@@ -159,6 +183,7 @@ export class AccountService {
       yieldTiers,
       yieldRatesOn: yieldTiers ? toLocalDate(this.deps.clock.now()) : null,
       goalAccountIds: [],
+      ...lendFields(purpose, data.lendRate, data.lendPeriod, data.lendStartOn ?? toLocalDate(this.deps.clock.now())),
       ...newSyncMetadata(this.deps.clock),
     };
     const repos = this.deps.store.forWorkspace(ctx);
@@ -190,6 +215,22 @@ export class AccountService {
     if (data.interestRate !== undefined && account.purpose === 'LOAN') patch.interestRateBps = rateBps(data.interestRate);
     if (data.interestVat !== undefined && account.purpose === 'LOAN') patch.interestVat = data.interestVat;
     if (data.interestVatRate !== undefined && account.purpose === 'LOAN') patch.interestVatBps = rateBps(data.interestVatRate);
+    if (account.purpose === 'RECEIVABLE' && (data.lendRate !== undefined || data.lendPeriod !== undefined)) {
+      const rate = data.lendRate !== undefined ? rateBps(data.lendRate) : account.lendRateBps;
+      const period = data.lendPeriod !== undefined ? data.lendPeriod : account.lendPeriod;
+      if (!rate || !period) {
+        patch.lendRateBps = null;
+        patch.lendPeriod = null;
+      } else {
+        patch.lendRateBps = rate;
+        patch.lendPeriod = period;
+        // Newly switched on: it counts from the date given (or today); changing the rate keeps what was charged.
+        if (account.lendStartOn === null) {
+          patch.lendStartOn = data.lendStartOn ?? toLocalDate(this.deps.clock.now());
+          patch.lendPeriodsCharged = 0;
+        }
+      }
+    }
     if (data.yieldTiers !== undefined) {
       const tiers = parseYieldTiers(data.yieldTiers, account.currency);
       if (tiers && !canEarnYield(account.type, account.purpose)) throw new DomainError('VALIDATION_FAILED', 'Este tipo de cuenta no genera rendimientos');

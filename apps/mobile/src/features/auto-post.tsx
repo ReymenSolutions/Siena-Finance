@@ -30,7 +30,7 @@ export function AutoPostAgent() {
       if (stopped) return;
       try {
         const r = await sessionRef.current.services.recurring.postDue(ctx, today());
-        const reminders = await sessionRef.current.services.obligations.remindCards(ctx, today());
+        const reminders = (await sessionRef.current.services.obligations.remindCards(ctx, today())) + (await sessionRef.current.services.obligations.accrueLendingInterest(ctx, today()));
         if (!stopped && r.posted.length + reminders > 0) sessionRef.current.refresh();
       } catch {
         // Retried on the next open; the dates stay pending until then.
@@ -52,7 +52,7 @@ export function AutoPostAgent() {
     let stopped = false;
     const timer = setTimeout(() => {
       const s = sessionRef.current.services;
-      Promise.all([s.recurring.postDue(ctx, today()), s.obligations.remindCards(ctx, today())])
+      Promise.all([s.recurring.postDue(ctx, today()), s.obligations.remindCards(ctx, today()).then(async (n) => n + (await s.obligations.accrueLendingInterest(ctx, today())))])
         .then(([r, reminders]) => !stopped && r.posted.length + reminders > 0 && sessionRef.current.refresh())
         .catch(() => undefined); // retried on the next change or open
     }, 500);

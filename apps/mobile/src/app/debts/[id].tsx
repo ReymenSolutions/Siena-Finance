@@ -1,5 +1,5 @@
 import type { Account, LocalDate } from '@siena/domain';
-import { filterTransactions, formatMinor, summarizeLoans, summarizeReceivables } from '@siena/domain';
+import { filterTransactions, formatMinor, LEND_PERIOD_LABELS, summarizeLoans, summarizeReceivables } from '@siena/domain';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -8,6 +8,8 @@ import { formatDay, formatLongDate } from '../../data/format';
 import { useData, useReady } from '../../data/session';
 import { AutoContributions } from '../../features/auto-contributions';
 import { ConsiderInBudgets } from '../../features/budget-plan';
+import type { LendChoice } from '../../features/lend-interest';
+import { LendInterestFields, lendChoiceOf } from '../../features/lend-interest';
 import { LoanRateFields, rateText } from '../../features/loan-rate';
 import { buildLookups, today } from '../../features/lookups';
 import type { MoveMoneyValues } from '../../features/move-money';
@@ -88,6 +90,11 @@ export default function DebtDetail() {
           </Row>
           {r.forgivenMinor > 0n ? <Text variant="caption" tone="muted">Condonado: <Amount minor={r.forgivenMinor} currency={c} variant="caption" tone="muted" /></Text> : null}
           {r.dueOn ? <Text variant="caption" tone={r.overdue ? 'warning' : 'muted'}>{r.overdue ? 'Venció: ' : 'Prometió pagar: '}{formatLongDate(r.dueOn)}</Text> : null}
+          {account.lendRateBps && account.lendPeriod ? (
+            <Text variant="caption" tone="muted">
+              Interés {LEND_PERIOD_LABELS[account.lendPeriod]}: {rateText(account.lendRateBps)}% · cobrado hasta hoy {formatMinor(account.lendInterestMinor, c)} · se suma solo cada periodo; los pagos bajan primero el capital
+            </Text>
+          ) : null}
           {account.notes ? <Text variant="caption" tone="muted">{account.notes}</Text> : null}
         </Card>
       ) : null}
@@ -256,6 +263,8 @@ function EditDebtSheet({ account, visible, onClose, onSaved }: { account: Accoun
   const [rate, setRate] = useState(rateText(account.interestRateBps));
   const [vat, setVat] = useState(account.interestRateBps ? account.interestVat : true);
   const [vatRate, setVatRate] = useState(rateText(account.interestVatBps));
+  const [lendPeriod, setLendPeriod] = useState<LendChoice>(lendChoiceOf(account));
+  const [lendRate, setLendRate] = useState(rateText(account.lendRateBps));
   const [error, setError] = useState<string | null>(null);
   const save = async () => {
     try {
@@ -263,6 +272,7 @@ function EditDebtSheet({ account, visible, onClose, onSaved }: { account: Accoun
         name,
         dueOn,
         notes: notes.trim() || null,
+        ...(!loan ? { lendRate: lendPeriod === 'NONE' ? null : lendRate || null, lendPeriod: lendPeriod === 'NONE' ? null : lendPeriod, lendStartOn: day } : {}),
         ...(loan ? { institution: institution.trim() || null, installment: installment || null, paymentDueDay: payDay ? Math.min(31, Math.max(1, Number(payDay))) : null, interestRate: rate || null, interestVat: vat, interestVatRate: vat ? vatRate || null : null } : {}),
       });
       onSaved();
@@ -290,6 +300,7 @@ function EditDebtSheet({ account, visible, onClose, onSaved }: { account: Accoun
           </Field>
         </>
       ) : null}
+      {!loan ? <LendInterestFields period={lendPeriod} onPeriod={setLendPeriod} rate={lendRate} onRate={setLendRate} currency={account.currency} amount="" startOn={account.lendStartOn ?? day} dueOn={dueOn} /> : null}
       <Field label={loan ? 'Termina' : 'Prometió pagar'}>
         <OptionalDatePicker value={dueOn} onChange={setDueOn} today={day} />
       </Field>

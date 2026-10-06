@@ -5,6 +5,8 @@ import { useState } from 'react';
 import { errorMessage } from '../../data/errors';
 import { useData, useReady } from '../../data/session';
 import { today } from '../../features/lookups';
+import type { LendChoice } from '../../features/lend-interest';
+import { LendInterestFields } from '../../features/lend-interest';
 import { LoanRateFields } from '../../features/loan-rate';
 import { AccountPicker, DatePicker, OptionalDatePicker } from '../../features/pickers';
 import { hapticSuccess, useToast } from '../../ui/feedback';
@@ -38,6 +40,8 @@ export default function NewDebt() {
   const [rate, setRate] = useState('');
   const [vat, setVat] = useState(true);
   const [vatRate, setVatRate] = useState('');
+  const [lendPeriod, setLendPeriod] = useState<LendChoice>('NONE');
+  const [lendRate, setLendRate] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -69,6 +73,7 @@ export default function NewDebt() {
           purpose: kind,
           dueOn,
           notes: notes.trim() || null,
+          ...(kind === 'RECEIVABLE' && lendPeriod !== 'NONE' && lendRate ? { lendRate, lendPeriod, lendStartOn: date } : {}),
           ...(kind === 'LOAN'
             ? {
                 institution: institution.trim() || null,
@@ -165,6 +170,9 @@ export default function NewDebt() {
             <MoneyInput value={original} onChange={setOriginal} currency={currency} accessibilityLabel="Monto original" />
           </Field>
         </>
+      ) : null}
+      {kind === 'RECEIVABLE' && !existing ? (
+        <LendInterestFields period={lendPeriod} onPeriod={setLendPeriod} rate={lendRate} onRate={setLendRate} currency={currency} amount={amount} startOn={date} dueOn={dueOn} />
       ) : null}
       <Field label={kind === 'RECEIVABLE' ? '¿Cuándo prometió pagarte?' : '¿Cuándo termina?'}>
         <OptionalDatePicker

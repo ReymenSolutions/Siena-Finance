@@ -114,6 +114,12 @@ const accountSchema = z.object({
   yieldRatesOn: localDate.nullable().default(null),
   // Goals: accounts that count toward them; absent in older backups.
   goalAccountIds: z.array(id).max(20).default([]),
+  // Interest on loans to people (RECEIVABLE); absent in older backups.
+  lendRateBps: z.number().int().min(0).max(5000).nullable().default(null),
+  lendPeriod: z.enum(['BIWEEKLY', 'MONTHLY']).nullable().default(null),
+  lendStartOn: localDate.nullable().default(null),
+  lendPeriodsCharged: z.number().int().min(0).default(0),
+  lendInterestMinor: big.default(0n),
 });
 const categorySchema = z.object({
   ...owned,

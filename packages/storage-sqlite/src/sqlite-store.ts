@@ -113,6 +113,11 @@ const ACCOUNTS = spec<Account>('accounts', [
   ['yieldTiers', 'yield_tiers', 'tiers'],
   ['yieldRatesOn', 'yield_rates_on', 'text'],
   ['goalAccountIds', 'goal_account_ids', 'json'],
+  ['lendRateBps', 'lend_rate_bps', 'int'],
+  ['lendPeriod', 'lend_period', 'text'],
+  ['lendStartOn', 'lend_start_on', 'text'],
+  ['lendPeriodsCharged', 'lend_periods_charged', 'int'],
+  ['lendInterestMinor', 'lend_interest_minor', 'money'],
 ]);
 const CATEGORIES = spec<Category>('categories', [
   ...OWNED,

@@ -13,7 +13,7 @@ runLedgerStoreContract('SqliteStore', async () => {
 describe('SQLite schema', () => {
   it('applies migrations once', () => {
     const db = openNodeSqlite();
-    expect(migrate(db)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(migrate(db)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
     expect(migrate(db)).toEqual([]);
   });
 
@@ -52,7 +52,7 @@ describe('SQLite schema', () => {
     }
     db.run(`INSERT INTO transactions (id, workspace_id, created_by, type, amount_minor, currency, account_id, destination_account_id, occurred_at, source, created_at, updated_at)
             VALUES ('t1', 'w', 'u', 'TRANSFER', 250, 'MXN', 'a1', 'a2', ?, 'MANUAL', ?, ?)`, [now, now, now]);
-    expect(migrate(db)).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(migrate(db)).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
     const tx = db.get('SELECT occurred_on, destination_amount_minor FROM transactions WHERE id = ?', ['t1'])!;
     expect(tx.occurred_on).toBe('2026-09-15');
     expect(Number(tx.destination_amount_minor)).toBe(250);
@@ -85,19 +85,19 @@ describe('SQLite schema', () => {
               VALUES ('t1', 'w', 'u', 'TRANSFER', 900000, 'MXN', 'deb', 'loan', 900000, ?, '2026-09-15', 'MANUAL', ?, ?)`, [now, now, now]);
       const before = db.all('SELECT * FROM accounts ORDER BY id');
 
-      if (path === 'sync') expect(migrate(db)).toEqual([9, 10, 11, 12]);
+      if (path === 'sync') expect(migrate(db)).toEqual([9, 10, 11, 12, 13]);
       else {
         const asyncDb = {
           exec: async (sql: string) => db.exec(sql),
           all: async (sql: string) => db.all(sql),
           run: async (sql: string, params: readonly (string | number)[]) => void db.run(sql, params),
         };
-        expect(await migrateAsync(asyncDb)).toEqual([9, 10, 11, 12]);
+        expect(await migrateAsync(asyncDb)).toEqual([9, 10, 11, 12, 13]);
       }
 
       const after = db.all('SELECT * FROM accounts ORDER BY id');
       // Columns added by later migrations (v9 yields, v12 goal accounts) come with their defaults.
-      expect(after.map((r) => ({ ...r, yield_tiers: undefined, yield_rates_on: undefined, goal_account_ids: undefined }))).toEqual(before.map((r) => ({ ...r, yield_tiers: undefined, yield_rates_on: undefined })));
+      expect(after.map((r) => ({ ...r, yield_tiers: undefined, yield_rates_on: undefined, goal_account_ids: undefined, lend_rate_bps: undefined, lend_period: undefined, lend_start_on: undefined, lend_periods_charged: undefined, lend_interest_minor: undefined }))).toEqual(before.map((r) => ({ ...r, yield_tiers: undefined, yield_rates_on: undefined })));
       expect(after.every((r) => r.yield_tiers === null && r.yield_rates_on === null && r.goal_account_ids === '[]')).toBe(true);
       expect(db.all('PRAGMA foreign_key_check')).toEqual([]);
       // References to accounts still hold, and foreign keys are enforced again.
@@ -133,7 +133,7 @@ describe('SQLite schema', () => {
       all: async (sql: string) => db.all(sql),
       run: async (sql: string, params: readonly (string | number)[]) => void db.run(sql, params),
     };
-    expect(await migrateAsync(asyncDb)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(await migrateAsync(asyncDb)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
     expect(await migrateAsync(asyncDb)).toEqual([]);
     expect(migrate(db)).toEqual([]);
   });

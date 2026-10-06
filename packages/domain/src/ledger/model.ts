@@ -110,7 +110,21 @@ export interface Account extends SyncMetadata, WorkspaceOwned {
    * emergency fund actually sits). Empty for every other account.
    */
   readonly goalAccountIds: readonly AccountId[];
+  /** RECEIVABLE: interest charged on what you lent, per period, in basis points (3% → 300). Null: no interest. */
+  readonly lendRateBps: number | null;
+  /** RECEIVABLE: how often that interest is charged: every 15 days or every month. */
+  readonly lendPeriod: LendPeriod | null;
+  /** RECEIVABLE: the day the interest starts counting (the loan date). */
+  readonly lendStartOn: LocalDate | null;
+  /** RECEIVABLE: how many periods have already been charged. */
+  readonly lendPeriodsCharged: number;
+  /** RECEIVABLE: interest charged so far; it is part of what they owe. */
+  readonly lendInterestMinor: bigint;
 }
+
+export const LEND_PERIODS = ['BIWEEKLY', 'MONTHLY'] as const;
+export type LendPeriod = (typeof LEND_PERIODS)[number];
+export const LEND_PERIOD_LABELS: Readonly<Record<LendPeriod, string>> = { BIWEEKLY: 'quincenal', MONTHLY: 'mensual' };
 
 export interface Category extends SyncMetadata, WorkspaceOwned {
   readonly id: CategoryId;

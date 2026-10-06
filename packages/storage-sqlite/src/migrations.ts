@@ -553,6 +553,18 @@ ALTER TABLE workspace_settings ADD COLUMN budget_plan TEXT NOT NULL DEFAULT '{}'
 ALTER TABLE accounts ADD COLUMN goal_account_ids TEXT NOT NULL DEFAULT '[]';
 `,
   },
+  {
+    version: 13,
+    name: 'lend_interest',
+    sql: `
+-- Loans to people (Me deben): interest per period (BIWEEKLY / MONTHLY), from a start date, charged as periods pass.
+ALTER TABLE accounts ADD COLUMN lend_rate_bps INTEGER CHECK (lend_rate_bps IS NULL OR lend_rate_bps BETWEEN 0 AND 5000);
+ALTER TABLE accounts ADD COLUMN lend_period TEXT CHECK (lend_period IS NULL OR lend_period IN ('BIWEEKLY', 'MONTHLY'));
+ALTER TABLE accounts ADD COLUMN lend_start_on TEXT;
+ALTER TABLE accounts ADD COLUMN lend_periods_charged INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE accounts ADD COLUMN lend_interest_minor INTEGER NOT NULL DEFAULT 0;
+`,
+  },
 ];
 
 export function migrate(db: SqlDriver, migrations: readonly Migration[] = MIGRATIONS): number[] {
