@@ -25,3 +25,6 @@ Upgrade relay before writing Intelligence rows from a new client. Disable SIENA_
 
 ## Market identity prerequisite
 ADR-007 expands v1 to US, Mexico and SIC holdings. Before real provider integration, replace ticker-only resolution with explicit stable identity/listing/provider mapping and account-specific holding venue semantics. SIC does not overwrite original exchange. This architecture change is approved in principle but not implemented; current ticker-based lookups remain a documented blocker.
+
+## Approved composition constraint — design only
+ADR-008 permits one or two providers within target 100 / ceiling 150 USD/month aggregate. Keep legacy MarketDataProvider and IntelligenceMarketDataProvider vendor-neutral; future relay composition routes by capability and verified identity/listing/venue/currency. Fallback must preserve source, interval and adjustment coherence; underlying USD + FX is not observed SIC MXN. Provider composition is not yet implemented; exact commercial plan approval precedes real adapters.

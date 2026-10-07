@@ -28,3 +28,10 @@ Branch: feat/siena-agent-phase-1. Starting commit: f3d77fa.
 - Recorded US NYSE/Nasdaq/NYSE American, Mexican BMV/BIVA and SIC holdings scope in ADR-007 and provider acceptance criteria.
 - Distinguished original listing, holding venue, symbols, quote/underlying/portfolio currencies, stable assetId/ISIN and provider mapping. Identified current ticker uniqueness/lookup as incompatible; migration/design remains pending.
 - Documentation-only update: no runtime, migration, dependencies or provider selection changes. Prior 437-test validation remains applicable to unchanged code; no new tests required.
+
+## 2026-10-07 — Data budget and provider evaluation gate
+
+- Recorded target 100 USD/month, ceiling 150 USD/month and exact data priority in ADR-008.
+- Updated FMP/Twelve Data/Finnhub comparison, one/two-provider planning allocations, conditional principal/alternative, license/coverage gaps and composition/fallback semantics. No current plan prices or real exchange coverage claimed.
+- Rechecked official pricing, coverage, terms and FX endpoint; all returned proxy tunnel 403. Commercial verification remains blocked; no provider selected, subscribed or adapter implemented.
+- Documentation-only; git diff --check passed. Prior 437-test validation applies to unchanged runtime; no dependencies, migrations, network settings or Phase 2 work.

@@ -24,3 +24,5 @@ Monetary strings retain exact precision; technical indicator floating-point math
 
 ## Approved identity scope update — not implemented
 See ADR-007. Existing internal assetId/exchange/isin are reusable, but assets_symbol unique workspace/symbol and symbol-based service lookup conflict with multi-market identity. Separate original security/listing from account-held venue/local representation and provider symbol mapping. Portfolio currency, underlying currency and quote/execution currency are distinct. Determine additive fields/mapping relationships and replacement uniqueness, preserving all existing asset IDs and transaction references. No additional schema/migration generated in this documentation update.
+
+Provider composition must key mappings/cache by stable identity, original/local listing, provider, currency, interval, adjustment and range. Preserve dataset provenance and missing-data states; do not merge US and SIC representations from shared ticker. Design pending, no schema change in budget evaluation.

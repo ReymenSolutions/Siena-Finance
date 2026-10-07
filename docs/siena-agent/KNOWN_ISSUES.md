@@ -13,4 +13,6 @@ Last updated: 2026-10-07
 - Existing relay tests require /tmp/claude-0. Mobile test script has no unit tests. New UI will require runtime/e2e validation.
 - Evidence uses existing server-key encryption; development without SIENA_SECRET_KEY follows existing plaintext convention. Do not log credentials, arbitrary request/vendor objects, full news or filings.
 
-- Approved US/Mexico/SIC scope is not implemented yet: current unique workspace/symbol and symbol-only asset lookup can conflate listings. Original market, holding venue, local symbol, quote/underlying/portfolio currencies and provider mapping need separate semantics (ADR-007). Existing exchange/isin fields alone do not solve this. Provider Mexican/SIC coverage remains unverified; monthly budget unanswered.
+- Approved US/Mexico/SIC scope is not implemented yet: current unique workspace/symbol and symbol-only asset lookup can conflate listings. Original market, holding venue, local symbol, quote/underlying/portfolio currencies and provider mapping need separate semantics (ADR-007). Existing exchange/isin fields alone do not solve this. Provider Mexican/SIC coverage remains unverified; budget now defined in ADR-008.
+
+- Data budget now defined: target 100 USD/month, ceiling 150 aggregated. Commercial costs/rights and real US/BMV/BIVA/SIC coverage remain blocked by proxy 403; budget allocations are not vendor quotes. User/instrument/frequency dimensioning pending.
