@@ -1,3 +1,4 @@
+import type { AssetIdentity } from './identity';
 import type { LocalDate } from '../shared/dates';
 import type { Fixed8 } from '../shared/decimal';
 import type { AccountId, AssetId, InvestmentTransactionId, PriceSnapshotId } from '../shared/ids';
@@ -18,7 +19,7 @@ export const ASSET_TYPE_LABELS: Readonly<Record<AssetType, string>> = {
 
 export interface Asset extends SyncMetadata, WorkspaceOwned {
   readonly id: AssetId;
-  /** Upper-case ticker, unique per workspace. */
+  /** Display/listing ticker; never global identity. */
   readonly symbol: string;
   readonly name: string;
   readonly assetType: AssetType;
@@ -26,6 +27,8 @@ export interface Asset extends SyncMetadata, WorkspaceOwned {
   readonly exchange: string | null;
   readonly isin: string | null;
   readonly isFavorite: boolean;
+  /** Legacy assets remain unresolved (null/absent); explicit listings preserve stable id. */
+  readonly identity?: AssetIdentity | null;
 }
 
 /**

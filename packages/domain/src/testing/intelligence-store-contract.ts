@@ -17,6 +17,53 @@ export function runIntelligenceStoreContract(label: string, harness: () => Promi
       const thesis = (strategyId: string) => ({ strategyId, entryPrice: '100', initialPositionSizeMinor: '90071992547409931234', currency: 'USD', investmentReasons: ['Momentum'], bullCase: 'Growth', baseCase: 'Stable', bearCase: 'Decline', risks: ['Earnings'], invalidationConditions: ['Guidance cuts'], targetPrices: ['120'], reviewEvents: ['Earnings'], notes: null, status: 'THESIS_UNCHANGED' });
       return { e, broker, input, thesis, service: e.services.investmentIntelligence };
     };
+    const explicitIdentity = (accountId: string, quoteCurrency = 'USD') => ({ originalMarket: 'NASDAQ', originalTicker: 'NBIS', underlyingCurrency: 'USD', isin: null, providerMappings: [{ provider: 'fmp-basic-development', symbol: 'NBIS', representation: 'ORIGINAL' as const, market: 'NASDAQ', currency: 'USD', verifiedAt: '2026-09-15T18:00:00Z', evidence: 'Explicit test fixture, not live verification' }], holdings: [{ accountId, venue: quoteCurrency === 'MXN' ? 'SIC' as const : 'DIRECT' as const, localSymbol: null, quoteCurrency }] });
+    it('preserves legacy IDs, separates duplicate tickers and resolves trades by assetId', async () => {
+      const { e, broker, input } = await setup();
+      const upgraded = await e.services.investments.upsertAsset(e.ctx, { symbol: 'NBIS', currency: 'USD', identity: explicitIdentity(broker.id) });
+      expect(upgraded.id).toBe(input.assetId);
+      const other = await e.services.investments.upsertAsset(e.ctx, { symbol: 'NBIS', currency: 'USD', identity: { ...explicitIdentity(broker.id), originalMarket: 'NYSE', providerMappings: [] } });
+      expect(other.id).not.toBe(upgraded.id);
+      await expect(e.services.investments.recordBuy(e.ctx, { accountId: broker.id, symbol: 'NBIS', quantity: '1', unitPrice: '10' })).rejects.toMatchObject({ code: 'CONFLICT' });
+      const buy = await e.services.investments.recordBuy(e.ctx, { accountId: broker.id, assetId: other.id, symbol: 'NBIS', quantity: '1', unitPrice: '10' });
+      expect(buy.assetId).toBe(other.id);
+      const price = await e.services.investments.setPrice(e.ctx, 'NBIS', '12', undefined, other.id); expect(price.assetId).toBe(other.id);
+      expect((await e.services.investments.positions(e.ctx)).size).toBe(2);
+    });
+    it('keeps SIC venue and local currency distinct from the underlying and round trips identity', async () => {
+      const { e } = await setup();
+      const mxn = await e.services.accounts.createAccount(e.ctx, { name: 'SIC broker', type: 'BROKERAGE', currency: 'MXN', openingBalance: '1000' });
+      const local = await e.services.investments.upsertAsset(e.ctx, { symbol: 'NBIS', currency: 'MXN', identity: explicitIdentity(mxn.id, 'MXN') });
+      expect(local.exchange).toBe('NASDAQ'); expect(local.identity!.underlyingCurrency).toBe('USD'); expect(local.identity!.holdings[0]!.venue).toBe('SIC');
+      expect(await e.services.investmentIntelligence.resolveMarketInstrument(e.ctx, local.id, 'fmp-basic-development')).toMatchObject({ assetId: local.id, originalMarket: 'NASDAQ', currency: 'USD', providerSymbol: 'NBIS' });
+      await expect(e.services.investmentIntelligence.resolveMarketInstrument(e.ctx, local.id, 'fmp-basic-development', 'LOCAL')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      const backup = parseBackup(serializeBackup(await e.services.backup.createBackup(e.ctx)));
+      const target = await createTestEnv({ harness: await harness(), baseCurrency: 'USD' });
+      await target.services.backup.restoreBackup(target.ctx, backup);
+      expect((await target.services.investments.listAssets(target.ctx)).find((a) => a.id === local.id)!.identity).toEqual(local.identity);
+      expect((await target.services.backup.restoreBackup(target.ctx, backup)).totalWritten).toBe(0);
+    });
+    it('rejects forged account identity, viewer/shared writes and invalid SIC original market', async () => {
+      const { e, broker } = await setup();
+      const other = await createTestEnv({ harness: { store: e.store, identity: e.identity }, baseCurrency: 'USD' });
+      const input = { symbol: 'NBIS', currency: 'USD', identity: explicitIdentity(broker.id) };
+      await expect(other.services.investments.upsertAsset(other.ctx, input)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      const viewer = await authorize(e.identity, { kind: 'local-device', userId: e.user.id }, e.workspace.id, { maxRole: 'VIEWER' });
+      await expect(e.services.investments.upsertAsset(viewer, input)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      await expect(e.services.investments.upsertAsset(e.ctx, { ...input, identity: { ...input.identity, originalMarket: 'SIC' } })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+      await e.identity.saveWorkspace({ ...e.workspace, kind: 'SHARED' });
+      await expect(e.services.investments.upsertAsset(e.ctx, input)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    });
+    it('defaults legacy identity and rejects backup venues with missing references atomically', async () => {
+      const { e, broker } = await setup();
+      await e.services.investments.upsertAsset(e.ctx, { symbol: 'NBIS', currency: 'USD', identity: explicitIdentity(broker.id) });
+      const backup = await e.services.backup.createBackup(e.ctx);
+      const old = JSON.parse(serializeBackup(backup)) as { data: { assets: { identity?: unknown }[] } }; for (const a of old.data.assets) delete a.identity;
+      expect(parseBackup(JSON.stringify(old)).data.assets[0]!.identity).toBeNull();
+      const target = await createTestEnv({ harness: await harness(), baseCurrency: 'USD' });
+      await expect(target.services.backup.restoreBackup(target.ctx, { ...backup, data: { ...backup.data, accounts: [] } })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+      expect(await target.services.investments.listAssets(target.ctx)).toEqual([]);
+    });
     it('upserts a position strategy, audits and preserves exact thesis money', async () => {
       const { e, input, thesis, service } = await setup();
       const first = await service.saveStrategy(e.ctx, input);

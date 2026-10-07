@@ -32,7 +32,7 @@ import type {
   TransactionImport,
   WorkspaceSettings,
 } from '@siena/domain';
-import { DomainError, assertAccessContext, assertOwnedBy, investmentStrategyRowSchema, investmentThesisRowSchema } from '@siena/domain';
+import { DomainError, assertAccessContext, assertOwnedBy, investmentStrategyRowSchema, investmentThesisRowSchema, validateAssetIdentity } from '@siena/domain';
 import type { SqlDriver, SqlRow, SqlValue } from './driver';
 
 /**
@@ -46,7 +46,7 @@ import type { SqlDriver, SqlRow, SqlValue } from './driver';
  *  day    — number 1–31 or the string 'LAST'
  *  tiers  — yield tiers, JSON with the limits as strings ([{"upToMinor":"2500000","rateBps":1300}]); NULL when not tracked
  */
-type Kind = 'text' | 'int' | 'real' | 'money' | 'fixed8' | 'bool' | 'json' | 'object' | 'day' | 'tiers';
+type Kind = 'text' | 'int' | 'real' | 'money' | 'fixed8' | 'bool' | 'json' | 'object' | 'nullable-object' | 'day' | 'tiers';
 type Field<T> = readonly [keyof T & string, string, Kind];
 
 interface TableSpec<T> {
@@ -212,6 +212,7 @@ const ASSETS = spec<Asset>('assets', [
   ['exchange', 'exchange', 'text'],
   ['isin', 'isin', 'text'],
   ['isFavorite', 'is_favorite', 'bool'],
+  ['identity', 'identity', 'nullable-object'],
 ]);
 const INVESTMENTS = spec<InvestmentTransaction>('investment_transactions', [
   ...OWNED,
@@ -327,6 +328,7 @@ function decode(kind: Kind, value: SqlValue | undefined): unknown {
       return Number(value) === 1;
     case 'json':
     case 'object':
+    case 'nullable-object':
       return JSON.parse(String(value));
     case 'day':
       return value === 'LAST' ? 'LAST' : Number(value);
@@ -347,6 +349,7 @@ function encode(kind: Kind, value: unknown): SqlValue {
       return value ? 1 : 0;
     case 'json':
     case 'object':
+    case 'nullable-object':
       return JSON.stringify(value);
     case 'fixed8':
       return (value as bigint).toString();
@@ -491,7 +494,14 @@ export class SqliteStore implements IdentityRepository, LedgerStore {
       budgets: this.scoped(BUDGETS, ws),
       recurringRules: this.scoped(RULES, ws),
       exchangeRates: this.scoped(RATES, ws),
-      assets: this.scoped(ASSETS, ws),
+      assets: {
+        ...this.scoped(ASSETS, ws),
+        save: async (r) => {
+          assertOwnedBy(r, ws);
+          validateAssetIdentity(r, await this.scoped(ACCOUNTS, ws).list(), this.db.get('SELECT kind FROM workspaces WHERE id = ?', [ws])?.kind === 'PERSONAL');
+          this.write(ASSETS, ws, r);
+        },
+      },
       investmentTransactions: this.scoped(INVESTMENTS, ws),
       priceSnapshots: this.scoped(PRICES, ws),
       investmentStrategies: {

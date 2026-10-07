@@ -1,3 +1,4 @@
+import type { Asset } from '../investments/model';
 import { newSyncMetadata } from '../shared/sync';
 import type { AccessContext } from '../access/access-context';
 import { requireScope } from '../access/access-context';
@@ -275,6 +276,10 @@ export class BackupService {
       const tx = t as unknown as { accountId: string; assetId: string | null };
       need('accounts', tx.accountId, 'cuenta de una operación');
       need('assets', tx.assetId, 'activo de una operación');
+    }
+    for (const a of m.assets.values()) {
+      const asset = a as unknown as Asset;
+      for (const h of asset.identity?.holdings ?? []) need('accounts', h.accountId, 'cuenta del venue de un activo');
     }
     for (const s of m.priceSnapshots.values()) need('assets', (s as unknown as { assetId: string }).assetId, 'activo de un precio');
     for (const s of m.investmentStrategies.values()) {

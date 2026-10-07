@@ -4,6 +4,7 @@ import type { AuditEvent } from '../audit/model';
 import type { Budget } from '../budgets/model';
 import type { IdentityRepository, User, Workspace, WorkspaceMembership } from '../identity/model';
 import type { Asset, InvestmentTransaction, PriceSnapshot } from '../investments/model';
+import { validateAssetIdentity } from '../investments/identity';
 import type { InvestmentPositionStrategy, InvestmentThesis } from '../investments/intelligence/model';
 import { investmentStrategyRowSchema, investmentThesisRowSchema } from '../investments/intelligence/schemas';
 import { parseInput } from '../shared/validation';
@@ -130,7 +131,10 @@ export class InMemoryStore implements IdentityRepository, LedgerStore {
         ref(this.categories, r.categoryId);
       }),
       exchangeRates: this.scoped(this.rates, ws),
-      assets: this.scoped(this.assets, ws),
+      assets: this.scoped(this.assets, ws, (r) => {
+        validateAssetIdentity(r, [...this.accounts.values()], this.workspaces.get(ws)?.kind === 'PERSONAL');
+        for (const other of this.assets.values()) if (r.deletedAt === null && other.deletedAt === null && other.id !== r.id && other.workspaceId === ws && other.symbol === r.symbol && other.currency === r.currency && other.exchange === r.exchange) throw new DomainError('CONFLICT', 'Listado ya existe');
+      }),
       investmentTransactions: this.scoped(this.investmentTxs, ws, (t) => {
         ref(this.accounts, t.accountId);
         ref(this.assets, t.assetId);

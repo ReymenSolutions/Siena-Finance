@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { assetIdentitySchema } from '../investments/identity';
 import { ACCOUNT_PURPOSES, ACCOUNT_TYPES, TRANSACTION_SOURCES, TRANSACTION_TYPES } from '../ledger/model';
 import type { Account, Category, Tag, Transaction } from '../ledger/model';
 import type { Budget } from '../budgets/model';
@@ -203,6 +204,7 @@ const assetSchema = z.object({
   exchange: text(20),
   isin: text(20),
   isFavorite: z.boolean(),
+  identity: assetIdentitySchema.nullable().default(null),
 });
 const investmentSchema = z.object({
   ...owned,

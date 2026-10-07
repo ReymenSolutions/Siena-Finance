@@ -602,6 +602,16 @@ CREATE TABLE investment_theses (
 CREATE INDEX investment_theses_asset ON investment_theses (workspace_id, asset_id, status);
 `,
   },
+  {
+    version: 15,
+    name: 'asset_listing_identity',
+    sql: `
+ALTER TABLE assets ADD COLUMN identity TEXT;
+-- Keep existing IDs, legacy null identities and all ledger references intact.
+DROP INDEX assets_symbol;
+CREATE UNIQUE INDEX assets_listing ON assets (workspace_id, symbol, IFNULL(exchange, ''), currency) WHERE deleted_at IS NULL;
+`,
+  },
 ];
 
 export function migrate(db: SqlDriver, migrations: readonly Migration[] = MIGRATIONS): number[] {

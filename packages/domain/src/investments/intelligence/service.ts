@@ -35,6 +35,17 @@ export class InvestmentIntelligenceService {
     return (await this.deps.store.forWorkspace(ctx).investmentStrategies.list()).filter((r) => r.deletedAt === null);
   }
 
+  /** Read-only, authorized mapping resolution; never guesses from ticker or converts local quotes. */
+  async resolveMarketInstrument(ctx: AccessContext, assetId: AssetId, provider: string, representation: 'ORIGINAL' | 'LOCAL' = 'ORIGINAL') {
+    await this.personal(ctx);
+    const asset = await this.deps.store.forWorkspace(ctx).assets.get(assetId);
+    if (!asset || asset.deletedAt !== null) throw new DomainError('NOT_FOUND', 'Activo no encontrado');
+    const mappings = asset.identity?.providerMappings.filter((m) => m.provider === provider && m.representation === representation) ?? [];
+    if (mappings.length !== 1 || !asset.identity) throw new DomainError('NOT_FOUND', 'Mapping explícito único no disponible');
+    const mapping = mappings[0]!;
+    return { assetId: asset.id, providerSymbol: mapping.symbol, originalMarket: asset.identity.originalMarket, providerMarket: mapping.market, representation: mapping.representation, currency: mapping.currency };
+  }
+
   async saveStrategy(ctx: AccessContext, raw: unknown): Promise<InvestmentPositionStrategy> {
     await this.personal(ctx, true);
     const input = validate(strategyInputSchema, raw);

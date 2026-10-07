@@ -20,6 +20,7 @@ import type { PositionState } from './engine';
 import { positionKey, replayPositions } from './engine';
 import type { Asset, InvestmentTransaction, PriceSnapshot } from './model';
 import { ASSET_TYPES } from './model';
+import { assetIdentitySchema, validateAssetIdentity } from './identity';
 
 const symbolField = z
   .string()
@@ -34,12 +35,14 @@ const assetInput = z.object({
   currency: z.string().optional(),
   exchange: optionalText(20),
   isFavorite: z.boolean().optional(),
+  identity: assetIdentitySchema.optional(),
 });
 
 const sources = z.enum(['MANUAL', 'QUICK_ENTRY', 'AI_TEXT', 'AI_VOICE', 'SHORTCUT', 'IMPORT']).default('MANUAL');
 
 const tradeInput = z.object({
   accountId: z.string(),
+  assetId: z.string().optional(),
   symbol: symbolField,
   /** Units; omit and pass `amount` to buy by amount (spec §68). */
   quantity: amountField.optional(),
@@ -61,6 +64,7 @@ const tradeInput = z.object({
 
 const dividendInput = z.object({
   accountId: z.string(),
+  assetId: z.string().optional(),
   symbol: symbolField,
   amount: amountField,
   withholdingTax: amountField.default('0'),
@@ -71,6 +75,7 @@ const dividendInput = z.object({
 
 const feeInput = z.object({
   accountId: z.string(),
+  assetId: z.string().optional(),
   symbol: symbolField.optional(),
   amount: amountField,
   occurredOn: localDateField.optional(),
@@ -79,6 +84,7 @@ const feeInput = z.object({
 
 const splitInput = z.object({
   accountId: z.string(),
+  assetId: z.string().optional(),
   symbol: symbolField,
   numerator: z.number().int().min(1).max(1000),
   denominator: z.number().int().min(1).max(1000),
@@ -106,20 +112,27 @@ export class InvestmentService {
     requireScope(ctx, 'investments:write');
     const data = parseInput(assetInput, input);
     const repos = this.deps.store.forWorkspace(ctx);
-    const existing = (await repos.assets.list()).find((a) => a.symbol === data.symbol && a.deletedAt === null);
+    const matches = (await repos.assets.list()).filter((a) => a.symbol === data.symbol && a.deletedAt === null);
+    const currency = data.currency ?? defaultCurrency;
+    const existing = data.identity
+      ? matches.find((a) => a.exchange === data.identity!.originalMarket && a.currency === currency) ?? (matches.length === 1 && matches[0]!.exchange === null && matches[0]!.currency === currency ? matches[0] : undefined)
+      : matches.length === 1 ? matches[0] : undefined;
+    if (!data.identity && matches.length > 1) throw new DomainError('CONFLICT', 'Ticker ambiguo: selecciona assetId/listado explícito');
+    if (!data.identity && existing && data.currency && data.currency !== existing.currency) throw new DomainError('CURRENCY_MISMATCH', 'No se puede cambiar la moneda de un activo');
     if (existing) {
       const patch: Patch<Asset> = {};
       if (data.name) patch.name = data.name;
       if (input.assetType) patch.assetType = data.assetType;
-      if (data.exchange !== null) patch.exchange = data.exchange;
+      if (data.exchange !== null && !existing.identity) patch.exchange = data.exchange;
+      if (data.identity) { patch.identity = data.identity; patch.exchange = data.identity.originalMarket; patch.isin = data.identity.isin; }
       if (data.isFavorite !== undefined) patch.isFavorite = data.isFavorite;
       if (Object.keys(patch).length === 0) return existing;
       const updated = touch(existing, this.deps.clock, patch);
+      validateAssetIdentity(updated, await repos.accounts.list(), (await this.deps.identity.getWorkspace(ctx.workspaceId))?.kind === 'PERSONAL');
       await repos.assets.save(updated);
       await recordAudit(this.deps, ctx, repos, 'UPDATE', 'asset', existing.id);
       return updated;
     }
-    const currency = data.currency ?? defaultCurrency;
     if (!currency) throw new DomainError('VALIDATION_FAILED', 'Indica la moneda del activo');
     const asset: Asset = {
       id: this.deps.ids.next() as AssetId,
@@ -129,11 +142,13 @@ export class InvestmentService {
       name: data.name || data.symbol,
       assetType: data.assetType,
       currency,
-      exchange: data.exchange,
-      isin: null,
+      exchange: data.identity?.originalMarket ?? data.exchange,
+      isin: data.identity?.isin ?? null,
+      identity: data.identity ?? null,
       isFavorite: data.isFavorite ?? false,
       ...newSyncMetadata(this.deps.clock),
     };
+    validateAssetIdentity(asset, await repos.accounts.list(), (await this.deps.identity.getWorkspace(ctx.workspaceId))?.kind === 'PERSONAL');
     await repos.assets.save(asset);
     await recordAudit(this.deps, ctx, repos, 'CREATE', 'asset', asset.id);
     return asset;
@@ -162,7 +177,7 @@ export class InvestmentService {
     const data = parseInput(dividendInput, input);
     const repos = this.deps.store.forWorkspace(ctx);
     const account = await this.requireBrokerage(repos, data.accountId);
-    const asset = await this.requireAsset(repos, data.symbol);
+    const asset = await this.requireAsset(repos, data.symbol, data.assetId);
     this.assertCurrency(account, asset);
     const gross = parseMoney(data.amount, account.currency).amountMinor;
     const withholding = parseMoney(data.withholdingTax, account.currency).amountMinor;
@@ -187,7 +202,8 @@ export class InvestmentService {
     const data = parseInput(feeInput, input);
     const repos = this.deps.store.forWorkspace(ctx);
     const account = await this.requireBrokerage(repos, data.accountId);
-    const asset = data.symbol ? await this.requireAsset(repos, data.symbol) : null;
+    const asset = data.symbol ? await this.requireAsset(repos, data.symbol, data.assetId) : null;
+    if (data.assetId && !asset) throw new DomainError('VALIDATION_FAILED', 'Indica símbolo para assetId');
     if (asset) this.assertCurrency(account, asset);
     const fee = parseMoney(data.amount, account.currency).amountMinor;
     if (fee <= 0n) throw new DomainError('VALIDATION_FAILED', 'La comisión debe ser mayor a cero');
@@ -212,7 +228,7 @@ export class InvestmentService {
     if (data.numerator === data.denominator) throw new DomainError('VALIDATION_FAILED', 'La proporción del split no cambia nada');
     const repos = this.deps.store.forWorkspace(ctx);
     const account = await this.requireBrokerage(repos, data.accountId);
-    const asset = await this.requireAsset(repos, data.symbol);
+    const asset = await this.requireAsset(repos, data.symbol, data.assetId);
     return this.insert(ctx, repos, {
       type: data.numerator > data.denominator ? 'STOCK_SPLIT' : 'REVERSE_SPLIT',
       account,
@@ -260,10 +276,10 @@ export class InvestmentService {
   }
 
   /** Manual quote (spec §95): Siena works without any market data provider. */
-  async setPrice(ctx: AccessContext, symbol: string, price: string | number, asOf?: string): Promise<PriceSnapshot> {
+  async setPrice(ctx: AccessContext, symbol: string, price: string | number, asOf?: string, assetId?: string): Promise<PriceSnapshot> {
     requireScope(ctx, 'investments:write');
     const repos = this.deps.store.forWorkspace(ctx);
-    const asset = await this.requireAsset(repos, parseInput(symbolField, symbol));
+    const asset = await this.requireAsset(repos, parseInput(symbolField, symbol), assetId);
     const unitPrice = parseFixed8(price, 'Precio');
     if (unitPrice <= 0n) throw new DomainError('VALIDATION_FAILED', 'El precio debe ser mayor a cero');
     const snapshot: PriceSnapshot = {
@@ -297,7 +313,9 @@ export class InvestmentService {
     const data = parseInput(tradeInput, input);
     const repos = this.deps.store.forWorkspace(ctx);
     const account = await this.requireBrokerage(repos, data.accountId);
-    let asset = (await repos.assets.list()).find((a) => a.symbol === data.symbol && a.deletedAt === null) ?? null;
+    const matches = (await repos.assets.list()).filter((a) => a.symbol === data.symbol && a.deletedAt === null);
+    if (!data.assetId && matches.length > 1) throw new DomainError('CONFLICT', 'Ticker ambiguo: selecciona assetId');
+    let asset = data.assetId ? await this.requireAsset(repos, data.symbol, data.assetId) : matches[0] ?? null;
     if (!asset) {
       if (type === 'SELL') throw new DomainError('NOT_FOUND', `No tienes posición en ${data.symbol}`);
       asset = await this.upsertAsset(ctx, { symbol: data.symbol, name: data.assetName, assetType: data.assetType ?? 'STOCK' }, account.currency);
@@ -434,8 +452,10 @@ export class InvestmentService {
     return account;
   }
 
-  private async requireAsset(repos: WorkspaceRepositories, symbol: string): Promise<Asset> {
-    const asset = (await repos.assets.list()).find((a) => a.symbol === symbol.toUpperCase() && a.deletedAt === null);
+  private async requireAsset(repos: WorkspaceRepositories, symbol: string, assetId?: string): Promise<Asset> {
+    const matches = (await repos.assets.list()).filter((a) => a.symbol === symbol.toUpperCase() && a.deletedAt === null);
+    if (!assetId && matches.length > 1) throw new DomainError('CONFLICT', 'Ticker ambiguo: selecciona assetId');
+    const asset = assetId ? matches.find((a) => a.id === assetId) : matches[0];
     if (!asset) throw new DomainError('NOT_FOUND', `Activo ${symbol} no encontrado`);
     return asset;
   }

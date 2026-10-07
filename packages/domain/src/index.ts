@@ -78,3 +78,5 @@ export * from './investments/intelligence/model';
 export * from './investments/intelligence/technical-engine';
 export * from './investments/intelligence/service';
 export * from './agent/schemas';
+
+export * from './investments/identity';
