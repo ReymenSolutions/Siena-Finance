@@ -21,3 +21,5 @@ Starting HEAD: f3d77fa
 | Phases 2–8 | NOT_STARTED | Not authorized in this session |
 
 No Agent UI, orchestrator, context builder, recommendation generation, live tools or background jobs are implemented. No production database migrated. Migration 14 and relay schema additions run only on temporary test databases in this session. Do not label Foundation complete while provider/adapter work remains unresolved.
+
+Market scope update: US (NYSE/Nasdaq/NYSE American), Mexico (BMV/BIVA) and SIC holdings approved (ADR-007). Stable multi-market identity/provider mapping is PENDING; current asset lookups remain ticker-based. No runtime changes in this scope update.

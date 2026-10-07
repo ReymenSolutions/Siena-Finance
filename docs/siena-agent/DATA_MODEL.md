@@ -21,3 +21,6 @@ Asset remains unique by workspace/symbol. Position remains derived per brokerage
 - Erase/delete account removes proposals before runs. Evidence is not an editable sync/backup table.
 
 Monetary strings retain exact precision; technical indicator floating-point math never drives ledger cash calculations. Migrations 1–13 are unchanged. Tests cover upgrade from v13, repeated migrate, atomic persistence rollback and backup compatibility.
+
+## Approved identity scope update — not implemented
+See ADR-007. Existing internal assetId/exchange/isin are reusable, but assets_symbol unique workspace/symbol and symbol-based service lookup conflict with multi-market identity. Separate original security/listing from account-held venue/local representation and provider symbol mapping. Portfolio currency, underlying currency and quote/execution currency are distinct. Determine additive fields/mapping relationships and replacement uniqueness, preserving all existing asset IDs and transaction references. No additional schema/migration generated in this documentation update.

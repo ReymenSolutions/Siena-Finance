@@ -56,3 +56,13 @@ Decision: New editable sync tables require investment-intelligence-v1 capability
 Reason: Existing older clients cannot decode unknown tables. New server-owned evidence is never an editable table.
 Consequences: Existing quote/FX/assistant flows remain intact. Agent list/decision routes default off via SIENA_AGENT_ENABLED; flag is not permission to expose recommendation generation. No automatic trades.
 Related files: apps/mobile/src/features/account-sync.ts, apps/relay/src/app.ts, packages/domain/src/sync/account-rows.ts.
+
+## ADR-007 — US, Mexico and SIC scope; stable asset identity
+
+Date: 2026-10-07
+Status: ACCEPTED (user); implementation PENDING
+Decision: v1 covers US equities/ETFs (NYSE, Nasdaq, NYSE American), Mexican equities (BMV, BIVA), locally listed ETFs where available, and holdings operated through SIC. SIC is a holding/trading mechanism, not an independent original exchange.
+Separate original listing market/ticker, holding venue, local symbol if applicable, quote currency, underlying/base asset currency, portfolio base currency and stable identifiers (internal assetId, ISIN when available). Provider mappings must identify provider + instrument/listing + symbol; ticker alone is never global identity.
+Example: Apple underlying AAPL / NASDAQ / USD; holding venue SIC; portfolio MXN. Local quote currency/symbol require explicit evidence; portfolio MXN does not imply a local MXN quote or execution. Never substitute converted US prices for observed local execution prices without labeling the conversion/source.
+Consequences: Existing assets already have stable internal id, exchange and isin, but uniqueness/lookup currently use workspace + symbol. This cannot distinguish original/local representations or ticker collisions. Plan a compatible additive identity/mapping design before real provider integration; preserve old IDs, FIFO, transaction currencies, backup and sync. Do not infer mappings, ISIN, historical listing or venue from ticker alone. Existing ambiguous rows remain unresolved until supported by evidence/user confirmation.
+Provider requirements: US historical OHLCV (prefer adjusted; current technical engine requires adjusted), fundamentals, earnings, corporate actions and news; pre-market/after-hours and analyst estimates when available. Verify Mexican/local ETF coverage per endpoint, exchange and license, separately from US coverage. Data budget remains unanswered. No provider selected.

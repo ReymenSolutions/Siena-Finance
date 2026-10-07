@@ -29,4 +29,12 @@ Implemented: IntelligenceMarketDataProvider + validated HistoricalSeries and typ
 
 Phase 1 requires adjusted OHLCV access only for real adapter validation, plus an AI provider implementation for separate Agent transport. Fundamentals/news enrich Research in Phase 2, with plan-specific endpoint verification; no news/fundamental integration installed now. Embeddings and durable jobs are future, not Foundation requirements. Redis/vector storage are unnecessary for current foundations.
 
-Selection questions pending: requested exchanges/assets and monthly data budget. Confirm sample corporate-action normalization and commercial rights before approving a provider; successful quote calls alone do not meet that requirement.
+Selection questions pending: monthly data budget; exchanges/assets are now specified below. Confirm sample corporate-action normalization and commercial rights before approving a provider; successful quote calls alone do not meet that requirement.
+
+## Approved v1 coverage and acceptance matrix
+
+US: NYSE, Nasdaq, NYSE American equities/ETFs; historical OHLCV, preferably adjusted; fundamentals, earnings, corporate actions and news. Extended hours and analyst estimates are conditional on provider availability/entitlement. Mexico: BMV/BIVA equities and locally listed ETFs where supported. SIC support requires verified mapping to original securities and separate holding/local quote semantics; it is not a third exchange coverage checkbox.
+
+For each of FMP, Twelve Data and Finnhub, all of the following remain UNVERIFIED under current access: exchange-specific US/BMV/BIVA symbol coverage; local ETFs/SIC mappings; ISIN/original listing identifiers; adjusted OHLCV price AND volume semantics; local versus original currencies; extended-hours timestamps/delay; fundamentals/earnings/corporate actions/news/estimates endpoint entitlements; quotas, current cost and SaaS rights. Prior provisional FMP preference is insufficient to select under the expanded Mexican/SIC scope.
+
+Require representative verified instruments from each market, plus Apple NASDAQ underlying with SIC holding metadata, a locally listed ETF and ticker-collision cases. Original-market research may support an SIC holding only through an explicit verified mapping, retaining original source/currency and distinguishing FX-converted reference values from local observed quotes. Missing local data must remain missing, not fabricated. A second market-data source should be considered only if verified coverage proves one provider insufficient.

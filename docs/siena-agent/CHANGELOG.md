@@ -22,3 +22,9 @@ Branch: feat/siena-agent-phase-1. Starting commit: f3d77fa.
 - Logs: /tmp/siena-agent-final-check.log, /tmp/siena-agent-final-build.log, /tmp/siena-agent-final-web.log. Baseline: 410 tests; delta: 27 tests.
 - Provider comparison is provisional: current price/quota/license verification blocked by proxy 403. No real OHLCV or live Agent AI adapter; Phase 1 stays IN_PROGRESS, Phases 2–8 NOT_STARTED.
 - Commits: 8fdcc42 (decisions/handoff), dd6a1b6 (contracts/technicals), bf816ec (local persistence), e325c8a (relay evidence/sync). Final handoff follows as a separate documentation commit. No push or PR.
+
+## 2026-10-07 — Approved market scope update
+
+- Recorded US NYSE/Nasdaq/NYSE American, Mexican BMV/BIVA and SIC holdings scope in ADR-007 and provider acceptance criteria.
+- Distinguished original listing, holding venue, symbols, quote/underlying/portfolio currencies, stable assetId/ISIN and provider mapping. Identified current ticker uniqueness/lookup as incompatible; migration/design remains pending.
+- Documentation-only update: no runtime, migration, dependencies or provider selection changes. Prior 437-test validation remains applicable to unchanged code; no new tests required.

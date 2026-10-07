@@ -10,3 +10,5 @@
 8. Advanced: correlation, scenarios, attribution and historical proposal evaluation.
 
 Phases 2–8 are NOT_STARTED and not authorized by the current request. Foundation has no research recommendations or new UI. See IMPLEMENTATION_STATUS.md for actual component status.
+
+Foundation prerequisite added: compatible multi-market asset identity and verified original/local/provider mappings for US/Mexico/SIC (ADR-007). This belongs before real adapters; it does not authorize Phase 2.

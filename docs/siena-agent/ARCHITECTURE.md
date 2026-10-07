@@ -22,3 +22,6 @@ SienaAgentOrchestrator → authorized compact AgentContextBuilder → bounded to
 
 ## Rollback and deployment
 Upgrade relay before writing Intelligence rows from a new client. Disable SIENA_AGENT_ENABLED to stop public Agent routes. Additive tables may remain unused; do not drop populated tables or rewrite migrations 1–13 to roll back. No deployment was performed. Native builds and browser runtime/e2e for these changes remain unrun; typecheck and web export cover compilation, not those runtimes.
+
+## Market identity prerequisite
+ADR-007 expands v1 to US, Mexico and SIC holdings. Before real provider integration, replace ticker-only resolution with explicit stable identity/listing/provider mapping and account-specific holding venue semantics. SIC does not overwrite original exchange. This architecture change is approved in principle but not implemented; current ticker-based lookups remain a documented blocker.
