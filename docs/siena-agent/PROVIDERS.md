@@ -1,7 +1,7 @@
 # Siena Agent Providers
 
 Actualizado: 2026-10-07 (America/Mexico_City)
-Estado: PENDING_APPROVAL. Ningún proveedor seleccionado, contratado o integrado mediante adapter real.
+Estado: FMP Basic seleccionado únicamente para desarrollo/testing (ADR-010). Provider comercial PENDING_APPROVAL; ningún plan contratado. Adapter de evaluación implementado y probado con mocks; sin validación live.
 
 ## Presupuesto y prioridades aprobados
 
@@ -37,7 +37,7 @@ No streaming inicial. Evaluar EOD y consultas bajo demanda con caching permitido
 
 FMP, Twelve Data y Finnhub permanecen candidatos sin ranking aprobado. Las hipótesis anteriores (FMP para US; Twelve Data único/complementario; Finnhub alternativo) no son conclusiones sobre cobertura/costo/licencia y no justifican seleccionar ninguno. Recomendación técnica vigente: conservar contratos desacoplados y posibilidad de composición/fallback compatible. La recomendación de provider principal y alternativa debe emitirse tras verificar evidencia del plan aplicable.
 
-Sin un conjunto que demuestre cobertura y derechos dentro de 150 USD/mes, presentar la brecha para decisión explícita de alcance. Mapping SIC verificado al underlying no certifica cotizaciones locales SIC. No añadir un cuarto candidato sin evidencia de ventaja clara para México/SIC. No selección, suscripción, código o adapter real mientras siga abierta la decisión.
+Sin un conjunto que demuestre cobertura y derechos dentro de 150 USD/mes, presentar la brecha para decisión explícita de alcance. Mapping SIC verificado al underlying no certifica cotizaciones locales SIC. No añadir un cuarto candidato sin evidencia de ventaja clara para México/SIC. No selección ni suscripción comercial mientras siga abierta la decisión. ADR-010 autoriza código y adapter de evaluación FMP Basic en Phase 1.
 
 ## Composición y fallback — diseño pendiente, contratos existentes desacoplados
 
@@ -66,7 +66,7 @@ Antes de aprobación: plan comercial exacto, mensual/anual y total agregado; lí
 
 ## Infraestructura ya implementada
 
-Legacy quote/FX chain intacta: Finnhub → Yahoo → Stooq; Frankfurter FX; CachedMarket TTL. Yahoo/Stooq no certifican derechos de histórico ajustado para Agent. domain market/intelligence-provider.ts proporciona contratos OHLCV/capabilities; agent/ai-provider.ts tiene budgets, Zod/usage y fallo unconfigured. Sin live OHLCV/Agent AI adapters; fundamentals/news en Research requieren aprobación de fase posterior. No embeddings, vector DB o durable jobs necesarios para esta evaluación.
+Legacy quote/FX chain intacta: Finnhub → Yahoo → Stooq; Frankfurter FX; CachedMarket TTL. Yahoo/Stooq no certifican derechos de histórico ajustado para Agent. domain market/intelligence-provider.ts proporciona contratos OHLCV/capabilities; agent/ai-provider.ts tiene budgets, Zod/usage y fallo unconfigured. FMP Basic evaluation adapter implementado aparte; sin live OHLCV/Agent AI adapters; fundamentals/news en Research requieren aprobación de fase posterior. No embeddings, vector DB o durable jobs necesarios para esta evaluación.
 
 ## Matriz final de evidencia por capacidad y proveedor
 
@@ -125,4 +125,20 @@ Todas las celdas UNVERIFIED se explican por estos resultados y ausencia de docum
 
 Registrar URL/documento, fecha, cita concreta, plan, exchange, endpoint y restricciones; separar declaración documental de muestra API cuando corresponda. Para precios: mensual/anual, desembolso, licencias/add-ons/exchange fees/overage y total agregado dentro del techo. Para datos: símbolos representativos por exchange, ETF local, mapping SIC por ISIN u otra evidencia estable y una serie alrededor de split/dividendo; cobertura BMV no confirma BIVA. Para derechos: cláusulas de almacenamiento/TTL/display multiusuario/redistribución/news y derivados, con confirmación comercial escrita si la documentación pública no alcanza. Un punto sin documentación suficiente permanece UNVERIFIED aunque se acceda al resto.
 
-Siguiente paso externo: acceso a estos tres dominios oficiales en settings de red o documentación comercial vigente. No se cambió la allowlist ni se contactó a ventas. No solicitar ni enviar secrets en chat. Detener implementación hasta presentar evidencia y obtener aprobación explícita del provider/plan; ninguna aprobación se presume del silencio.
+Siguiente paso externo: acceso a estos tres dominios oficiales en settings de red o documentación comercial vigente. No se cambió la allowlist ni se contactó a ventas. No solicitar ni enviar secrets en chat. Detener integración/display comercial hasta presentar evidencia y obtener aprobación explícita del provider/plan; ninguna aprobación se presume del silencio.
+
+## Decisión vigente Phase 1 — FMP Basic evaluación (ADR-010)
+
+La matriz anterior conserva **evidencia documental/comercial UNVERIFIED**. La nueva autorización del usuario define FMP Basic para desarrollo/testing: 250 calls/day, EOD histórico y profile/reference. No convertir esta autorización en CONFIRMED para cobertura de exchanges, ajustes o licencia SaaS. No compra, signup, llamadas reales ni aprobación comercial.
+
+Implementado en apps/relay/src/market-data/fmp-basic.ts:
+- EOD light (/stable/historical-price-eod/light): fechas/precio/volumen validados, precio decimal, orden cronológico, rango/símbolo/duplicados revisados. Es price series con adjustment UNKNOWN; NO OHLCV sintético. Endpoint y campos son contratos mock, todavía no verificados live con Basic.
+- Profile (/stable/profile): listado original/currency/símbolo validados contra selección explícita del developer; campos reducidos/name/ISIN opcional. No mapping SIC ni búsqueda global por ticker.
+- Capabilities EOD_HISTORY/PROFILE: disponibles por declaración del usuario y key configurada, no por prueba remota. OHLCV, ADJUSTED_OHLCV, fundamentals/earnings/news/estimates/corporate actions/market status no habilitadas. 402/403 o envelope premium deshabilita capability de esa instancia; no upgrade automático.
+- Cuota rolling 24h persistida por hash de key en server_settings, incluso tras restart; máximo 250, configurable solo hacia abajo. Reserva previa y fallos cuentan; corrupciones/clock rollback/storage failure fallan cerrado. Burst local 6/minuto, sin retries automáticos. Counter no observa usos externos de la key.
+- Cache en memoria máximo 128 entradas; profile 24h, EOD 6h; key con identidad/listado/currency/rango/capability. Coalescing sin señales propias; copias defensivas. Stale por máximo TTL +24h solo ante timeout/rate limit/outage y con STALE_DATA, retrievedAt original y motivo. No stale oculto ni resultado ficticio en primer fallo.
+- Errores tipados sin URL/API key/vendor body; timeout 6s, cancelación explícita. Factory developmentMarketFromEnv solo con SIENA_AGENT_MARKET_MODE=development y NODE_ENV distinto de production; no route pública ni integración al chain legacy.
+
+Key SIENA_MARKET_FMP_KEY ausente en el entorno revisado; prueba live NO EJECUTADA. Fixtures ajustadas continúan validando Technical Engine cuando datos premium no están disponibles. El adapter no depende de adjusted OHLCV para tests/Foundation.
+
+Twelve Data Basic queda secundario **opcional**, con free/800 requests/day/US real-time equities/ETFs/forex/indicators declarados por usuario; sin adapter porque no es necesario para esta base. Esa declaración no confirma entitlement por exchange ni licencia SaaS. Antes de Phase 2 reevaluar planes FMP Starter/Premium/Ultimate o complemento y completar matriz documental/comercial. No planes gratuitos/personales para display/redistribución SaaS por inferencia.

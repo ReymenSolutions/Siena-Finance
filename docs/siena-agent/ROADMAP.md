@@ -14,3 +14,5 @@ Phases 2–8 are NOT_STARTED and not authorized by the current request. Foundati
 Foundation prerequisite added: compatible multi-market asset identity and verified original/local/provider mappings for US/Mexico/SIC (ADR-007). This belongs before real adapters; it does not authorize Phase 2.
 
 Provider gate: budget/priority defined (ADR-008); verify costs/coverage/licenses and present main/fallback before user approval. No real adapter or subscription until approval; composition optional when justified by verified gaps.
+
+ADR-010 update: Phase 1 uses FMP Basic evaluation EOD/profile with quota/cache/degraded behavior, fixtures for unavailable premium features; no paid provider required. Reevaluate commercial FMP tiers or complement before Phase 2. Prior no-code gate superseded only for this Phase 1 scope.

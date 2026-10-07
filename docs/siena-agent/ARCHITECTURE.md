@@ -28,3 +28,6 @@ ADR-007 expands v1 to US, Mexico and SIC holdings. Before real provider integrat
 
 ## Approved composition constraint — design only
 ADR-008 permits one or two providers within target 100 / ceiling 150 USD/month aggregate. Keep legacy MarketDataProvider and IntelligenceMarketDataProvider vendor-neutral; future relay composition routes by capability and verified identity/listing/venue/currency. Fallback must preserve source, interval and adjustment coherence; underlying USD + FX is not observed SIC MXN. Provider composition is not yet implemented; exact commercial plan approval precedes real adapters.
+
+## FMP Basic evaluation adapter (ADR-010)
+apps/relay/src/market-data/fmp-basic.ts implements isolated development EOD prices and reference profiles with explicit original US identity. getHistoricalSeries remains UNSUPPORTED (full/adjusted OHLCV not established). No legacy-chain/public-route integration. developmentMarketFromEnv rejects production and defaults off. Persistent rolling 24h quota uses existing server_settings, no new migration; bounded memory cache, typed errors, runtime capability denial and explicitly stale degraded results. Paid/commercial choice remains open; no free-plan SaaS inference. Twelve Data adapter not added.

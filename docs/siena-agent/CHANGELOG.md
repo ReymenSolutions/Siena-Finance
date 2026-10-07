@@ -40,3 +40,13 @@ Branch: feat/siena-agent-phase-1. Starting commit: f3d77fa.
 
 - Added capability-by-provider matrix with CONFIRMED/PARTIAL/UNVERIFIED/NOT SUPPORTED definitions and source access register. All cells UNVERIFIED; ten official pricing/docs/exchanges/terms reads returned proxy tunnel 403. No prices/coverage/rights inferred; no fourth candidate.
 - Suspended earlier provider preference pending evidence; recorded ADR-009 and no-code gate. Updated NEXT_STEPS/status/issues. Documentation only; git diff --check passed; no runtime tests rerun because code unchanged. Prior 437-test result unchanged.
+
+## 2026-10-07 — FMP Basic development/testing (ADR-010)
+
+- User selected FMP Basic for evaluation only: 250 calls/day, EOD historical and reference/profile; no plan contracted. Prior no-code/provider gate lifted for Phase 1 testing, not commercial display.
+- Implemented isolated FmpBasicDevelopmentProvider: validated EOD price series (not fabricated OHLCV), profile, explicit internal/original US identity, capability detection/runtime denial, bounded cache/coalescing, sanitized typed errors, cancellation/timeout, labeled bounded stale fallback.
+- Persistent rolling 24h quota uses existing server_settings with atomic reservation across restarts; max 250 or lower. Failed dispatches count; storage corruption/rollback fails closed. Conservative local 6/minute burst, no automatic retry/paid fallback.
+- Development factory off by default and refuses production; no public route or legacy quote-chain changes. Updated env example with development-only mode/key. No dependencies, production migrations, paid features or live API calls. Key absent; endpoint/entitlement live validation remains UNVERIFIED.
+- Twelve Data Basic is optional and not implemented; no needed incremental value now. Adjusted technical fixtures keep Foundation independent of premium entitlement. Commercial license/caching/display/redistribution evidence remains unresolved and must be reevaluated before Phase 2.
+- Validation PASS: pnpm check (449 tests: domain 231, SQLite 56, relay 162), lint, all typechecks; relay build PASS; git diff --check PASS. New 12 relay adapter tests use mock upstream. Fixture future-date and regex lint issue corrected before final passing checks. No skipped/disabled tests. Web/native/e2e not rerun (no UI changes); prior web export passed.
+- Logs: /tmp/siena-fmp-final-check.log, /tmp/siena-fmp-final-build.log, /tmp/siena-fmp-tests.log. Code commit d7fbf8b. Separate handoff commit follows; no push/PR.
