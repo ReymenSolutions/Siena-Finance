@@ -1,0 +1,12 @@
+# Roadmap
+
+1. Foundation: separate provider contracts, technical indicators, strategies/theses/proposals, Zod, additive migrations, tested persistence and handoff. Real OHLCV provider remains pending comparison/decision/access.
+2. Research: authorized context, fundamentals/news, orchestrator/decision boundary and research UI.
+3. Portfolio Intelligence: normalized allocation, cash and risk policy/guardrails.
+4. Thesis: revisions, comparisons, monitoring history.
+5. Opportunity Scout: quantitative filtering then bounded AI top candidates; asynchronous execution.
+6. Monitoring: durable event jobs, alert deduplication, notifications and plan stage tracking.
+7. Agent Chat: single global/asset contextual experience, tool loop and compact conversation memory; logo launcher.
+8. Advanced: correlation, scenarios, attribution and historical proposal evaluation.
+
+Phases 2–8 are NOT_STARTED and not authorized by the current request. Foundation has no research recommendations or new UI. See IMPLEMENTATION_STATUS.md for actual component status.
