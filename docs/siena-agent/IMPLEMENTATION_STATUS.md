@@ -25,3 +25,5 @@ No Agent UI, orchestrator, context builder, recommendation generation, live tool
 Market scope update: US (NYSE/Nasdaq/NYSE American), Mexico (BMV/BIVA) and SIC holdings approved (ADR-007). Stable multi-market identity/provider mapping is PENDING; current asset lookups remain ticker-based. No runtime changes in this scope update.
 
 Provider evaluation: budget resolved (ADR-008), target 100 / hard ceiling 150 USD/month. Updated comparison and conditional composition recommendation in PROVIDERS.md; current tariffs, rights and real exchange coverage remain BLOCKED by 403. Await verified evidence and user provider approval; no adapter/contract changes.
+
+Provider evidence gate (ADR-009): full matrix documented; all cells UNVERIFIED, no real provider selection or current cost/coverage certification. Runtime changes PAUSED while this decision remains open. Phase 1 stays IN_PROGRESS.

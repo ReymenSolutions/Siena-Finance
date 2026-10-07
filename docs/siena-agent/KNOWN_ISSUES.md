@@ -16,3 +16,5 @@ Last updated: 2026-10-07
 - Approved US/Mexico/SIC scope is not implemented yet: current unique workspace/symbol and symbol-only asset lookup can conflate listings. Original market, holding venue, local symbol, quote/underlying/portfolio currencies and provider mapping need separate semantics (ADR-007). Existing exchange/isin fields alone do not solve this. Provider Mexican/SIC coverage remains unverified; budget now defined in ADR-008.
 
 - Data budget now defined: target 100 USD/month, ceiling 150 aggregated. Commercial costs/rights and real US/BMV/BIVA/SIC coverage remain blocked by proxy 403; budget allocations are not vendor quotes. User/instrument/frequency dimensioning pending.
+
+- ADR-009 evidence matrix: all three candidates remain UNVERIFIED across requested capabilities; ten official reads blocked by proxy 403. No current provider ranking justified. Missing public clauses require written commercial evidence; no contact authorized. Code changes paused while provider decision is open.

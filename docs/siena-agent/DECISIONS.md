@@ -74,3 +74,10 @@ Status: ACCEPTED (user); provider selection PENDING
 Decision: target ≤100 USD/month, initial hard ceiling ≤150 USD/month aggregated market-data cost. Avoid expensive institutional plans. Priority: US exchanges → BMV/BIVA → correct SIC mapping → historical OHLCV → adjusted OHLCV/corporate actions → fundamentals → earnings → USD/MXN FX → news → analyst estimates → extended hours → cost-justified streaming.
 Two providers may be proposed if verified coverage requires them; preserve desacoupled provider contracts and capability/identity-aware composition/fallback. Never conflate original/local SIC quotes or mix incompatible adjustments. No selection, purchase or real adapter until the user sees verified comparison, estimated monthly cost, real coverage, license restrictions, gaps, technical recommendation and alternative, and approves provider/plan.
 Consequences: PROVIDERS.md contains conditional architecture and planning allocations, not verified subscription prices. Official sites remain proxy-blocked; approval evidence incomplete. Monthly budget is now answered; user/instrument/request volume still unknown. No scope expansion to Phase 2.
+
+## ADR-009 — Evidence status gate while provider decision is open
+
+Date: 2026-10-07
+Status: ACCEPTED (user)
+Decision: retain FMP, Twelve Data and Finnhub. A fourth candidate requires demonstrated advantage for Mexico/SIC. For every requested capability, label CONFIRMED, PARTIAL, UNVERIFIED or NOT SUPPORTED based on inspectable official evidence; missing/inaccessible public documentation stays UNVERIFIED, without inference. Verify current plans/prices, individual US/Mexican exchanges, SIC mapping, historical/adjusted OHLCV, corporate actions, research, FX, quotas, storage/cache, SaaS display and redistribution fees/rights.
+Consequences: no code changes or real adapters while decision is open. Current matrix is entirely UNVERIFIED because all ten official reads were proxy-blocked. Prior vendor recommendations are suspended as unverified hypotheses; composition remains only a technical design. Obtain provider/plan approval after evidence presentation. No contact with vendors or purchase authorized.

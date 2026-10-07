@@ -35,3 +35,8 @@ Branch: feat/siena-agent-phase-1. Starting commit: f3d77fa.
 - Updated FMP/Twelve Data/Finnhub comparison, one/two-provider planning allocations, conditional principal/alternative, license/coverage gaps and composition/fallback semantics. No current plan prices or real exchange coverage claimed.
 - Rechecked official pricing, coverage, terms and FX endpoint; all returned proxy tunnel 403. Commercial verification remains blocked; no provider selected, subscribed or adapter implemented.
 - Documentation-only; git diff --check passed. Prior 437-test validation applies to unchanged runtime; no dependencies, migrations, network settings or Phase 2 work.
+
+## 2026-10-07 — Explicit provider evidence matrix
+
+- Added capability-by-provider matrix with CONFIRMED/PARTIAL/UNVERIFIED/NOT SUPPORTED definitions and source access register. All cells UNVERIFIED; ten official pricing/docs/exchanges/terms reads returned proxy tunnel 403. No prices/coverage/rights inferred; no fourth candidate.
+- Suspended earlier provider preference pending evidence; recorded ADR-009 and no-code gate. Updated NEXT_STEPS/status/issues. Documentation only; git diff --check passed; no runtime tests rerun because code unchanged. Prior 437-test result unchanged.

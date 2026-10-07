@@ -33,15 +33,11 @@ Costo comercial mensual estimado por opción: **pendiente**, no hay base verific
 
 No streaming inicial. Evaluar EOD y consultas bajo demanda con caching permitido por licencia. Consumo a cotizar: instrumentos activos × frecuencia × peso del endpoint, más cache misses, refresh de fundamentals/earnings, news y margen para retries. Usuarios/instrumentos/frecuencia todavía no están dimensionados; no inferir una cuota suficiente de un precio.
 
-## Recomendación técnica principal y alternativa
+## Recomendación suspendida por evidencia insuficiente
 
-**Principal, condicional:** arquitectura componible con FMP como candidato A de US research y reutilización de Frankfurter para FX diario USD/MXN, tras verificar disponibilidad y condiciones. Añadir B solo si la prueba de cobertura mexicana demuestra que A no cubre lo requerido; Twelve Data es candidato B, no un proveedor mexicano confirmado. La preferencia por FMP deriva de agrupar US series y research, no de un costo/licencia/cobertura ya verificados. Esta recomendación puede quedar descartada por precio comercial o prueba BMV/BIVA.
+FMP, Twelve Data y Finnhub permanecen candidatos sin ranking aprobado. Las hipótesis anteriores (FMP para US; Twelve Data único/complementario; Finnhub alternativo) no son conclusiones sobre cobertura/costo/licencia y no justifican seleccionar ninguno. Recomendación técnica vigente: conservar contratos desacoplados y posibilidad de composición/fallback compatible. La recomendación de provider principal y alternativa debe emitirse tras verificar evidencia del plan aplicable.
 
-**Alternativa:** Twelve Data como proveedor único de series US/México/FX si supera la matriz de cobertura y costo; verificar si research/news requiere add-ons que excedan el objetivo. Finnhub queda como alternativa A para US si candles ajustadas/licencia/costo resultan superiores, conservando su adapter legacy de quotes. No añadir tres suscripciones por defecto.
-
-Si ningún conjunto cumple US + BMV/BIVA + identidad SIC dentro del techo, presentar explícitamente la brecha para decisión de alcance. Mantener mapping/tenencia SIC independiente del vendor; analizar el subyacente US con mapping verificado no habilita cotizaciones/ejecuciones locales SIC inventadas.
-
-Datos potencialmente faltantes, hasta prueba: BIVA independiente de BMV, ETFs locales y US, OHLCV local de holdings SIC, ISIN/mappings, histórico ajustado completo, corporate actions, fundamentales/earnings mexicanos, estimates, extended hours y news redistribuibles. FX diario no ofrece precio intradía de ejecución. Conservar null/unsupported y fuente/freshness; el motor técnico actual rechaza series unadjusted, aunque estas puedan mostrarse como históricos sin análisis. No debilitar esa regla para ahorrar costo.
+Sin un conjunto que demuestre cobertura y derechos dentro de 150 USD/mes, presentar la brecha para decisión explícita de alcance. Mapping SIC verificado al underlying no certifica cotizaciones locales SIC. No añadir un cuarto candidato sin evidencia de ventaja clara para México/SIC. No selección, suscripción, código o adapter real mientras siga abierta la decisión.
 
 ## Composición y fallback — diseño pendiente, contratos existentes desacoplados
 
@@ -71,3 +67,62 @@ Antes de aprobación: plan comercial exacto, mensual/anual y total agregado; lí
 ## Infraestructura ya implementada
 
 Legacy quote/FX chain intacta: Finnhub → Yahoo → Stooq; Frankfurter FX; CachedMarket TTL. Yahoo/Stooq no certifican derechos de histórico ajustado para Agent. domain market/intelligence-provider.ts proporciona contratos OHLCV/capabilities; agent/ai-provider.ts tiene budgets, Zod/usage y fallo unconfigured. Sin live OHLCV/Agent AI adapters; fundamentals/news en Research requieren aprobación de fase posterior. No embeddings, vector DB o durable jobs necesarios para esta evaluación.
+
+## Matriz final de evidencia por capacidad y proveedor
+
+Corte: 2026-10-07 (America/Mexico_City). Esta matriz sustituye cualquier interpretación de las hipótesis anteriores como evidencia comercial.
+
+Estados:
+- **CONFIRMED**: evidencia oficial verificable que confirma el requisito y sus condiciones para el plan/mercado aplicable. Confirmación documental no equivale por sí sola a un smoke test operativo.
+- **PARTIAL**: evidencia verificable confirma solo parte del requisito; declarar expresamente qué parte y cuál falta. No usar por conocimiento previo, marketing no inspeccionado o existencia de adapter legacy.
+- **UNVERIFIED**: evidencia no accesible, insuficiente o sin términos/plan/exchange aplicable. No inferir soporte ni ausencia.
+- **NOT SUPPORTED**: evidencia oficial explícita de falta de soporte en el plan/mercado evaluado. No usar por ausencia de resultados o por 403.
+
+| Capacidad / condición | FMP | Twelve Data | Finnhub |
+|---|---|---|---|
+| Precio vigente y planes aplicables al SaaS | UNVERIFIED | UNVERIFIED | UNVERIFIED |
+| NYSE: acciones y ETFs | UNVERIFIED | UNVERIFIED | UNVERIFIED |
+| Nasdaq: acciones y ETFs | UNVERIFIED | UNVERIFIED | UNVERIFIED |
+| NYSE American: acciones y ETFs | UNVERIFIED | UNVERIFIED | UNVERIFIED |
+| BMV: acciones y ETFs locales | UNVERIFIED | UNVERIFIED | UNVERIFIED |
+| BIVA: acciones y ETFs locales | UNVERIFIED | UNVERIFIED | UNVERIFIED |
+| SIC: mapping verificable instrumento local → underlying/listado original | UNVERIFIED | UNVERIFIED | UNVERIFIED |
+| Identificadores estables: ISIN/listado/moneda y provider symbol mapping | UNVERIFIED | UNVERIFIED | UNVERIFIED |
+| Historical OHLCV: rango, intervalo y profundidad | UNVERIFIED | UNVERIFIED | UNVERIFIED |
+| Adjusted OHLCV: todos los precios, volumen y base de ajuste | UNVERIFIED | UNVERIFIED | UNVERIFIED |
+| Splits | UNVERIFIED | UNVERIFIED | UNVERIFIED |
+| Dividendos | UNVERIFIED | UNVERIFIED | UNVERIFIED |
+| Otras corporate actions | UNVERIFIED | UNVERIFIED | UNVERIFIED |
+| Fundamentals | UNVERIFIED | UNVERIFIED | UNVERIFIED |
+| Earnings: fechas y resultados | UNVERIFIED | UNVERIFIED | UNVERIFIED |
+| News | UNVERIFIED | UNVERIFIED | UNVERIFIED |
+| Analyst estimates | UNVERIFIED | UNVERIFIED | UNVERIFIED |
+| Pre-market | UNVERIFIED | UNVERIFIED | UNVERIFIED |
+| After-hours | UNVERIFIED | UNVERIFIED | UNVERIFIED |
+| FX USD/MXN | UNVERIFIED | UNVERIFIED | UNVERIFIED |
+| Rate limits: créditos/calls, frecuencia, concurrencia y overage | UNVERIFIED | UNVERIFIED | UNVERIFIED |
+| Almacenamiento/retención | UNVERIFIED | UNVERIFIED | UNVERIFIED |
+| Caching: TTL y datos derivados | UNVERIFIED | UNVERIFIED | UNVERIFIED |
+| Licencia de display a usuarios de SaaS | UNVERIFIED | UNVERIFIED | UNVERIFIED |
+| Redistribución: permisos, restricciones y costos adicionales | UNVERIFIED | UNVERIFIED | UNVERIFIED |
+| WebSocket/streaming y costo incremental | UNVERIFIED | UNVERIFIED | UNVERIFIED |
+
+No se asigna PARTIAL a Finnhub por su adapter legacy: este no verifica derechos SaaS, entitlements ni cobertura de exchange. Frankfurter sigue fuera de la matriz de los tres candidatos; su integración existente no confirma evidencia comercial de ninguno de ellos. No hay cotización comercial verificada ni costo mensual estimable por plan. Reservas presupuestarias anteriores son límites de planificación, no precios.
+
+### Registro de acceso a fuentes
+
+Diez lecturas públicas en esta revisión, sin API keys, recibieron `<urlopen error Tunnel connection failed: 403 Forbidden>`; no hubo contenido accesible ni respuesta del proveedor que demostrara falta de soporte. Las URLs son destinos intentados, no fuentes cuyo contenido se haya validado:
+
+| ID | Proveedor | Destinos oficiales intentados | Resultado |
+|---|---|---|---|
+| E-FMP | FMP | /developer/docs/pricing; /developer/docs; /terms-of-service en financialmodelingprep.com | 3/3 proxy tunnel 403 |
+| E-TD | Twelve Data | /pricing; /exchanges; /docs; /terms en twelvedata.com | 4/4 proxy tunnel 403 |
+| E-FH | Finnhub | /pricing; /docs/api; /terms-of-service en finnhub.io | 3/3 proxy tunnel 403 |
+
+Todas las celdas UNVERIFIED se explican por estos resultados y ausencia de documentos oficiales inspeccionables. Registro local adicional: /tmp/siena-provider-evidence-2026-10-07.json (temporal; la evidencia relevante está preservada arriba).
+
+### Evidencia para cerrar cada celda
+
+Registrar URL/documento, fecha, cita concreta, plan, exchange, endpoint y restricciones; separar declaración documental de muestra API cuando corresponda. Para precios: mensual/anual, desembolso, licencias/add-ons/exchange fees/overage y total agregado dentro del techo. Para datos: símbolos representativos por exchange, ETF local, mapping SIC por ISIN u otra evidencia estable y una serie alrededor de split/dividendo; cobertura BMV no confirma BIVA. Para derechos: cláusulas de almacenamiento/TTL/display multiusuario/redistribución/news y derivados, con confirmación comercial escrita si la documentación pública no alcanza. Un punto sin documentación suficiente permanece UNVERIFIED aunque se acceda al resto.
+
+Siguiente paso externo: acceso a estos tres dominios oficiales en settings de red o documentación comercial vigente. No se cambió la allowlist ni se contactó a ventas. No solicitar ni enviar secrets en chat. Detener implementación hasta presentar evidencia y obtener aprobación explícita del provider/plan; ninguna aprobación se presume del silencio.
