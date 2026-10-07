@@ -22,6 +22,7 @@ export function runIntelligenceStoreContract(label: string, harness: () => Promi
       const { e, broker, input } = await setup();
       const upgraded = await e.services.investments.upsertAsset(e.ctx, { symbol: 'NBIS', currency: 'USD', identity: explicitIdentity(broker.id) });
       expect(upgraded.id).toBe(input.assetId);
+      await expect(e.services.investments.upsertAsset(e.ctx, { symbol: 'NBIS', currency: 'USD', identity: { ...explicitIdentity(broker.id), originalTicker: 'OTHER' } })).rejects.toMatchObject({ code: 'CONFLICT' });
       const other = await e.services.investments.upsertAsset(e.ctx, { symbol: 'NBIS', currency: 'USD', identity: { ...explicitIdentity(broker.id), originalMarket: 'NYSE', providerMappings: [] } });
       expect(other.id).not.toBe(upgraded.id);
       await expect(e.services.investments.recordBuy(e.ctx, { accountId: broker.id, symbol: 'NBIS', quantity: '1', unitPrice: '10' })).rejects.toMatchObject({ code: 'CONFLICT' });
@@ -68,8 +69,9 @@ export function runIntelligenceStoreContract(label: string, harness: () => Promi
       const { e, input, thesis, service } = await setup();
       const first = await service.saveStrategy(e.ctx, input);
       e.clock.set('2026-09-16T18:00:00Z');
-      const changed = await service.saveStrategy(e.ctx, { ...input, riskLevel: 'HIGH' });
+      const changed = await service.saveStrategy(e.ctx, { ...input, riskLevel: 'HIGH', targetReturn: null });
       expect(changed.id).toBe(first.id); expect(changed.version).toBe(2);
+      expect((await service.listStrategies(e.ctx))[0]!.targetReturn).toBeNull();
       await service.saveThesis(e.ctx, thesis(first.id));
       expect((await service.listTheses(e.ctx))[0]!.initialPositionSizeMinor).toBe('90071992547409931234');
       expect((await e.store.forWorkspace(e.ctx).audit.list(20)).filter((a) => a.entityType === 'investmentStrategy')).toHaveLength(2);

@@ -75,7 +75,7 @@ const OWNED = [
 const STRATEGIES = spec<InvestmentPositionStrategy>('investment_strategies', [
   ...OWNED, ['accountId', 'account_id', 'text'], ['assetId', 'asset_id', 'text'],
   ['strategy', 'strategy', 'text'], ['timeHorizon', 'time_horizon', 'object'],
-  ['targetReturn', 'target_return', 'object'], ['maxPositionSizeBps', 'max_position_size_bps', 'int'], ['riskLevel', 'risk_level', 'text'],
+  ['targetReturn', 'target_return', 'nullable-object'], ['maxPositionSizeBps', 'max_position_size_bps', 'int'], ['riskLevel', 'risk_level', 'text'],
 ]);
 const THESES = spec<InvestmentThesis>('investment_theses', [
   ...OWNED, ['strategyId', 'strategy_id', 'text'], ['accountId', 'account_id', 'text'], ['assetId', 'asset_id', 'text'],

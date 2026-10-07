@@ -120,6 +120,12 @@ export class InvestmentService {
     if (!data.identity && matches.length > 1) throw new DomainError('CONFLICT', 'Ticker ambiguo: selecciona assetId/listado explícito');
     if (!data.identity && existing && data.currency && data.currency !== existing.currency) throw new DomainError('CURRENCY_MISMATCH', 'No se puede cambiar la moneda de un activo');
     if (existing) {
+      if (data.identity && existing.identity && (
+        data.identity.originalTicker !== existing.identity.originalTicker ||
+        data.identity.underlyingCurrency !== existing.identity.underlyingCurrency ||
+        (existing.identity.isin !== null && data.identity.isin !== existing.identity.isin)
+      )) throw new DomainError('CONFLICT', 'No se puede reasignar el subyacente de un assetId existente');
+      if (data.identity && existing.isin !== null && data.identity.isin !== existing.isin) throw new DomainError('CONFLICT', 'ISIN existente requiere resolución explícita');
       const patch: Patch<Asset> = {};
       if (data.name) patch.name = data.name;
       if (input.assetType) patch.assetType = data.assetType;
