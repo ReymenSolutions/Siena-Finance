@@ -1031,6 +1031,27 @@ export class RelayStore {
     return (this.db.prepare('SELECT value FROM server_settings WHERE key = ?').get(key) as { value: string } | undefined)?.value ?? null;
   }
 
+  /** Reserve before dispatch, including failed requests. Shared by processes/restarts using this DB.
+   * A rolling 24h cap avoids guessing the upstream quota reset timezone.
+   */
+  reserveMarketCall(key: string, limit: number, at: number): boolean {
+    if (!key.startsWith('market.fmp.basic.') || !Number.isInteger(limit) || limit < 1 || limit > 250 || !Number.isFinite(at)) return false;
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const raw: unknown = JSON.parse(this.setting(key) ?? '[]');
+      if (!Array.isArray(raw) || raw.some((n: unknown) => typeof n !== 'number' || !Number.isFinite(n))) throw new Error('Invalid market quota');
+      const times = (raw as number[]).filter((n) => n > at - 86_400_000);
+      // Clock rollback also fails closed, rather than resetting quota early.
+      const allowed = !times.some((n) => n > at) && times.length < limit;
+      if (allowed) { times.push(at); this.setSetting(key, JSON.stringify(times), new Date(at).toISOString()); }
+      this.db.exec('COMMIT');
+      return allowed;
+    } catch {
+      this.db.exec('ROLLBACK');
+      return false;
+    }
+  }
+
   setSetting(key: string, value: string | null, at: string): void {
     if (value === null) this.db.prepare('DELETE FROM server_settings WHERE key = ?').run(key);
     else this.db.prepare('INSERT INTO server_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at').run(key, value, at);
