@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { MarketDataProvider } from '@siena/domain';
-import { ACCOUNT_TABLES, checkAccountRow, formatMoneyLabel, isDomainError, parseMoney, parseShortcutEvent, vaultEnvelopeSchema } from '@siena/domain';
+import { ACCOUNT_INTELLIGENCE_CAPABILITY, ACCOUNT_INTELLIGENCE_TABLES, ACCOUNT_TABLES, checkAccountRow, formatMoneyLabel, isDomainError, parseMoney, parseShortcutEvent, vaultEnvelopeSchema } from '@siena/domain';
 import { z } from 'zod';
 import type { AiEngine } from './ai';
 import { describeAiFailure, estimateCostUsd } from './ai';
@@ -24,9 +24,12 @@ import type { SendMail } from './mailer';
 import { clearSessionCookie, describeUserAgent, readCookie, serializeSessionCookie, sessionCookieName, verifyPassword } from './web-auth';
 import { FEEDBACK_IMAGE_DONE_DAYS, FEEDBACK_IMAGE_MAX_DAYS } from './store';
 import type { DeviceRow, IntegrationRow, RelayStore, UserRow } from './store';
+import { AgentEvidenceRepository } from './agent/repository';
 import { statfsSync } from 'node:fs';
 
 export interface RelayOptions {
+  /** Foundation read/decision APIs only; no AI generation or tools. Off by default. */
+  readonly agentEnabled?: boolean;
   readonly store: RelayStore;
   /**
    * Legacy pairing for the owner from before accounts (''/absent: disabled).
@@ -132,6 +135,7 @@ const MAX_BODY = 4 * 1024;
 const PREFIX = '/api/shortcuts/v1';
 const MARKET = '/api/market/v1';
 const AI = '/api/ai/v1';
+const AGENT = '/api/agent/v1';
 const DATA = '/api/data/v1';
 const SYNC = '/api/sync/v1';
 const AUTH = '/api/auth/v1';
@@ -255,6 +259,7 @@ const integrationBody = z.object({
 const integrationPatch = z.object({ saveLocation: z.boolean().optional(), notify: z.boolean().optional() });
 const pushBody = z.object({ expoPushToken: z.string().regex(/^(Expo|Exponent)PushToken\[[A-Za-z0-9_-]{10,100}\]$/).nullable(), discreet: z.boolean().optional() });
 const dataPushBody = z.object({
+  capability: z.string().max(80).optional(),
   rows: z
     .array(
       z.object({
@@ -904,6 +909,27 @@ export function createRelay(options: RelayOptions) {
 
     // --- The signed-in account.
     const me = device.user_id ? store.user(device.user_id) : undefined;
+    if (path.startsWith(`${AGENT}/`)) {
+      if (!options.agentEnabled) throw new HttpError(404, 'not_found', 'No encontrado');
+      if (!me || device.space_id) throw new HttpError(403, 'forbidden', 'Agent requiere una cuenta personal');
+      if (!limiter.allow(`agent:${me.id}`, 30, 60_000)) throw new HttpError(429, 'rate_limited', 'Demasiadas consultas');
+      const evidence = new AgentEvidenceRepository(store, me.id, { seal: sealRow, open: openRow });
+      if (path === `${AGENT}/proposals` && method === 'GET') return send(res, 200, { proposals: evidence.listProposals() });
+      const match = /^\/api\/agent\/v1\/proposals\/([A-Za-z0-9_-]{1,64})\/decision$/.exec(path);
+      if (match && method === 'POST') {
+        const b = parse(z.object({ decision: z.enum(['ACCEPTED', 'REJECTED']) }).strict(), await readJson(req));
+        try {
+          return send(res, 200, { proposal: evidence.decide(match[1]!, b.decision, at) });
+        } catch (error) {
+          if (isDomainError(error)) {
+            const status = error.code === 'NOT_FOUND' ? 404 : error.code === 'CONFLICT' ? 409 : error.code === 'FORBIDDEN' ? 403 : 400;
+            throw new HttpError(status, error.code.toLowerCase(), error.message);
+          }
+          throw error;
+        }
+      }
+      throw new HttpError(404, 'not_found', 'No encontrado');
+    }
     // --- Passkeys of this account (adding one asks for the password: a stolen session cannot plant its own).
     if (path === `${AUTH}/passkeys` && method === 'GET') {
       if (!me) throw new HttpError(403, 'forbidden', 'Solo con una cuenta');
@@ -1337,13 +1363,15 @@ export function createRelay(options: RelayOptions) {
       if (!device.user_id || device.space_id) throw new HttpError(403, 'forbidden', 'Inicia sesión con tu cuenta para guardar tus datos en el servidor');
       if (!limiter.allow(`data:${device.id}`, limits.syncPerDeviceMinute * 3, 60_000)) throw new HttpError(429, 'rate_limited', 'Demasiadas sincronizaciones seguidas');
       const userId = device.user_id;
-      if (path === `${DATA}/status` && method === 'GET') return send(res, 200, store.accountRowsStatus(userId));
+      if (path === `${DATA}/status` && method === 'GET') return send(res, 200, { ...store.accountRowsStatus(userId), supportedTables: ACCOUNT_TABLES });
       if (path === `${DATA}/rows` && method === 'GET') {
         const since = Number(url.searchParams.get('since') ?? '0');
         if (!Number.isInteger(since) || since < 0) throw new HttpError(400, 'invalid_payload', 'Cursor inválido');
         const page = store.accountRowsSince(userId, since, DATA_PAGE + 1);
         const more = page.length > DATA_PAGE;
-        const rows = page.slice(0, DATA_PAGE).map((r) => ({
+        // Old clients cannot decode new tables. Advance over hidden rows without exposing them.
+        const includeIntelligence = url.searchParams.get('capability') === ACCOUNT_INTELLIGENCE_CAPABILITY;
+        const rows = page.slice(0, DATA_PAGE).filter((r) => includeIntelligence || !ACCOUNT_INTELLIGENCE_TABLES.includes(r.tbl)).map((r) => ({
           table: r.tbl,
           id: r.row_id,
           updatedAt: r.updated_at,
@@ -1354,6 +1382,7 @@ export function createRelay(options: RelayOptions) {
       }
       if (path === `${DATA}/rows` && method === 'POST') {
         const body = parse(dataPushBody, await readJson(req, DATA_MAX_BODY));
+        if (body.rows.some((r) => ACCOUNT_INTELLIGENCE_TABLES.includes(r.table)) && body.capability !== ACCOUNT_INTELLIGENCE_CAPABILITY) throw new HttpError(400, 'invalid_payload', 'Falta la capacidad de sincronización de Intelligence');
         const prepared = body.rows.map((r) => {
           const problem = checkAccountRow(r);
           const json = JSON.stringify(r.row);

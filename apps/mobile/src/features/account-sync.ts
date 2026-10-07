@@ -1,5 +1,5 @@
 import type { AccessContext, AccountRow, Backup, SienaServices, User, Workspace } from '@siena/domain';
-import { authorize, backupFromRows, createServices, rowsFromBackup, systemClock, uuidv7Generator } from '@siena/domain';
+import { ACCOUNT_INTELLIGENCE_CAPABILITY, ACCOUNT_INTELLIGENCE_TABLES, authorize, backupFromRows, createServices, rowsFromBackup, systemClock, uuidv7Generator } from '@siena/domain';
 import { flushLocalCopies, openSnapshot, readKvSnapshot } from '../data/db';
 import { kv as Storage } from '../data/kv';
 import type { FrequentPrefs } from '../data/frequents';
@@ -28,6 +28,7 @@ import { dataCall, RelayError } from './shortcuts-relay';
 const KEY = {
   linked: 'siena.account.linked',
   cursor: 'siena.account.cursor',
+  capability: 'siena.account.capability',
   pushedAt: 'siena.account.pushedAt',
   lastSyncAt: 'siena.account.lastSyncAt',
   /** Set after recovering the previous version's data with the person's OK: save it to the account without asking again. */
@@ -43,6 +44,7 @@ export interface SyncSession {
 }
 
 export interface ServerStatus {
+  readonly supportedTables?: readonly string[];
   readonly rows: number;
   readonly cursor: number;
   readonly tables: Record<string, number>;
@@ -113,7 +115,7 @@ async function pullSince(since: number): Promise<{ rows: AccountRow[]; cursor: n
   const rows: AccountRow[] = [];
   let cursor = since;
   for (;;) {
-    const page = await dataCall<{ rows: AccountRow[]; cursor: number; more: boolean }>(`/rows?since=${cursor}`);
+    const page = await dataCall<{ rows: AccountRow[]; cursor: number; more: boolean }>(`/rows?since=${cursor}&capability=${ACCOUNT_INTELLIGENCE_CAPABILITY}`);
     rows.push(...page.rows);
     cursor = page.cursor;
     if (!page.more) return { rows, cursor };
@@ -121,8 +123,12 @@ async function pullSince(since: number): Promise<{ rows: AccountRow[]; cursor: n
 }
 
 async function push(rows: readonly AccountRow[]): Promise<void> {
+  if (rows.some((r) => ACCOUNT_INTELLIGENCE_TABLES.includes(r.table))) {
+    const status = await serverStatus();
+    if (!ACCOUNT_INTELLIGENCE_TABLES.every((t) => status.supportedTables?.includes(t))) throw new RelayError(426, 'Actualiza el servidor para sincronizar estrategias y tesis. Los datos siguen guardados aquí.');
+  }
   for (let i = 0; i < rows.length; i += CHUNK) {
-    await dataCall('/rows', { method: 'POST', body: { rows: rows.slice(i, i + CHUNK) } });
+    await dataCall('/rows', { method: 'POST', body: { rows: rows.slice(i, i + CHUNK), capability: ACCOUNT_INTELLIGENCE_CAPABILITY } });
   }
 }
 
@@ -185,10 +191,12 @@ export function syncNow(s: SyncSession): Promise<number> {
       if (mine.length > 0) await push(mine);
       Storage.setItemSync(KEY.pushedAt, started);
 
-      const cursor = Number(Storage.getItemSync(KEY.cursor) ?? '0') || 0;
+      // One full pull after upgrade: a legacy client may have advanced past hidden new tables.
+      const cursor = Storage.getItemSync(KEY.capability) === ACCOUNT_INTELLIGENCE_CAPABILITY ? Number(Storage.getItemSync(KEY.cursor) ?? '0') || 0 : 0;
       const pulled = await pullSince(cursor);
       const changed = await applyRows(s.services, s.syncCtx, s.workspace, s.user?.displayName ?? '', pulled.rows);
       Storage.setItemSync(KEY.cursor, String(pulled.cursor));
+      Storage.setItemSync(KEY.capability, ACCOUNT_INTELLIGENCE_CAPABILITY);
       const at = new Date().toISOString();
       Storage.setItemSync(KEY.lastSyncAt, at);
       setStatus({ state: 'idle', lastSyncAt: at, message: null });

@@ -40,6 +40,7 @@ services:
     # Only the variables the relay uses (never the whole .env).
     environment:
       NODE_ENV: production
+      SIENA_AGENT_ENABLED: ${SIENA_AGENT_ENABLED:-0}
       # Opcional (antes de las cuentas): código para emparejar teléfonos con la cuenta del administrador. Vacío: desactivado.
       SIENA_RELAY_PAIRING_CODE: ${SIENA_RELAY_PAIRING_CODE:-}
       # Servidores de antes de las cuentas: el hash de la única contraseña pasa a ser la del primer administrador,

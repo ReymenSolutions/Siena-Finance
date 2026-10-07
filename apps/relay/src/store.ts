@@ -325,6 +325,27 @@ CREATE TABLE IF NOT EXISTS feedback (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS feedback_created ON feedback (created_at);
+CREATE TABLE IF NOT EXISTS agent_runs (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  body TEXT NOT NULL,
+  UNIQUE (user_id, id)
+);
+CREATE INDEX IF NOT EXISTS agent_runs_owner_date ON agent_runs (user_id, created_at);
+CREATE TABLE IF NOT EXISTS agent_proposals (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  run_id TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','ACCEPTED','REJECTED','EXPIRED','SUPERSEDED')),
+  created_at TEXT NOT NULL, expires_at TEXT NOT NULL, decision_at TEXT,
+  body TEXT NOT NULL,
+  FOREIGN KEY (user_id, run_id) REFERENCES agent_runs (user_id, id),
+  UNIQUE (user_id, idempotency_key)
+);
+CREATE INDEX IF NOT EXISTS agent_proposals_owner_status ON agent_proposals (user_id, status, created_at);
+CREATE INDEX IF NOT EXISTS agent_proposals_expiry ON agent_proposals (user_id, expires_at);
 CREATE TABLE IF NOT EXISTS server_settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL,
@@ -1348,12 +1369,43 @@ export class RelayStore {
       // The account's synced data (its personal records on the server).
       const rows = userId === null ? 0 : Number(this.db.prepare('DELETE FROM account_rows WHERE user_id = ?').run(userId).changes);
       if (userId !== null) this.db.prepare('DELETE FROM account_seq WHERE user_id = ?').run(userId);
+      if (userId !== null) {
+        this.db.prepare('DELETE FROM agent_proposals WHERE user_id = ?').run(userId);
+        this.db.prepare('DELETE FROM agent_runs WHERE user_id = ?').run(userId);
+      }
       this.db.exec('COMMIT');
       return { vaults, spaces: owned.length, devices, rows };
     } catch (error) {
       this.db.exec('ROLLBACK');
       throw error;
     }
+  }
+
+  /** Internal server evidence only; public routes never accept these payloads from clients. */
+  accountRow(userId: string, table: string, id: string): { body: string; deleted: number } | undefined {
+    return this.db.prepare('SELECT body, deleted FROM account_rows WHERE user_id = ? AND tbl = ? AND row_id = ?').get(userId, table, id) as { body: string; deleted: number } | undefined;
+  }
+
+  insertAgentRun(userId: string, id: string, at: string, body: string): void {
+    this.db.prepare('INSERT INTO agent_runs (id, user_id, created_at, body) VALUES (?, ?, ?, ?)').run(id, userId, at, body);
+  }
+  agentRun(userId: string, id: string): { body: string } | undefined {
+    return this.db.prepare('SELECT body FROM agent_runs WHERE user_id = ? AND id = ?').get(userId, id) as { body: string } | undefined;
+  }
+  insertAgentProposal(userId: string, id: string, runId: string, key: string, at: string, expires: string, body: string): void {
+    this.db.prepare('INSERT INTO agent_proposals (id, user_id, run_id, idempotency_key, created_at, expires_at, body) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, userId, runId, key, at, expires, body);
+  }
+  agentProposal(userId: string, id: string): { body: string } | undefined {
+    return this.db.prepare('SELECT body FROM agent_proposals WHERE user_id = ? AND id = ?').get(userId, id) as { body: string } | undefined;
+  }
+  agentProposalByKey(userId: string, key: string): { body: string } | undefined {
+    return this.db.prepare('SELECT body FROM agent_proposals WHERE user_id = ? AND idempotency_key = ?').get(userId, key) as { body: string } | undefined;
+  }
+  agentProposals(userId: string): { body: string }[] {
+    return this.db.prepare('SELECT body FROM agent_proposals WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 50').all(userId) as { body: string }[];
+  }
+  decideAgentProposal(userId: string, id: string, status: 'ACCEPTED' | 'REJECTED', at: string, body: string): boolean {
+    return Number(this.db.prepare("UPDATE agent_proposals SET status = ?, decision_at = ?, body = ? WHERE user_id = ? AND id = ? AND status = 'PENDING'").run(status, at, body, userId, id).changes) === 1;
   }
 
   /** Security-relevant events after `afterId` (no payloads, no secrets). */

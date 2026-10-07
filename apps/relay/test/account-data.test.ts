@@ -61,6 +61,25 @@ async function ledgerRows(merchant: string): Promise<AccountRow[]> {
 }
 
 describe('account data on the server', () => {
+  it('negotiates Intelligence tables without breaking legacy clients or accepting server evidence', async () => {
+    const { call, admin } = await start();
+    const cookie = await admin();
+    const e = await createTestEnv({ baseCurrency: 'USD' });
+    const broker = await e.services.accounts.createAccount(e.ctx, { name: 'Broker', type: 'BROKERAGE', currency: 'USD', openingBalance: '1000' });
+    await e.services.investments.recordBuy(e.ctx, { accountId: broker.id, symbol: 'NBIS', quantity: '1', unitPrice: '100' });
+    const asset = (await e.services.finance.snapshot(e.ctx)).assets[0]!;
+    await e.services.investmentIntelligence.saveStrategy(e.ctx, { accountId: broker.id, assetId: asset.id, strategy: 'SWING', timeHorizon: { value: 8, unit: 'WEEKS' }, targetReturn: null, maxPositionSizeBps: 800, riskLevel: 'MODERATE' });
+    const rows = JSON.parse(JSON.stringify(rowsFromBackup(await e.services.backup.createBackup(e.ctx), null))) as AccountRow[];
+    expect((await call('POST', '/api/data/v1/rows', { cookie, body: { rows } })).status).toBe(400);
+    expect((await call('POST', '/api/data/v1/rows', { cookie, body: { rows, capability: 'investment-intelligence-v1' } })).status).toBe(200);
+    const old = (await call('GET', '/api/data/v1/rows?since=0', { cookie })).body;
+    const upgraded = (await call('GET', '/api/data/v1/rows?since=0&capability=investment-intelligence-v1', { cookie })).body;
+    expect((old.rows as AccountRow[]).some((r) => r.table === 'investmentStrategies')).toBe(false);
+    expect((upgraded.rows as AccountRow[]).some((r) => r.table === 'investmentStrategies')).toBe(true);
+    expect(old.cursor).toBe(upgraded.cursor);
+    expect((await call('GET', '/api/data/v1/status', { cookie })).body.supportedTables).toContain('investmentTheses');
+    expect((await call('POST', '/api/data/v1/rows', { cookie, body: { rows: [{ ...rows[0], table: 'agentRuns' }], capability: 'investment-intelligence-v1' } })).status).toBe(400);
+  });
   it('each account reads and writes only its own rows; another session of the same account gets them', async () => {
     const { call, admin, onboard, login } = await start();
     const a = await admin();
