@@ -25,11 +25,16 @@ import { clearSessionCookie, describeUserAgent, readCookie, serializeSessionCook
 import { FEEDBACK_IMAGE_DONE_DAYS, FEEDBACK_IMAGE_MAX_DAYS } from './store';
 import type { DeviceRow, IntegrationRow, RelayStore, UserRow } from './store';
 import { AgentEvidenceRepository } from './agent/repository';
+import { SienaAgentOrchestrator } from './agent/research-orchestrator';
+import type { ResearchOptions } from './agent/research-orchestrator';
+import { researchRequestSchema } from '@siena/domain';
 import { statfsSync } from 'node:fs';
 
 export interface RelayOptions {
   /** Foundation read/decision APIs only; no AI generation or tools. Off by default. */
   readonly agentEnabled?: boolean;
+  /** Explicit development/test evaluation only; absent in production. */
+  readonly research?: ResearchOptions;
   readonly store: RelayStore;
   /**
    * Legacy pairing for the owner from before accounts (''/absent: disabled).
@@ -915,6 +920,25 @@ export function createRelay(options: RelayOptions) {
       if (!me || device.space_id) throw new HttpError(403, 'forbidden', 'Agent requiere una cuenta personal');
       if (!limiter.allow(`agent:${me.id}`, 30, 60_000)) throw new HttpError(429, 'rate_limited', 'Demasiadas consultas');
       const evidence = new AgentEvidenceRepository(store, me.id, { seal: sealRow, open: openRow });
+      if (path.startsWith(`${AGENT}/research/`) && method === 'POST') {
+        if (!options.research) throw new HttpError(404, 'not_found', 'Research de evaluación no habilitado');
+        if (!['preview', 'analyze', 'history'].some((name) => path === `${AGENT}/research/${name}`)) throw new HttpError(404, 'not_found', 'No encontrado');
+        const input = parse(researchRequestSchema, await readJson(req));
+        try {
+          if (path === `${AGENT}/research/history`) return send(res, 200, { reports: evidence.listResearch(input.assetId, input.selection) });
+          if (path === `${AGENT}/research/analyze` && !limiter.allow(`research-ai:${me.id}`, 3, 60_000)) throw new HttpError(429, 'rate_limited', 'Demasiados análisis');
+          const controller = new AbortController();
+          const abort = () => { if (!res.writableEnded) controller.abort(); };
+          res.once('close', abort);
+          try {
+            const agent = new SienaAgentOrchestrator(store, me.id, { seal: sealRow, open: openRow }, options.research, now);
+            return send(res, 200, { report: await agent.research(input.selection, input.assetId, path.endsWith('/analyze'), controller.signal) });
+          } finally { res.off('close', abort); }
+        } catch (error) {
+          if (isDomainError(error)) throw new HttpError(error.code === 'NOT_FOUND' ? 404 : error.code === 'FORBIDDEN' ? 403 : 400, error.code.toLowerCase(), error.message);
+          throw error;
+        }
+      }
       if (path === `${AGENT}/proposals` && method === 'GET') return send(res, 200, { proposals: evidence.listProposals() });
       const match = /^\/api\/agent\/v1\/proposals\/([A-Za-z0-9_-]{1,64})\/decision$/.exec(path);
       if (match && method === 'POST') {

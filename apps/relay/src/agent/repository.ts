@@ -1,5 +1,5 @@
-import type { AgentRun, InvestmentProposal } from '@siena/domain';
-import { agentRunSchema, DomainError, investmentProposalSchema } from '@siena/domain';
+import type { AgentRun, InvestmentProposal, ResearchRun, ResearchReport } from '@siena/domain';
+import { agentRunSchema, researchRunSchema, versionedAgentRunSchema, DomainError, investmentProposalSchema } from '@siena/domain';
 import type { RelayStore } from '../store';
 import { PersonalAccountDataSource } from './account-data-source';
 
@@ -29,6 +29,26 @@ export class AgentEvidenceRepository {
     }
     this.store.insertAgentRun(this.ownerId, run.id, run.createdAt, this.cipher.seal(JSON.stringify(run)));
     return run;
+  }
+  insertResearchRun(raw: unknown): ResearchRun {
+    const run = researchRunSchema.parse(raw);
+    this.owner(run.userId);
+    new PersonalAccountDataSource(this.store, this.ownerId, (body) => this.cipher.open(body)).validateSelection(run.selection, run.assetId);
+    const old = this.store.agentRun(this.ownerId, run.id);
+    if (old) {
+      if (JSON.stringify(JSON.parse(this.cipher.open(old.body))) !== JSON.stringify(run)) throw new DomainError('CONFLICT', 'La evidencia es inmutable');
+      return run;
+    }
+    this.store.insertAgentRun(this.ownerId, run.id, run.createdAt, this.cipher.seal(JSON.stringify(run)));
+    return run;
+  }
+  listResearch(assetId: string, selection: ResearchReport['selection']): ResearchReport[] {
+    new PersonalAccountDataSource(this.store, this.ownerId, (body) => this.cipher.open(body)).validateSelection(selection, assetId);
+    return this.store.agentRecentRuns(this.ownerId).flatMap((row) => {
+      const run = versionedAgentRunSchema.parse(JSON.parse(this.cipher.open(row.body)));
+      this.owner(run.userId);
+      return 'schemaVersion' in run && run.assetId === assetId && JSON.stringify(run.selection) === JSON.stringify(selection) ? [run.validatedOutput] : [];
+    }).slice(0, 10);
   }
   insertProposal(raw: unknown): InvestmentProposal {
     const parsed = investmentProposalSchema.safeParse(raw);

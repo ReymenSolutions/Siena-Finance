@@ -7,6 +7,7 @@ import { parseSmtpUrl, smtpMailer } from './mailer';
 import { ClaudeAi } from './ai';
 import { monthKey } from './ai-quota';
 import { marketFromEnv } from './market';
+import { researchFromEnv } from './agent/research-config';
 import { RelayStore } from './store';
 import { hashPassword, isPasswordHash } from './web-auth';
 
@@ -169,8 +170,10 @@ const market = process.env.SIENA_MARKET_ENABLED === '0' ? undefined : marketFrom
 const ai = process.env.ANTHROPIC_API_KEY ? new ClaudeAi(process.env.ANTHROPIC_API_KEY, process.env.SIENA_AI_MODEL || 'claude-sonnet-5-5', process.env.ANTHROPIC_WORKSPACE_ID || undefined) : undefined;
 const aiTimeZone = process.env.SIENA_TIMEZONE || 'America/Mexico_City';
 if (ai) ai.onUsage = (u) => store.addAiTokens(monthKey(new Date(), aiTimeZone), u.model, u.input, u.output);
+const research = researchFromEnv(process.env, store);
 const handle = createRelay({
   agentEnabled: process.env.SIENA_AGENT_ENABLED === '1',
+  ...(research ? { research } : {}),
   store,
   pairingCode,
   sendPush,

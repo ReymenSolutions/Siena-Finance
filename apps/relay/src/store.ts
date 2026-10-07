@@ -1414,6 +1414,13 @@ export class RelayStore {
   insertAgentRun(userId: string, id: string, at: string, body: string): void {
     this.db.prepare('INSERT INTO agent_runs (id, user_id, created_at, body) VALUES (?, ?, ?, ?)').run(id, userId, at, body);
   }
+  /** Bounded personal reference reads; owner is supplied by authenticated relay context. */
+  accountResearchRows(userId: string, table: 'investmentStrategies' | 'investmentTheses'): { row_id: string; body: string }[] {
+    return this.db.prepare('SELECT row_id, body FROM account_rows WHERE user_id = ? AND tbl = ? AND deleted = 0 ORDER BY seq DESC LIMIT 501').all(userId, table) as { row_id: string; body: string }[];
+  }
+  agentRecentRuns(userId: string): { body: string }[] {
+    return this.db.prepare('SELECT body FROM agent_runs WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 100').all(userId) as { body: string }[];
+  }
   agentRun(userId: string, id: string): { body: string } | undefined {
     return this.db.prepare('SELECT body FROM agent_runs WHERE user_id = ? AND id = ?').get(userId, id) as { body: string } | undefined;
   }
