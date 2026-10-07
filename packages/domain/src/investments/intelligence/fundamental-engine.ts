@@ -34,10 +34,12 @@ export const fundamentalInputSchema = z.object({
   const seen = new Set<string>();
   for (const p of v.periods) {
     const key = `${p.fiscalYear}:${p.quarter}`;
-    if (seen.has(key) || p.currency !== v.currency || p.publishedAt > v.asOf) ctx.addIssue({ code: 'custom', path: ['periods'], message: 'Duplicate, incompatible or future period; normalize restatements first' });
+    if (seen.has(key) || p.currency !== v.currency || Date.parse(p.publishedAt) > Date.parse(v.asOf)) ctx.addIssue({ code: 'custom', path: ['periods'], message: 'Duplicate, incompatible or future period; normalize restatements first' });
     seen.add(key);
   }
-  if (v.valuation && v.valuation.observedAt > v.asOf || v.guidance && v.guidance.publishedAt > v.asOf || v.earnings.some((e) => e.date > v.asOf.slice(0, 10))) ctx.addIssue({ code: 'custom', message: 'Future evidence' });
+  if (v.valuation && v.valuation.price !== null && Number(v.valuation.price) <= 0) ctx.addIssue({ code: 'custom', message: 'Invalid valuation price' });
+  if (v.guidance && (v.guidance.revenueMin !== null && v.guidance.revenueMax !== null && Number(v.guidance.revenueMin) > Number(v.guidance.revenueMax) || v.guidance.epsMin !== null && v.guidance.epsMax !== null && Number(v.guidance.epsMin) > Number(v.guidance.epsMax))) ctx.addIssue({ code: 'custom', message: 'Invalid guidance range' });
+  if (v.valuation && Date.parse(v.valuation.observedAt) > Date.parse(v.asOf) || v.guidance && Date.parse(v.guidance.publishedAt) > Date.parse(v.asOf) || v.earnings.some((e) => e.date > v.asOf.slice(0, 10))) ctx.addIssue({ code: 'custom', message: 'Future evidence' });
 });
 export type FundamentalInput = z.infer<typeof fundamentalInputSchema>;
 type Period = z.infer<typeof financialPeriodSchema>;
@@ -50,7 +52,7 @@ const median = (values: number[]): number | null => { values.sort((a, b) => a - 
 /** Provider-independent analysis of normalized currency units; never portfolio sizing or AI. */
 export function analyzeFundamentals(raw: FundamentalInput) {
   const input = fundamentalInputSchema.parse(raw);
-  const sorted = [...input.periods].sort((a, b) => b.endDate.localeCompare(a.endDate));
+  const sorted = [...input.periods].sort((a, b) => b.endDate.localeCompare(a.endDate) || Number(b.quarter !== null) - Number(a.quarter !== null));
   const latest = sorted[0];
   const unavailable = input.assetType === 'ETF' || !latest;
   const annual = sorted.find((p) => p.quarter === null);
@@ -91,7 +93,7 @@ export function analyzeFundamentals(raw: FundamentalInput) {
     peg: null as number | null,
   };
   values.peg = ratio(values.pe, valuation?.expectedEpsGrowthPct ?? null);
-  const peerMedians = Object.fromEntries(Object.keys(metrics.shape).map((key) => [key, median(input.peers.filter((p) => p.industry === input.industry && p.currency === input.currency && p.asOf <= input.asOf && Date.parse(input.asOf) - Date.parse(p.asOf) <= 180 * 86400000).flatMap((p) => { const v = p.metrics[key as keyof typeof p.metrics]; return v === null ? [] : [v]; }))]));
+  const peerMedians = Object.fromEntries(Object.keys(metrics.shape).map((key) => [key, median(input.peers.filter((p) => p.industry === input.industry && p.currency === input.currency && Date.parse(p.asOf) <= Date.parse(input.asOf) && Date.parse(input.asOf) - Date.parse(p.asOf) <= 180 * 86400000).flatMap((p) => { const v = p.metrics[key as keyof typeof p.metrics]; return v === null ? [] : [v]; }))]));
   const missing = Object.entries(values).filter(([, value]) => value === null).map(([key]) => key);
   return {
     engineVersion: 'fundamental-v1' as const, assetId: input.assetId, currency: input.currency, asOf: input.asOf,

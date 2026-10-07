@@ -42,11 +42,12 @@ export const researchReportSchema = z.object({
     earnings: section(z.array(z.object({ date: z.string(), actualEps: z.string().nullable(), estimatedEps: z.string().nullable() }).strict()).max(40)),
     estimates: section(z.array(z.object({ period: z.string().max(40), eps: z.string().nullable() }).strict()).max(40)),
   }).strict(),
-  ai: researchAIOutputSchema.nullable(), aiState: z.enum(['NOT_REQUESTED', 'READY', 'UNAVAILABLE', 'ERROR']),
+  ai: researchAIOutputSchema.nullable(), aiOrigin: z.enum(RESEARCH_ORIGINS), aiState: z.enum(['NOT_REQUESTED', 'READY', 'UNAVAILABLE', 'ERROR']),
   aiReason: z.string().max(240).nullable(), recommendation: z.enum(['FAVORABLE', 'MIXED', 'UNFAVORABLE', 'NO_RECOMMENDATION']),
   recommendationReason: text, missingCriticalData: texts, dataQualityState: z.enum(RESEARCH_STATES),
 }).strict().superRefine((r, ctx) => {
   for (const s of Object.values(r.sections)) if ((s.meta.state === 'UNAVAILABLE') !== (s.data === null)) ctx.addIssue({ code: 'custom', message: 'Unavailable section must not contain data' });
+  if ((r.ai === null) !== (r.aiOrigin === 'UNAVAILABLE')) ctx.addIssue({ code: 'custom', message: 'AI provenance mismatch' });
   if ((r.aiState === 'READY') !== (r.ai !== null)) ctx.addIssue({ code: 'custom', message: 'AI state mismatch' });
   if (r.recommendation !== 'NO_RECOMMENDATION' && (r.missingCriticalData.length > 0 || !r.ai || !r.identity.originalMarket || ['history', 'technical', 'fundamentals', 'earnings'].some((key) => { const section = r.sections[key as keyof typeof r.sections]; return !section.data || section.meta.state !== 'READY'; }))) ctx.addIssue({ code: 'custom', message: 'Critical evidence missing' });
   if (r.ai && (r.ai.recommendation !== null && r.ai.recommendation !== r.recommendation || r.ai.dataQualityState !== r.dataQualityState || JSON.stringify(r.ai.missingCriticalData) !== JSON.stringify(r.missingCriticalData))) ctx.addIssue({ code: 'custom', message: 'AI report mismatch' });
@@ -59,12 +60,12 @@ export const researchRunSchema = z.object({
   state: z.enum(['READY', 'DEGRADED', 'FAILED']), promptVersion: z.string().min(1).max(80),
   provider: z.string().min(1).max(80), model: z.string().max(120).nullable(), budget: agentBudgetSchema,
   inputSnapshot: researchReportSchema, validatedOutput: researchReportSchema,
-  inputTokens: z.number().int().min(0).max(1000000), outputTokens: z.number().int().min(0).max(1000000),
-  cachedTokens: z.number().int().min(0).max(1000000), estimatedCostUsd: z.number().finite().nonnegative().nullable(),
+  inputTokens: z.number().int().min(0).max(1000000).nullable(), outputTokens: z.number().int().min(0).max(1000000).nullable(),
+  cachedTokens: z.number().int().min(0).max(1000000).nullable(), estimatedCostUsd: z.number().finite().nonnegative().nullable(),
   latencyMs: z.number().int().nonnegative(), createdAt: marketInstantSchema,
 }).strict().superRefine((r, ctx) => {
   if (r.inputSnapshot.ai !== null || r.assetId !== r.inputSnapshot.identity.assetId || r.assetId !== r.validatedOutput.identity.assetId || r.id !== r.validatedOutput.id || JSON.stringify(r.selection) !== JSON.stringify(r.inputSnapshot.selection) || JSON.stringify(r.selection) !== JSON.stringify(r.validatedOutput.selection)) ctx.addIssue({ code: 'custom', message: 'Research evidence mismatch' });
   if (JSON.stringify(r.inputSnapshot.sections) !== JSON.stringify(r.validatedOutput.sections) || JSON.stringify(r.inputSnapshot.identity) !== JSON.stringify(r.validatedOutput.identity)) ctx.addIssue({ code: 'custom', message: 'Input evidence changed' });
-  if (r.state === 'READY' && (r.inputTokens > r.budget.inputTokenBudget || r.outputTokens > r.budget.outputTokenBudget)) ctx.addIssue({ code: 'custom', message: 'Budget exceeded' });
+  if (r.state === 'READY' && (r.inputTokens === null || r.outputTokens === null || r.inputTokens > r.budget.inputTokenBudget || r.outputTokens > r.budget.outputTokenBudget)) ctx.addIssue({ code: 'custom', message: 'Budget exceeded' });
 });
 export type ResearchRun = z.infer<typeof researchRunSchema>;

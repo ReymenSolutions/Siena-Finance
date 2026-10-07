@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { analyzeFundamentals, fundamentalInputSchema } from '../src';
-import type { FundamentalInput } from '../src';
-const annual = (year: number, revenue: string) => ({ fiscalYear: year, quarter: null, endDate: `${year}-12-31`, publishedAt: `${year + 1}-02-01T00:00:00.000Z`, currency: 'USD', revenue, eps: '5', grossProfit: '60', operatingIncome: '30', netIncome: '20', operatingCashFlow: '25', capex: '-5', debt: '40', cash: '15', ebitda: '40', equity: '80', investedCapital: '100', nopat: '25' });
-export function fundamentals(): FundamentalInput {
-  return { assetId: 'a', assetType: 'EQUITY', currency: 'USD', asOf: '2026-03-01T00:00:00.000Z', periods: [annual(2025, '100'), annual(2024, '80'), annual(2023, '70')], valuation: { price: '100', marketCap: '1000', enterpriseValue: '1200', forwardEps: '10', expectedEpsGrowthPct: 10, observedAt: '2026-03-01T00:00:00.000Z' }, earnings: [{ date: '2026-02-01', actualEps: '2', estimatedEps: '1.5' }], guidance: null, industry: 'Test', peers: [] };
-}
+import { annual, fundamentals } from './fundamental-fixtures';
 describe('provider independent fundamental engine', () => {
   it('calculates annual ratios, growth, acceleration and FCF without an AI/provider', () => {
     const result = analyzeFundamentals(fundamentals());
@@ -41,4 +37,10 @@ describe('provider independent fundamental engine', () => {
     f.earnings[0] = { date: '2026-02-01', actualEps: '-1', estimatedEps: '-2' };
     expect(analyzeFundamentals(f).peerMedians.pe).toBe(10); expect(analyzeFundamentals(f).earningsSurprises[0]!.surprisePct).toBe(50);
   });
+});
+
+it('normalizes timestamps, rejects invalid guidance and nonpositive valuation prices', () => {
+  const f = fundamentals(); f.valuation!.price = '-1'; expect(() => analyzeFundamentals(f)).toThrow();
+  f.valuation!.price = '100'; f.guidance = { revenueMin: '100', revenueMax: '50', epsMin: null, epsMax: null, publishedAt: f.asOf };
+  expect(() => analyzeFundamentals(f)).toThrow();
 });

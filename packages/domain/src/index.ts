@@ -84,3 +84,4 @@ export * from './investments/identity';
 export * from './investments/intelligence/fundamental-engine';
 export * from './investments/intelligence/research-schemas';
 export * from './investments/intelligence/research-policy';
+export * from './investments/intelligence/research-analysis';
