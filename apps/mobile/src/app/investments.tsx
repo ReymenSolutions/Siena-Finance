@@ -46,6 +46,7 @@ export default function Investments() {
 
   return (
     <Screen back title="Inversiones">
+      {session.workspace.kind === 'PERSONAL' ? <Button kind="secondary" label="Intelligence" onPress={() => router.push('/investment/intelligence')} /> : null}
       <Row gap={space.sm}>
         <Button label="Comprar" icon="plus" onPress={() => router.push('/investment/buy')} style={{ flex: 1 }} />
         <Button kind="secondary" label="Vender" onPress={() => router.push('/investment/sell')} style={{ flex: 1 }} />

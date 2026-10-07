@@ -533,3 +533,12 @@ export function useIsAdmin(): boolean {
   }, []);
   return admin;
 }
+
+/** Separate Agent endpoints; never calls legacy ClaudeAi/quick-entry. */
+export async function agentCall<T>(path: string, body: unknown): Promise<T> {
+  const creds = await readCredentials();
+  if (!creds) throw notConnected();
+  return request<T>(`${creds.relayUrl}/api/agent/v1${path}`, {
+    method: 'POST', body: JSON.stringify(body), timeoutMs: 90_000, ...authFor(creds),
+  });
+}

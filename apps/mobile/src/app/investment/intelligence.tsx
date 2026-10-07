@@ -1,0 +1,13 @@
+import { router } from 'expo-router';
+import { useReady } from '../../data/session';
+import { Banner, Button, Card, Screen, Text } from '../../ui/primitives';
+
+export default function InvestmentIntelligence() {
+  const session = useReady();
+  return <Screen back title="Intelligence">
+    {session.workspace.kind !== 'PERSONAL' ? <Banner tone="warning">Intelligence está disponible solo en espacios personales.</Banner> : <>
+      <Card><Text variant="heading">Asset Research</Text><Text tone="muted">Consulta la identidad, datos disponibles y evidencia de un activo. El análisis AI requiere una acción explícita.</Text><Button label="Research" onPress={() => router.push('/investment/research')} /></Card>
+      <Banner>Evaluación de desarrollo con FMP Basic. Los datos premium y las recomendaciones pueden estar no disponibles.</Banner>
+    </>}
+  </Screen>;
+}
