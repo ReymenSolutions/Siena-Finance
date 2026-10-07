@@ -139,6 +139,14 @@ Implementado en apps/relay/src/market-data/fmp-basic.ts:
 - Cache en memoria máximo 128 entradas; profile 24h, EOD 6h; key con identidad/listado/currency/rango/capability. Coalescing sin señales propias; copias defensivas. Stale por máximo TTL +24h solo ante timeout/rate limit/outage y con STALE_DATA, retrievedAt original y motivo. No stale oculto ni resultado ficticio en primer fallo.
 - Errores tipados sin URL/API key/vendor body; timeout 6s, cancelación explícita. Factory developmentMarketFromEnv solo con SIENA_AGENT_MARKET_MODE=development y NODE_ENV distinto de production; no route pública ni integración al chain legacy.
 
-Key SIENA_MARKET_FMP_KEY ausente en el entorno revisado; prueba live NO EJECUTADA. Fixtures ajustadas continúan validando Technical Engine cuando datos premium no están disponibles. El adapter no depende de adjusted OHLCV para tests/Foundation.
+FMP_API_KEY y SIENA_MARKET_FMP_KEY ausentes en el entorno revisado; prueba live NO EJECUTADA. Fixtures ajustadas continúan validando Technical Engine cuando datos premium no están disponibles. El adapter no depende de adjusted OHLCV para tests/Foundation.
 
 Twelve Data Basic queda secundario **opcional**, con free/800 requests/day/US real-time equities/ETFs/forex/indicators declarados por usuario; sin adapter porque no es necesario para esta base. Esa declaración no confirma entitlement por exchange ni licencia SaaS. Antes de Phase 2 reevaluar planes FMP Starter/Premium/Ultimate o complemento y completar matriz documental/comercial. No planes gratuitos/personales para display/redistribución SaaS por inferencia.
+
+## Cierre Foundation — validación mock, no certificación live
+
+Phase 1 completa en alcance desarrollo/testing. FMP_API_KEY y SIENA_MARKET_FMP_KEY ausentes al comprobar solo presencia; smoke live profile/EOD NO EJECUTADA. Factory acepta canonical key y alias (key no vacía); producción bloqueada, sin display/ruta pública. Cuando exista key segura, smoke mínima: una profile + una EOD para un instrumento original explícito; conservar cache/cuota, no retries/premium probes, documentar resultado real.
+
+Asset identity y resolver autorizado ahora implementados: original/local mapping separado, assetId estable, original market/underlying currency y venue SIC por cuenta. FMP acepta solo representation ORIGINAL, listing US/USD coherente; rechaza LOCAL y mapping de otro mercado. No soporte mexicano/SIC/entitlement live inferido.
+
+Anthropic Agent transport separado implementado con SDK existente: SIENA_AGENT_AI_KEY/MODEL explícitos, dos counts exactos (contexto y prompt completo/schema) antes de una generación limitada, sin retry/fallback, usage/cached tokens/salida Zod y errores tipados. Tests con transporte mock, cero llamadas pagadas; estimatedCostUsd null. No modifica ClaudeAi ni habilita generación/model tools. Reevaluar costos comerciales/caching/redistribución y planes FMP Starter/Premium/Ultimate o complemento antes de Phase 2; matriz comercial anterior sigue UNVERIFIED. No Twelve Data añadido ni plan contratado.
