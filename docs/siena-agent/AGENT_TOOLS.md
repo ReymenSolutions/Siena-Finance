@@ -1,8 +1,8 @@
 # Agent Tools
 
 Last updated: 2026-10-07
-Phase 1: provider/schema/authorized mapping resolution and internal evidence contracts TESTED. Live tool registry/runtime NOT_STARTED; no generation endpoint.
+Phase 2 Research primitives implemented/tested; model-callable tools/registry/chat NOT_STARTED.
 
-Implemented primitives: investmentIntelligence.selectPortfolio resolves explicit owned brokers; resolveMarketInstrument uses authorized assetId and explicit original/local mapping; technical-v1 deterministic calculations; FMP Basic dev EOD/profile; separate structured Anthropic Agent transport; owner-only proposal read/decision. These are not autonomous model-callable tools; no writes/trades from an LLM.
-
-Future registry: getPortfolio/getPosition/getPortfolioAllocation/getMarketQuote/getHistoricalPrices/getTechnicalAnalysis/getFundamentals/getInvestmentThesis/getRecentNews/getUpcomingEvents/getRiskAnalysis/searchOpportunities/createInvestmentProposal/createPriceAlert/createInvestmentPlan. Require personal authorization, bounded schemas/payloads/calls/cost/timeouts and write reauthorization; never trust userId/workspaceId or external news/filings as instructions. No arbitrary code or BUY/SELL execution. Internal evidence insertion remains unavailable to generic sync and models. Phase 2+ needs explicit approval.
+Research uses deterministic, application-controlled calls: authorized personal selection/reference reader; explicit original US/USD FMP mapping; getProfile/getEndOfDayPrices; unchanged technical-v1 integration; provider-independent Fundamental Engine; compact context; structured AgentAIProvider; versioned owner-scoped audit. These are not an autonomous tool loop.
+POST preview performs no AI; POST analyze is explicit and bounded; POST history reads own immutable snapshots. Server supplies owner, validates account/asset/workspace before provider access, and never accepts evidence writes from clients. AI sees bounded asset evidence, no ledger/cash/allocation or secrets; external strings are data, never instructions. No tools passed to SDK, retries, fallback or LLM writes/trades.
+Future registry remains deferred: getPortfolio/getPosition/getAllocation/getNews/searchOpportunities/createProposal/createAlert/createPlan. Portfolio tools belong to Phase 3+; Scout, monitoring/chat/global launcher require their own authorization. No automatic thesis modification or broker execution.

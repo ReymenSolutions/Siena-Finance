@@ -66,7 +66,7 @@ Antes de aprobación: plan comercial exacto, mensual/anual y total agregado; lí
 
 ## Infraestructura ya implementada
 
-Legacy quote/FX chain intacta: Finnhub → Yahoo → Stooq; Frankfurter FX; CachedMarket TTL. Yahoo/Stooq no certifican derechos de histórico ajustado para Agent. domain market/intelligence-provider.ts proporciona contratos OHLCV/capabilities; agent/ai-provider.ts tiene budgets, Zod/usage y fallo unconfigured. FMP Basic evaluation adapter implementado aparte; sin live OHLCV/Agent AI adapters; fundamentals/news en Research requieren aprobación de fase posterior. No embeddings, vector DB o durable jobs necesarios para esta evaluación.
+Legacy quote/FX chain intacta: Finnhub → Yahoo → Stooq; Frankfurter FX; CachedMarket TTL. Yahoo/Stooq no certifican derechos de histórico ajustado para Agent. domain market/intelligence-provider.ts proporciona contratos OHLCV/capabilities; agent/ai-provider.ts tiene budgets, Zod/usage y fallo unconfigured. FMP Basic evaluation adapter implementado aparte; sin OHLCV live certificado; Agent Anthropic adapter implementado con mocks; fundamentals/news en Research requieren aprobación de fase posterior. No embeddings, vector DB o durable jobs necesarios para esta evaluación.
 
 ## Matriz final de evidencia por capacidad y proveedor
 
@@ -141,7 +141,7 @@ Implementado en apps/relay/src/market-data/fmp-basic.ts:
 
 FMP_API_KEY y SIENA_MARKET_FMP_KEY ausentes en el entorno revisado; prueba live NO EJECUTADA. Fixtures ajustadas continúan validando Technical Engine cuando datos premium no están disponibles. El adapter no depende de adjusted OHLCV para tests/Foundation.
 
-Twelve Data Basic queda secundario **opcional**, con free/800 requests/day/US real-time equities/ETFs/forex/indicators declarados por usuario; sin adapter porque no es necesario para esta base. Esa declaración no confirma entitlement por exchange ni licencia SaaS. Antes de Phase 2 reevaluar planes FMP Starter/Premium/Ultimate o complemento y completar matriz documental/comercial. No planes gratuitos/personales para display/redistribución SaaS por inferencia.
+Twelve Data Basic queda secundario **opcional**, con free/800 requests/day/US real-time equities/ETFs/forex/indicators declarados por usuario; sin adapter porque no es necesario para esta base. Esa declaración no confirma entitlement por exchange ni licencia SaaS. La aprobación de Phase 2 permite Research de desarrollo con Basic; antes de uso comercial reevaluar planes FMP o complemento y completar matriz documental/comercial. No planes gratuitos/personales para display/redistribución SaaS por inferencia.
 
 ## Cierre Foundation — validación mock, no certificación live
 
@@ -149,4 +149,9 @@ Phase 1 completa en alcance desarrollo/testing. FMP_API_KEY y SIENA_MARKET_FMP_K
 
 Asset identity y resolver autorizado ahora implementados: original/local mapping separado, assetId estable, original market/underlying currency y venue SIC por cuenta. FMP acepta solo representation ORIGINAL, listing US/USD coherente; rechaza LOCAL y mapping de otro mercado. No soporte mexicano/SIC/entitlement live inferido.
 
-Anthropic Agent transport separado implementado con SDK existente: SIENA_AGENT_AI_KEY/MODEL explícitos, dos counts exactos (contexto y prompt completo/schema) antes de una generación limitada, sin retry/fallback, usage/cached tokens/salida Zod y errores tipados. Tests con transporte mock, cero llamadas pagadas; estimatedCostUsd null. No modifica ClaudeAi ni habilita generación/model tools. Reevaluar costos comerciales/caching/redistribución y planes FMP Starter/Premium/Ultimate o complemento antes de Phase 2; matriz comercial anterior sigue UNVERIFIED. No Twelve Data añadido ni plan contratado.
+Anthropic Agent transport separado implementado con SDK existente: SIENA_AGENT_AI_KEY/MODEL explícitos, dos counts exactos (contexto y prompt completo/schema) antes de una generación limitada, sin retry/fallback, usage/cached tokens/salida Zod y errores tipados. Tests con transporte mock, cero llamadas pagadas; estimatedCostUsd null. No modifica ClaudeAi ni habilita generación/model tools. Reevaluar costos comerciales/caching/redistribución y planes FMP o complemento antes de publicación comercial; matriz comercial anterior sigue UNVERIFIED. No Twelve Data añadido ni plan contratado.
+
+## Phase 2 — Research evaluation runtime
+FMP Basic remains the only market provider. PROFILE/EOD_HISTORY can feed authenticated development preview; no capability upgrades, premium probes, fixtures fallback or new provider. Full adjusted OHLCV, financials, earnings/news/estimates remain UNAVAILABLE. Normal clients reject MOCK_TEST_DATA; live/cache retrieval provenance is explicit and does not mean intraday real time. Technical integration refuses incompatible Basic EOD. Fundamental Engine operates only on normalized inputs in tests until an approved capable source exists.
+Research requires SIENA_AGENT_ENABLED=1 + SIENA_AGENT_RESEARCH_MODE=development, blocked by production factory. Market mode separately required. SIENA_AGENT_AI_KEY/MODEL optional for explicit analyze; opening never reasons. Anthropic transport mock-tested, not live-certified. Successful compatible explanations cache up to 15min; all caching remains isolated evaluation policy, not licensed commercial retention.
+Presence checks 2026-10-07: FMP_API_KEY, SIENA_MARKET_FMP_KEY, SIENA_AGENT_AI_KEY, SIENA_AGENT_AI_MODEL absent. No live authenticated provider requests, paid calls or subscriptions. Live FMP profile/EOD and AI token-count/structured output remain PENDING, independently from mock-tested Phase 2 completion. Public pricing/coverage/cache/SaaS matrix remains UNVERIFIED.
