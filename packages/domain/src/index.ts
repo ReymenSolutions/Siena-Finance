@@ -80,3 +80,7 @@ export * from './investments/intelligence/service';
 export * from './agent/schemas';
 
 export * from './investments/identity';
+
+export * from './investments/intelligence/fundamental-engine';
+export * from './investments/intelligence/research-schemas';
+export * from './investments/intelligence/research-policy';

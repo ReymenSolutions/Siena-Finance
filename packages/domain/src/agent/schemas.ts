@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { researchRunSchema } from '../investments/intelligence/research-schemas';
 import { AGENT_OPERATIONS, agentBudgetSchema } from './ai-provider';
 import { marketInstantSchema } from '../market/intelligence-provider';
 import { ANALYSIS_STATES, brokerageSelectionSchema, proposalOutputSchema, proposalSnapshotSchema } from '../investments/intelligence/schemas';
@@ -27,3 +28,6 @@ export const agentRunSchema = z.object({
   if (r.validatedOutput !== null && r.validatedOutput.currentPrice !== r.inputSnapshot.price) ctx.addIssue({ code: 'custom', path: ['validatedOutput'], message: 'Price must match snapshot' });
 });
 export type AgentRun = z.infer<typeof agentRunSchema>;
+
+/** Additive decoder; legacy AgentRun remains unchanged. Research cannot become a proposal. */
+export const versionedAgentRunSchema = z.union([agentRunSchema, researchRunSchema]);
