@@ -1,10 +1,23 @@
 # Siena Agent Data Model
 
 Last updated: 2026-10-07
-Status: Foundation design; implementation pending.
-- Existing Asset is unique by workspace/symbol. Position is derived per brokerage account + asset from investment transactions (FIFO), not a table.
-- Portfolio selection: workspace + explicit broker account IDs, with base currency. No Portfolio entity.
-- Planned editable InvestmentPositionStrategy and InvestmentThesis: workspace/creator/SyncMetadata, account + asset references, strategy, horizon, risk, target returns/levels.
-- Planned server-owned InvestmentProposal / AgentRun: authenticated relay account owner; explicit workspace/brokers; source snapshots, prompt/model version, validated output and decision timestamps. Do not synchronize these as editable client rows.
-- Monetary values remain exact decimal strings or bigint minor units/Fixed8; indicator math uses finite numbers and never drives cash ledger calculations directly.
-- Next local migration is additive version 14; preserve old migrations and old backup defaults. Test upgrade, repeated migrations and rollback before completion. No production migration is executed by this session.
+Status: Phase 1 additive persistence implemented and tested; no production migration.
+
+## Existing and selected identity
+Asset remains unique by workspace/symbol. Position remains derived per brokerage account + asset from investment transactions (FIFO), not a table. Portfolio selection is workspace + explicit broker IDs + base currency. No Portfolio entity. Relay ownership is authenticated user_id; device-local workspace/creator identifiers do not identify the relay account.
+
+## Editable local records — migration 14
+- investment_strategies: workspace/creator/SyncMetadata, nullable account (WATCHLIST only), asset, strategy enum, JSON horizon/target return, maximum size bps, risk enum. Unique active position (workspace, account or empty watchlist key, asset). Composite workspace/account/asset foreign keys prevent cross-workspace references.
+- investment_theses: workspace/creator/SyncMetadata, strategy/account/asset, entry price and exact minor-unit size as TEXT, currency, reasons/cases/risks/invalidation/targets/review events/notes/status. Composite workspace foreign keys; index workspace/asset/status. Multiple theses allowed; revision/history engine is future work.
+- Personal-only, BROKERAGE and thesis-position/currency consistency are enforced by services/repositories. SQL additionally enforces references/enums/size/uniqueness; do not claim all business rules are raw SQL constraints.
+- investmentStrategies/investmentTheses use existing backup/account sync. Missing arrays in old backups default to []. Restore rehomes local identities, validates references and rolls back failures. New tables require sync capability negotiation.
+
+## Server-owned evidence — additive relay schema
+- agent_runs: id, authenticated user_id FK, created_at, encrypted allowlisted AgentRun payload; owner/date index; immutable through repository.
+- agent_proposals: id, user_id FK, run_id composite owner/run FK, idempotency_key unique per owner, constrained status, created/expires/decision timestamps, encrypted payload. Owner/status/date and expiry indexes.
+- Payload includes selection, source/retrieval/market timestamps, snapshot cursor/price/currency/quantity/cost basis, prompt/provider/model, budgets/tokens/cost/latency/retry, structured candidate/validated output and risk overrides. Arbitrary raw vendor objects and headers are rejected.
+- Proposal must match READY run selection/output/snapshot and owned asset currency. Confidence exists only on persisted proposal; model output cannot supply it. Deterministic confidence engine is not implemented.
+- Decisions are pending → accepted/rejected, owner-scoped, expiration checked, same decision retry idempotent. No trades. Expiry/supersession sweeper and paginated history/export are future work; current listing is latest 50.
+- Erase/delete account removes proposals before runs. Evidence is not an editable sync/backup table.
+
+Monetary strings retain exact precision; technical indicator floating-point math never drives ledger cash calculations. Migrations 1–13 are unchanged. Tests cover upgrade from v13, repeated migrate, atomic persistence rollback and backup compatibility.

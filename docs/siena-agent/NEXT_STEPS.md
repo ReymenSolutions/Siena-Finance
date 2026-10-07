@@ -1,12 +1,31 @@
 # Next Steps
 
+Last updated: 2026-10-07
+Branch: feat/siena-agent-phase-1
+
 ## Current stopping point
-Phase 1 started. Approved decisions/handoff and baseline complete. New provider contracts and technical engine have 11 passing targeted tests. Persistence is being integrated; it is not yet a completed feature.
+Phase 1 Foundation implemented independently of external providers: separate market/AI contracts, technical-v1, editable strategies/theses, additive local migration 14, backup/sync compatibility and server-owned proposal/run persistence. No Phase 2 work, UI, live AI calls, live OHLCV adapter, recommendation generation or deployment. SIENA_AGENT_ENABLED remains off by default.
 
-## Next task
-Open packages/domain/src/market/provider.ts and DECISIONS.md. Implement separate adjusted OHLCV/capability contracts without changing legacy HistoricalPrice or quote/FX behavior. Then technical-engine and separate AgentAIProvider contracts, followed by strategy/thesis persistence and server-owned proposal evidence.
+## Exact next task
+1. Run git status and read IMPLEMENTATION_STATUS.md, DECISIONS.md, PROVIDERS.md and this file. Do not recreate existing modules.
+2. Obtain intended exchanges/assets and data budget; verify current official FMP/Twelve Data/Finnhub quotas, adjusted OHLCV/volume semantics, fundamentals coverage and commercial SaaS storage/redistribution rights. Proxy currently rejects official pricing/docs domains with 403; enable those domains in environment settings or supply authoritative plan documentation. Do not request secret values in chat.
+3. Present the completed comparison and obtain explicit provider selection before implementing a real adapter. Existing comparison is provisional and intentionally contains no unverified numeric price/quota.
+4. Implement the selected provider behind packages/domain/src/market/intelligence-provider.ts in the relay. Test normalized adjusted OHLCV, corporate actions, currency/dates, missing/stale data, rate limits, timeouts and sanitized errors. Keep quote/FX fallbacks unchanged.
+5. Complete separate live Agent AI adapter against the installed SDK with mock transport tests for structured output, token limits, usage, cancellation and sanitized failures. Keep ClaudeAi/quick-entry unchanged. Do not expose generation or tool writes; authorized context/risk/decision pipeline belongs to Phase 2+ and is not approved yet.
+6. Revalidate Foundation and update all continuity documents. Only then assess whether Phase 1 meets completion; obtain approval before Phase 2.
 
-Do not choose or implement real OHLCV provider before showing comparison; current provider pages are blocked. Do not advance to Phase 2. Preserve personal-only scope and explicit brokers. Do not replace ClaudeAi or quick-entry.
+## Important boundaries
+No persistent Portfolio. Personal workspace + explicit BROKERAGE accounts. Never authorize relay account data from client workspaceId/createdBy. AgentEvidenceRepository insertion is internal and must remain unavailable to generic client sync. Accept/reject only records intention.
+Upgrade relay before clients upload new Intelligence rows. Feature rollback is flag off, not deleting tables. Old backups restore safely; legacy clients skip new tables; upgraded clients do a full recovery pull once. No production migration has been executed.
 
-## Verification
-Use pinned pnpm via PATH=/workspace/.cache/bin:$PATH and COREPACK_HOME=/workspace/.cache/corepack. mkdir -p /tmp/claude-0 for existing relay migration test. Run pnpm check, pnpm --filter @siena/relay build, and EXPO_NO_TELEMETRY=1 CI=1 pnpm --filter @siena/mobile web:export. No root pnpm build exists.
+## Verification and environment
+Use existing isolated checkout; no worktree needed. Node 24.19.0 and pinned pnpm 10.33.0 are available. Before commands:
+```bash
+export PATH=/workspace/.cache/bin:$PATH COREPACK_HOME=/workspace/.cache/corepack EXPO_NO_TELEMETRY=1
+mkdir -p /tmp/claude-0
+cd /workspace/Siena-Finance
+pnpm check
+pnpm --filter @siena/relay build
+CI=1 pnpm --filter @siena/mobile web:export
+```
+No root pnpm build script exists. Mobile test script has zero unit tests; native runtime/browser e2e were not executed for this change. Baseline and final counts are in CHANGELOG.md. Logs live under /tmp/siena-agent-{baseline,final}-*.log and may not persist. Existing saved cloud install/start instructions already cover the pinned toolchain, service startup and smoke workflow; no config draft change or publication was made in this session.

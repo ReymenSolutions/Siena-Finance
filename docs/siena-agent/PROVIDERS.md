@@ -24,3 +24,9 @@ Evidence: attempted pricing downloads on 2026-10-07 returned proxy 403 (tunnel f
 Existing adapters unchanged: Finnhub → Yahoo → Stooq quote chain; Frankfurter FX; CachedMarket TTL. Yahoo/Stooq are not adequate evidence of licensed adjusted research data.
 
 AI: reuse installed Anthropic SDK behind a separate AgentAIProvider; no live paid calls in Foundation. No embeddings required. Cache is in-process/SQLite where justified; durable jobs deferred.
+
+Implemented: IntelligenceMarketDataProvider + validated HistoricalSeries and typed errors in packages/domain/src/market/intelligence-provider.ts; no live adapter. AgentAIProvider in packages/domain/src/agent/ai-provider.ts has operation/prompt version, context/input/output budgets, structured Zod output and usage contract; UnconfiguredAgentAIProvider fails closed. A live Agent SDK adapter remains pending.
+
+Phase 1 requires adjusted OHLCV access only for real adapter validation, plus an AI provider implementation for separate Agent transport. Fundamentals/news enrich Research in Phase 2, with plan-specific endpoint verification; no news/fundamental integration installed now. Embeddings and durable jobs are future, not Foundation requirements. Redis/vector storage are unnecessary for current foundations.
+
+Selection questions pending: requested exchanges/assets and monthly data budget. Confirm sample corporate-action normalization and commercial rights before approving a provider; successful quote calls alone do not meet that requirement.

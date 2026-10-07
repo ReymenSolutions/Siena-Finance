@@ -9,7 +9,7 @@ Decision: v1 portfolio identity is workspace + an explicit nonempty selection of
 Reason: Preserve the ledger and avoid redundant identity.
 Alternatives considered: New Portfolio table; implicit selection of every broker.
 Consequences: Validate each selected account in the authorized workspace; normalize currency explicitly. Position strategy remains account + asset.
-Related files: packages/domain/src/investments/engine.ts, ledger/repositories.ts.
+Related files: packages/domain/src/investments/engine.ts, investments/intelligence/service.ts, ledger/repositories.ts.
 
 ## ADR-002 — Personal workspaces only
 
@@ -47,3 +47,12 @@ Status: ACCEPTED FOR FOUNDATION (approved assessment)
 Decision: Strategies/theses use local scoped repositories and account sync. Generated proposals and AgentRun evidence are server-owned, accessible only through authenticated operations; never accepted as editable generic sync rows.
 Reason: A client must not forge provider/model evidence. Personal rows are selected by authenticated account, not client userId. Local user/workspace IDs are not relay account IDs.
 Consequences: No recommendation generation or tool writes until authorized context and decision/risk pipeline exist. Phase 1 can persist validated evidence through an internal repository; no public generation endpoint.
+
+## ADR-006 — Additive capability negotiation and disabled Agent routes
+
+Date: 2026-10-07
+Status: IMPLEMENTED (Foundation implementation choice)
+Decision: New editable sync tables require investment-intelligence-v1 capability; legacy pulls exclude them while advancing their original cursor. Upgraded clients recover with one full pull. Client uploads to an older relay fail without losing local rows/watermark. Upgrade relay first.
+Reason: Existing older clients cannot decode unknown tables. New server-owned evidence is never an editable table.
+Consequences: Existing quote/FX/assistant flows remain intact. Agent list/decision routes default off via SIENA_AGENT_ENABLED; flag is not permission to expose recommendation generation. No automatic trades.
+Related files: apps/mobile/src/features/account-sync.ts, apps/relay/src/app.ts, packages/domain/src/sync/account-rows.ts.

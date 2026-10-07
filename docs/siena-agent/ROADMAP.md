@@ -1,6 +1,6 @@
 # Roadmap
 
-1. Foundation: separate provider contracts, technical indicators, strategies/theses/proposals, Zod, additive migrations, tested persistence and handoff. Real OHLCV provider remains pending comparison/decision/access.
+1. Foundation (IN_PROGRESS): separate provider contracts, technical indicators, strategies/theses/proposals, Zod, additive migrations and tested persistence implemented. Real OHLCV provider remains pending verified comparison/decision/access; live Agent AI adapter pending. Validation is passing, but these unresolved adapters prevent a complete Foundation claim.
 2. Research: authorized context, fundamentals/news, orchestrator/decision boundary and research UI.
 3. Portfolio Intelligence: normalized allocation, cash and risk policy/guardrails.
 4. Thesis: revisions, comparisons, monitoring history.

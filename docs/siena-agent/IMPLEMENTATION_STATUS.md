@@ -3,19 +3,21 @@
 Last updated: 2026-10-07
 Current phase: Phase 1 — Foundation (IN_PROGRESS)
 Current agent: Codex
+Branch: feat/siena-agent-phase-1
 Starting HEAD: f3d77fa
 
 | Component | Status | Main files / evidence |
 |---|---|---|
-| Assessment and approved decisions | TESTED | Repository inspection; DECISIONS.md |
-| Continuity documents | IN_PROGRESS | docs/siena-agent/ |
-| Market capability contract | NOT_STARTED | Existing market/provider.ts |
-| Real OHLCV provider | BLOCKED | Comparison/selection and current license/pricing verification pending |
-| Separate agent AI contract | NOT_STARTED | Legacy ClaudeAi/quick-entry must remain compatible |
-| Technical engine | NOT_STARTED | — |
-| Strategy / thesis persistence | NOT_STARTED | — |
-| Proposal / execution persistence | NOT_STARTED | — |
-| Foundation validation | IN_PROGRESS | Baseline running; see CHANGELOG.md |
+| Assessment and approved decisions | TESTED | DECISIONS.md; master spec read completely |
+| Continuity documents | IMPLEMENTED | Eleven documents; master spec unchanged |
+| Market capability contract | TESTED | market/intelligence-provider.ts; separate from legacy quotes/history |
+| Real OHLCV provider | BLOCKED | PROVIDERS.md; choice, verified commercial terms and access pending |
+| Separate agent AI contract | TESTED | agent/ai-provider.ts; budget/Zod contract, fail-closed unconfigured implementation |
+| Live Agent AI adapter | NOT_STARTED | No paid calls or modification of ClaudeAi |
+| Technical engine | TESTED | investments/intelligence/technical-engine.ts; 7 numeric/edge-case tests |
+| Strategy / thesis persistence | TESTED | Scoped service, memory/SQLite, backup and sync; shared rejected |
+| Proposal / execution persistence | TESTED | relay agent repository; internal immutable insertion; authenticated list/decision only |
+| Foundation validation | TESTED | 437 tests, lint/typecheck, relay build and web export PASS; CHANGELOG.md |
 | Phases 2–8 | NOT_STARTED | Not authorized in this session |
 
-No Agent UI or recommendation feature is implemented. Do not label Foundation complete while real provider integration and required checks remain unresolved.
+No Agent UI, orchestrator, context builder, recommendation generation, live tools or background jobs are implemented. No production database migrated. Migration 14 and relay schema additions run only on temporary test databases in this session. Do not label Foundation complete while provider/adapter work remains unresolved.
