@@ -37,6 +37,8 @@ const TABLES = [
   'assets',
   'investmentTransactions',
   'priceSnapshots',
+  'investmentStrategies',
+  'investmentTheses',
   'notifications',
   'merchantRules',
   'transactionImports',
@@ -70,6 +72,8 @@ export class BackupService {
       assets: await repos.assets.list(),
       investmentTransactions: await repos.investmentTransactions.list(),
       priceSnapshots: await repos.priceSnapshots.list(),
+      investmentStrategies: await repos.investmentStrategies.list(),
+      investmentTheses: await repos.investmentTheses.list(),
       notifications: await repos.notifications.list(),
       merchantRules: await repos.merchantRules.list(),
       transactionImports: await repos.transactionImports.list(),
@@ -143,6 +147,8 @@ export class BackupService {
       assets: await rehome(backup.data.assets),
       investmentTransactions: await rehome(backup.data.investmentTransactions),
       priceSnapshots: await rehome(backup.data.priceSnapshots),
+      investmentStrategies: await rehome(backup.data.investmentStrategies ?? []),
+      investmentTheses: await rehome(backup.data.investmentTheses ?? []),
       notifications: await this.rehomeNotifications(ctx, repos, await rehome(backup.data.notifications)),
       merchantRules: await rehome(backup.data.merchantRules),
       transactionImports: await rehome(backup.data.transactionImports),
@@ -160,6 +166,8 @@ export class BackupService {
       assets: await repos.assets.list(),
       investmentTransactions: await repos.investmentTransactions.list(),
       priceSnapshots: await repos.priceSnapshots.list(),
+      investmentStrategies: await repos.investmentStrategies.list(),
+      investmentTheses: await repos.investmentTheses.list(),
       notifications: await repos.notifications.list(),
       merchantRules: await repos.merchantRules.list(),
       transactionImports: await repos.transactionImports.list(),
@@ -269,6 +277,15 @@ export class BackupService {
       need('assets', tx.assetId, 'activo de una operación');
     }
     for (const s of m.priceSnapshots.values()) need('assets', (s as unknown as { assetId: string }).assetId, 'activo de un precio');
+    for (const s of m.investmentStrategies.values()) {
+      const r = s as unknown as { accountId: string | null; assetId: string };
+      need('accounts', r.accountId, 'cuenta de una estrategia'); need('assets', r.assetId, 'activo de una estrategia');
+    }
+    for (const s of m.investmentTheses.values()) {
+      const r = s as unknown as { strategyId: string; accountId: string | null; assetId: string };
+      need('investmentStrategies', r.strategyId, 'estrategia de una tesis');
+      need('accounts', r.accountId, 'cuenta de una tesis'); need('assets', r.assetId, 'activo de una tesis');
+    }
     for (const r of m.transactionImports.values()) need('transactions', (r as unknown as { transactionId: string }).transactionId, 'movimiento de una compra importada');
     for (const r of m.shortcutIntegrations.values()) need('accounts', (r as unknown as { accountId: string }).accountId, 'cuenta de una integración de Atajos');
     for (const r of m.merchantRules.values()) need('categories', (r as unknown as { categoryId: string | null }).categoryId, 'categoría de una regla de comercio');

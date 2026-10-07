@@ -4,6 +4,9 @@ import type { AuditEvent } from '../audit/model';
 import type { Budget } from '../budgets/model';
 import type { IdentityRepository, User, Workspace, WorkspaceMembership } from '../identity/model';
 import type { Asset, InvestmentTransaction, PriceSnapshot } from '../investments/model';
+import type { InvestmentPositionStrategy, InvestmentThesis } from '../investments/intelligence/model';
+import { investmentStrategyRowSchema, investmentThesisRowSchema } from '../investments/intelligence/schemas';
+import { parseInput } from '../shared/validation';
 import type { Account, Category, Tag, Transaction } from '../ledger/model';
 import type { MerchantRule, ShortcutIntegration, TransactionImport } from '../imports/model';
 import type { Notification, NotificationRepository } from '../notifications/model';
@@ -36,6 +39,8 @@ export class InMemoryStore implements IdentityRepository, LedgerStore {
   private readonly assets = new Map<string, Asset>();
   private readonly investmentTxs = new Map<string, InvestmentTransaction>();
   private readonly prices = new Map<string, PriceSnapshot>();
+  private readonly strategies = new Map<string, InvestmentPositionStrategy>();
+  private readonly theses = new Map<string, InvestmentThesis>();
   private readonly settings = new Map<string, WorkspaceSettings>();
   private readonly audit: AuditEvent[] = [];
   private readonly notifications = new Map<string, Notification>();
@@ -74,7 +79,7 @@ export class InMemoryStore implements IdentityRepository, LedgerStore {
   }
 
   async atomically<T>(work: () => Promise<T>): Promise<T> {
-    const tables = [this.accounts, this.categories, this.tags, this.transactions, this.budgets, this.rules, this.rates, this.assets, this.investmentTxs, this.prices, this.settings, this.notifications, this.imports, this.merchantRules, this.integrations] as Map<string, unknown>[];
+    const tables = [this.accounts, this.categories, this.tags, this.transactions, this.budgets, this.rules, this.rates, this.assets, this.investmentTxs, this.prices, this.settings, this.notifications, this.imports, this.merchantRules, this.integrations, this.strategies, this.theses] as Map<string, unknown>[];
     const saved = tables.map((t) => new Map(t));
     const auditLength = this.audit.length;
     try {
@@ -131,6 +136,24 @@ export class InMemoryStore implements IdentityRepository, LedgerStore {
         ref(this.assets, t.assetId);
       }),
       priceSnapshots: this.scoped(this.prices, ws, (p) => ref(this.assets, p.assetId)),
+      investmentStrategies: this.scoped(this.strategies, ws, (r) => {
+        parseInput(investmentStrategyRowSchema, r);
+        if (this.workspaces.get(ws)?.kind !== 'PERSONAL') throw new DomainError('FORBIDDEN', 'Solo espacios personales');
+        ref(this.assets, r.assetId);
+        ref(this.accounts, r.accountId);
+        if (r.accountId !== null && this.accounts.get(r.accountId)?.type !== 'BROKERAGE') throw new DomainError('VALIDATION_FAILED', 'Cuenta no es broker');
+        for (const other of this.strategies.values()) {
+          if (r.deletedAt === null && other.deletedAt === null && other.id !== r.id && other.workspaceId === ws && other.accountId === r.accountId && other.assetId === r.assetId) throw new DomainError('CONFLICT', 'Estrategia ya existe');
+        }
+      }),
+      investmentTheses: this.scoped(this.theses, ws, (r) => {
+        parseInput(investmentThesisRowSchema, r);
+        if (this.workspaces.get(ws)?.kind !== 'PERSONAL') throw new DomainError('FORBIDDEN', 'Solo espacios personales');
+        ref(this.assets, r.assetId); ref(this.accounts, r.accountId); ref(this.strategies, r.strategyId);
+        const strategy = this.strategies.get(r.strategyId)!;
+        if (strategy.accountId !== r.accountId || strategy.assetId !== r.assetId) throw new DomainError('VALIDATION_FAILED', 'Tesis de otra posición');
+        if (this.assets.get(r.assetId)?.currency !== r.currency) throw new DomainError('CURRENCY_MISMATCH', 'Moneda distinta');
+      }),
       settings: {
         get: async () => this.settings.get(ws) ?? null,
         save: async (s) => {

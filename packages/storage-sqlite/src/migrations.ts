@@ -565,6 +565,43 @@ ALTER TABLE accounts ADD COLUMN lend_periods_charged INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE accounts ADD COLUMN lend_interest_minor INTEGER NOT NULL DEFAULT 0;
 `,
   },
+  {
+    version: 14,
+    name: 'siena_agent_foundation',
+    sql: `
+CREATE TABLE investment_strategies (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces (id), created_by TEXT NOT NULL,
+  account_id TEXT, asset_id TEXT NOT NULL,
+  strategy TEXT NOT NULL CHECK (strategy IN ('LONG_TERM','SWING','POSITION_TRADE','CORE','DIVIDEND','SPECULATIVE','WATCHLIST')),
+  time_horizon TEXT NOT NULL, target_return TEXT,
+  max_position_size_bps INTEGER NOT NULL CHECK (max_position_size_bps BETWEEN 1 AND 10000),
+  risk_level TEXT NOT NULL CHECK (risk_level IN ('LOW','MODERATE','HIGH','VERY_HIGH')),
+  ${SYNC_COLUMNS},
+  UNIQUE (workspace_id, id),
+  FOREIGN KEY (workspace_id, account_id) REFERENCES accounts (workspace_id, id),
+  FOREIGN KEY (workspace_id, asset_id) REFERENCES assets (workspace_id, id),
+  CHECK (account_id IS NOT NULL OR strategy = 'WATCHLIST')
+);
+CREATE UNIQUE INDEX investment_strategies_position ON investment_strategies (workspace_id, IFNULL(account_id, ''), asset_id) WHERE deleted_at IS NULL;
+CREATE TABLE investment_theses (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces (id), created_by TEXT NOT NULL,
+  strategy_id TEXT NOT NULL, account_id TEXT, asset_id TEXT NOT NULL,
+  entry_price TEXT, initial_position_size_minor TEXT, currency TEXT NOT NULL,
+  investment_reasons TEXT NOT NULL, bull_case TEXT NOT NULL, base_case TEXT NOT NULL, bear_case TEXT NOT NULL,
+  risks TEXT NOT NULL, invalidation_conditions TEXT NOT NULL, target_prices TEXT NOT NULL,
+  review_events TEXT NOT NULL, notes TEXT,
+  status TEXT NOT NULL CHECK (status IN ('THESIS_STRONGER','THESIS_UNCHANGED','THESIS_WEAKENING','THESIS_INVALIDATED')),
+  ${SYNC_COLUMNS},
+  UNIQUE (workspace_id, id),
+  FOREIGN KEY (workspace_id, strategy_id) REFERENCES investment_strategies (workspace_id, id),
+  FOREIGN KEY (workspace_id, account_id) REFERENCES accounts (workspace_id, id),
+  FOREIGN KEY (workspace_id, asset_id) REFERENCES assets (workspace_id, id)
+);
+CREATE INDEX investment_theses_asset ON investment_theses (workspace_id, asset_id, status);
+`,
+  },
 ];
 
 export function migrate(db: SqlDriver, migrations: readonly Migration[] = MIGRATIONS): number[] {

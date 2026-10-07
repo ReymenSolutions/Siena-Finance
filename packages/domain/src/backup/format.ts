@@ -7,6 +7,8 @@ import type { RecurringRule } from '../recurring/model';
 import type { ExchangeRate, WorkspaceSettings } from '../settings/model';
 import type { Asset, InvestmentTransaction, PriceSnapshot } from '../investments/model';
 import { ASSET_TYPES, INVESTMENT_TRANSACTION_TYPES } from '../investments/model';
+import type { InvestmentPositionStrategy, InvestmentThesis } from '../investments/intelligence/model';
+import { investmentStrategyRowSchema, investmentThesisRowSchema } from '../investments/intelligence/schemas';
 import type { MerchantRule, ShortcutIntegration, TransactionImport } from '../imports/model';
 import { IMPORT_STATUSES, PAYMENT_METHODS } from '../imports/model';
 import type { Notification } from '../notifications/model';
@@ -34,6 +36,8 @@ export interface BackupData {
   readonly assets: Asset[];
   readonly investmentTransactions: InvestmentTransaction[];
   readonly priceSnapshots: PriceSnapshot[];
+  readonly investmentStrategies: InvestmentPositionStrategy[];
+  readonly investmentTheses: InvestmentThesis[];
   /** Notification history (added after v1 shipped; optional in older files). */
   readonly notifications: Notification[];
   /** Merchant learning and Shortcut import provenance (optional in older files). */
@@ -316,6 +320,8 @@ const backupSchema = z.object({
     assets: z.array(assetSchema),
     investmentTransactions: z.array(investmentSchema),
     priceSnapshots: z.array(snapshotSchema),
+    investmentStrategies: z.array(investmentStrategyRowSchema).default([]),
+    investmentTheses: z.array(investmentThesisRowSchema).default([]),
     notifications: z.array(notificationSchema).default([]),
     merchantRules: z.array(merchantRuleSchema).default([]),
     transactionImports: z.array(importSchema).default([]),
@@ -375,6 +381,8 @@ export const BACKUP_ROW_SCHEMAS = {
   assets: assetSchema,
   investmentTransactions: investmentSchema,
   priceSnapshots: snapshotSchema,
+  investmentStrategies: investmentStrategyRowSchema,
+  investmentTheses: investmentThesisRowSchema,
   notifications: notificationSchema,
   merchantRules: merchantRuleSchema,
   transactionImports: importSchema,

@@ -8,6 +8,8 @@ import type {
   ExchangeRate,
   IdentityRepository,
   InvestmentTransaction,
+  InvestmentPositionStrategy,
+  InvestmentThesis,
   LedgerStore,
   PriceSnapshot,
   RecurringRule,
@@ -30,7 +32,7 @@ import type {
   TransactionImport,
   WorkspaceSettings,
 } from '@siena/domain';
-import { DomainError, assertAccessContext, assertOwnedBy } from '@siena/domain';
+import { DomainError, assertAccessContext, assertOwnedBy, investmentStrategyRowSchema, investmentThesisRowSchema } from '@siena/domain';
 import type { SqlDriver, SqlRow, SqlValue } from './driver';
 
 /**
@@ -69,6 +71,19 @@ const OWNED = [
   ['workspaceId', 'workspace_id', 'text'],
   ['createdBy', 'created_by', 'text'],
 ] as const;
+
+const STRATEGIES = spec<InvestmentPositionStrategy>('investment_strategies', [
+  ...OWNED, ['accountId', 'account_id', 'text'], ['assetId', 'asset_id', 'text'],
+  ['strategy', 'strategy', 'text'], ['timeHorizon', 'time_horizon', 'object'],
+  ['targetReturn', 'target_return', 'object'], ['maxPositionSizeBps', 'max_position_size_bps', 'int'], ['riskLevel', 'risk_level', 'text'],
+]);
+const THESES = spec<InvestmentThesis>('investment_theses', [
+  ...OWNED, ['strategyId', 'strategy_id', 'text'], ['accountId', 'account_id', 'text'], ['assetId', 'asset_id', 'text'],
+  ['entryPrice', 'entry_price', 'text'], ['initialPositionSizeMinor', 'initial_position_size_minor', 'text'], ['currency', 'currency', 'text'],
+  ['investmentReasons', 'investment_reasons', 'json'], ['bullCase', 'bull_case', 'text'], ['baseCase', 'base_case', 'text'], ['bearCase', 'bear_case', 'text'],
+  ['risks', 'risks', 'json'], ['invalidationConditions', 'invalidation_conditions', 'json'], ['targetPrices', 'target_prices', 'json'],
+  ['reviewEvents', 'review_events', 'json'], ['notes', 'notes', 'text'], ['status', 'status', 'text'],
+]);
 
 const USERS = spec<User>('users', [
   ['id', 'id', 'text'],
@@ -479,6 +494,29 @@ export class SqliteStore implements IdentityRepository, LedgerStore {
       assets: this.scoped(ASSETS, ws),
       investmentTransactions: this.scoped(INVESTMENTS, ws),
       priceSnapshots: this.scoped(PRICES, ws),
+      investmentStrategies: {
+        ...this.scoped(STRATEGIES, ws),
+        save: async (r) => {
+          assertOwnedBy(r, ws);
+          if (!investmentStrategyRowSchema.safeParse(r).success) throw new DomainError('VALIDATION_FAILED', 'Estrategia inválida');
+          this.requireIntelligencePosition(ws, r.accountId, r.assetId);
+          this.write(STRATEGIES, ws, r);
+        },
+      },
+      investmentTheses: {
+        ...this.scoped(THESES, ws),
+        save: async (r) => {
+          assertOwnedBy(r, ws);
+          if (!investmentThesisRowSchema.safeParse(r).success) throw new DomainError('VALIDATION_FAILED', 'Tesis inválida');
+          this.requireIntelligencePosition(ws, r.accountId, r.assetId);
+          const strategy = this.one(STRATEGIES, `${select(STRATEGIES)} WHERE workspace_id = ? AND id = ?`, [ws, r.strategyId]);
+          if (!strategy) throw new DomainError('FORBIDDEN', 'Estrategia de otro espacio');
+          if (strategy.accountId !== r.accountId || strategy.assetId !== r.assetId) throw new DomainError('VALIDATION_FAILED', 'Tesis de otra posición');
+          const asset = this.one(ASSETS, `${select(ASSETS)} WHERE workspace_id = ? AND id = ?`, [ws, r.assetId]);
+          if (asset?.currency !== r.currency) throw new DomainError('CURRENCY_MISMATCH', 'Moneda distinta');
+          this.write(THESES, ws, r);
+        },
+      },
       settings: {
         get: async () => this.one(SETTINGS, `${select(SETTINGS)} WHERE workspace_id = ?`, [ws]),
         save: async (settings) => {
@@ -508,6 +546,12 @@ export class SqliteStore implements IdentityRepository, LedgerStore {
       merchantRules: this.scoped(MERCHANT_RULES, ws),
       shortcutIntegrations: this.scoped(INTEGRATIONS, ws),
     };
+  }
+
+  private requireIntelligencePosition(ws: WorkspaceId, accountId: string | null, assetId: string): void {
+    if (this.db.get('SELECT kind FROM workspaces WHERE id = ?', [ws])?.kind !== 'PERSONAL') throw new DomainError('FORBIDDEN', 'Solo espacios personales');
+    if (!this.db.get('SELECT id FROM assets WHERE workspace_id = ? AND id = ?', [ws, assetId])) throw new DomainError('FORBIDDEN', 'Activo de otro espacio');
+    if (accountId !== null && this.db.get('SELECT type FROM accounts WHERE workspace_id = ? AND id = ?', [ws, accountId])?.type !== 'BROKERAGE') throw new DomainError('FORBIDDEN', 'Cuenta de inversión no encontrada');
   }
 
   private notifications(ws: WorkspaceId): NotificationRepository {

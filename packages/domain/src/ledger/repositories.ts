@@ -4,6 +4,7 @@ import type { Budget } from '../budgets/model';
 import type { MerchantRule, ShortcutIntegration, TransactionImport } from '../imports/model';
 import type { NotificationRepository } from '../notifications/model';
 import type { Asset, InvestmentTransaction, PriceSnapshot } from '../investments/model';
+import type { InvestmentPositionStrategy, InvestmentThesis } from '../investments/intelligence/model';
 import type { RecurringRule } from '../recurring/model';
 import type { ExchangeRate, WorkspaceSettings } from '../settings/model';
 import type { LocalDate } from '../shared/dates';
@@ -72,6 +73,8 @@ export interface WorkspaceRepositories {
   readonly assets: ScopedRepository<Asset, AssetId>;
   readonly investmentTransactions: ScopedRepository<InvestmentTransaction, InvestmentTransactionId>;
   readonly priceSnapshots: ScopedRepository<PriceSnapshot, PriceSnapshotId>;
+  readonly investmentStrategies: ScopedRepository<InvestmentPositionStrategy, string>;
+  readonly investmentTheses: ScopedRepository<InvestmentThesis, string>;
   readonly settings: SettingsRepository;
   readonly audit: AuditRepository;
   readonly notifications: NotificationRepository;

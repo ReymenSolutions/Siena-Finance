@@ -32,6 +32,8 @@ export const ACCOUNT_LEDGER_TABLES = [
   'assets',
   'investmentTransactions',
   'priceSnapshots',
+  'investmentStrategies',
+  'investmentTheses',
   'notifications',
   'merchantRules',
   'transactionImports',
@@ -39,6 +41,8 @@ export const ACCOUNT_LEDGER_TABLES = [
 ] as const;
 
 export const ACCOUNT_TABLES = [...ACCOUNT_LEDGER_TABLES, 'settings', 'profile', 'frequents'] as const;
+export const ACCOUNT_INTELLIGENCE_TABLES: readonly string[] = ['investmentStrategies', 'investmentTheses'];
+export const ACCOUNT_INTELLIGENCE_CAPABILITY = 'investment-intelligence-v1';
 export type AccountTable = (typeof ACCOUNT_TABLES)[number];
 
 /** Single-row tables use a fixed id. */
