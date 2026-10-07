@@ -37,7 +37,7 @@ export interface IntelligenceMarketDataProvider {
   readonly capabilities: ReadonlySet<MarketCapability>;
   getHistoricalSeries(input: { symbol: string; from: string; to: string; signal?: AbortSignal }): Promise<HistoricalSeries>;
 }
-export type ProviderErrorCode = 'NOT_CONFIGURED' | 'UNSUPPORTED' | 'RATE_LIMITED' | 'TIMEOUT' | 'CANCELLED' | 'UNAVAILABLE' | 'INVALID_DATA';
+export type ProviderErrorCode = 'NOT_CONFIGURED' | 'UNSUPPORTED' | 'RATE_LIMITED' | 'TIMEOUT' | 'CANCELLED' | 'BUDGET_EXCEEDED' | 'REFUSED' | 'TRUNCATED' | 'UNAVAILABLE' | 'INVALID_DATA';
 /** Never include vendor URLs, request headers or keys in these messages. */
 export class AgentProviderError extends Error {
   constructor(readonly code: ProviderErrorCode, readonly provider: string) {

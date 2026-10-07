@@ -20,7 +20,8 @@ export const agentRunSchema = z.object({
   latencyMs: z.number().int().nonnegative(), retryCount: z.number().int().min(0).max(5),
   createdAt: marketInstantSchema,
 }).strict().superRefine((r, ctx) => {
-  if (r.inputTokens > r.budget.inputTokenBudget || r.outputTokens > r.budget.outputTokenBudget) ctx.addIssue({ code: 'custom', path: ['budget'], message: 'Token budget exceeded' });
+  // Preserve failed-run telemetry even if upstream exceeded the requested budget.
+  if (r.state === 'READY' && (r.inputTokens > r.budget.inputTokenBudget || r.outputTokens > r.budget.outputTokenBudget)) ctx.addIssue({ code: 'custom', path: ['budget'], message: 'Ready run cannot exceed token budget' });
   if (r.state === 'READY' && r.validatedOutput === null) ctx.addIssue({ code: 'custom', path: ['validatedOutput'], message: 'Ready execution needs validated output' });
   if (r.state !== 'READY' && r.validatedOutput !== null) ctx.addIssue({ code: 'custom', path: ['validatedOutput'], message: 'Incomplete execution cannot have recommendation' });
   if (r.validatedOutput !== null && r.validatedOutput.currentPrice !== r.inputSnapshot.price) ctx.addIssue({ code: 'custom', path: ['validatedOutput'], message: 'Price must match snapshot' });

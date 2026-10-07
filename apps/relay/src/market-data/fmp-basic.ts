@@ -8,7 +8,8 @@ import type { RelayStore } from '../store';
 const identitySchema = z.object({
   assetId: z.string().min(1).max(64), providerSymbol: z.string().regex(/^[A-Z0-9.-]{1,32}$/),
   originalMarket: z.enum(['NASDAQ', 'NYSE', 'NYSE_AMERICAN']), currency: z.literal('USD'),
-}).strict();
+  representation: z.literal('ORIGINAL').optional(), providerMarket: z.string().nullable().optional(),
+}).strict().refine((i) => i.providerMarket === undefined || i.providerMarket === i.originalMarket, 'Provider mapping must identify the original listing');
 export type DevelopmentInstrument = z.infer<typeof identitySchema>;
 export interface DevelopmentResult<T> {
   readonly data: T;
@@ -78,12 +79,12 @@ export class FmpBasicDevelopmentProvider implements IntelligenceMarketDataProvid
     // Basic EOD availability does not establish adjusted/full OHLCV entitlement.
     return Promise.reject(new AgentProviderError('UNSUPPORTED', this.id));
   }
-  private instrument(raw: DevelopmentInstrument): DevelopmentInstrument {
+  private instrument(raw: unknown): DevelopmentInstrument {
     const parsed = identitySchema.safeParse(raw);
     if (!parsed.success) throw new AgentProviderError('INVALID_DATA', this.id);
     return parsed.data;
   }
-  async getProfile(raw: DevelopmentInstrument, signal?: AbortSignal): Promise<DevelopmentResult<ReferenceProfile>> {
+  async getProfile(raw: unknown, signal?: AbortSignal): Promise<DevelopmentResult<ReferenceProfile>> {
     const identity = this.instrument(raw);
     return this.request('PROFILE', identity, '/profile', {}, 86_400_000, signal, (body) => {
       const rows = profileRows.parse(body); const row = rows[0];
@@ -91,7 +92,7 @@ export class FmpBasicDevelopmentProvider implements IntelligenceMarketDataProvid
       return { symbol: row.symbol, name: row.companyName, currency: row.currency, originalMarket: identity.originalMarket, isin: row.isin ?? null };
     });
   }
-  async getEndOfDayPrices(raw: DevelopmentInstrument, from: string, to: string, signal?: AbortSignal): Promise<DevelopmentResult<EndOfDayPrices>> {
+  async getEndOfDayPrices(raw: unknown, from: string, to: string, signal?: AbortSignal): Promise<DevelopmentResult<EndOfDayPrices>> {
     const identity = this.instrument(raw);
     if (!isLocalDate(from) || !isLocalDate(to) || from > to || to > new Date(this.now()).toISOString().slice(0, 10)) throw new AgentProviderError('INVALID_DATA', this.id);
     // Caller supplies an explicitly mapped original listing, never an inferred SIC/.MX symbol.
@@ -167,5 +168,5 @@ export class FmpBasicDevelopmentProvider implements IntelligenceMarketDataProvid
 /** Explicit development-only factory. No public route or legacy quote-chain integration. */
 export function developmentMarketFromEnv(env: NodeJS.ProcessEnv, store: RelayStore): FmpBasicDevelopmentProvider | null {
   if (env.SIENA_AGENT_MARKET_MODE !== 'development' || env.NODE_ENV === 'production') return null;
-  return new FmpBasicDevelopmentProvider({ key: env.SIENA_MARKET_FMP_KEY ?? '', reserve: (scope, limit, at) => store.reserveMarketCall(scope, limit, at) });
+  return new FmpBasicDevelopmentProvider({ key: env.FMP_API_KEY || env.SIENA_MARKET_FMP_KEY || '', reserve: (scope, limit, at) => store.reserveMarketCall(scope, limit, at) });
 }

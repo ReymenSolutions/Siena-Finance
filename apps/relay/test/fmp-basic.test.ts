@@ -100,6 +100,8 @@ describe('FMP Basic evaluation adapter (mock upstream only)', () => {
     const { provider: p, store, upstream, calls } = setup();
     try {
       await expect(history(p, { ...instrument, currency: 'MXN' } as unknown as DevelopmentInstrument)).rejects.toMatchObject({ code: 'INVALID_DATA' }); expect(calls).toHaveLength(0);
+      await expect(p.getEndOfDayPrices({ ...instrument, representation: 'LOCAL', providerMarket: null }, '2026-10-01', '2026-10-06')).rejects.toMatchObject({ code: 'INVALID_DATA' });
+      await expect(p.getEndOfDayPrices({ ...instrument, representation: 'ORIGINAL', providerMarket: 'NYSE' }, '2026-10-01', '2026-10-06')).rejects.toMatchObject({ code: 'INVALID_DATA' });
       upstream([{ ...eod[0], symbol: 'OTHER' }]); await expect(history(p)).rejects.toMatchObject({ code: 'INVALID_DATA' });
       upstream([eod[0], eod[0]]); await expect(history(p)).rejects.toMatchObject({ code: 'INVALID_DATA' });
       upstream([{ ...profile[0], exchange: 'NYSE' }]); await expect(p.getProfile(instrument)).rejects.toMatchObject({ code: 'INVALID_DATA' });

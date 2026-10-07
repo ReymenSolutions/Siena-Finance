@@ -62,6 +62,13 @@ describe('Agent Foundation evidence', () => {
     expect(() => repo.insertProposal({ ...proposal, id: 'duplicate' })).toThrow(/ya tiene/);
     expect(repo.listProposals()).toHaveLength(1);
   });
+  it('retains failed-run token telemetry without allowing failed evidence to produce a proposal', async () => {
+    const { repo, run, proposal } = await setup();
+    const failed = { ...run, id: 'failed-run', state: 'PROVIDER_ERROR', inputTokens: 2000, rawOutput: null, validatedOutput: null };
+    expect(repo.insertRun(failed).inputTokens).toBe(2000);
+    expect(() => repo.insertProposal({ ...proposal, runId: failed.id })).toThrow(/evidencia/);
+    expect(() => repo.insertRun({ ...run, inputTokens: 2000 })).toThrow(/inválida/);
+  });
   it('isolates accounts, expires decisions, and never changes the ledger on acceptance', async () => {
     const { repo, store, cipher, run, proposal } = await setup();
     repo.insertRun(run); repo.insertProposal(proposal);
