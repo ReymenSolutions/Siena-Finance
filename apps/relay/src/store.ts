@@ -1407,6 +1407,10 @@ export class RelayStore {
     return this.db.prepare('SELECT body, deleted FROM account_rows WHERE user_id = ? AND tbl = ? AND row_id = ?').get(userId, table, id) as { body: string; deleted: number } | undefined;
   }
 
+  accountAssets(userId: string): { row_id: string; body: string }[] {
+    return this.db.prepare("SELECT row_id, body FROM account_rows WHERE user_id = ? AND tbl = 'assets'").all(userId) as { row_id: string; body: string }[];
+  }
+
   insertAgentRun(userId: string, id: string, at: string, body: string): void {
     this.db.prepare('INSERT INTO agent_runs (id, user_id, created_at, body) VALUES (?, ?, ?, ?)').run(id, userId, at, body);
   }

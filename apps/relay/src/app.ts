@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { MarketDataProvider } from '@siena/domain';
-import { ACCOUNT_INTELLIGENCE_CAPABILITY, ACCOUNT_INTELLIGENCE_TABLES, ACCOUNT_TABLES, checkAccountRow, formatMoneyLabel, isDomainError, parseMoney, parseShortcutEvent, vaultEnvelopeSchema } from '@siena/domain';
+import { ACCOUNT_INTELLIGENCE_CAPABILITY, ACCOUNT_LEGACY_INTELLIGENCE_CAPABILITY, ACCOUNT_INTELLIGENCE_TABLES, ACCOUNT_TABLES, checkAccountRow, formatMoneyLabel, isDomainError, parseMoney, parseShortcutEvent, vaultEnvelopeSchema } from '@siena/domain';
 import { z } from 'zod';
 import type { AiEngine } from './ai';
 import { describeAiFailure, estimateCostUsd } from './ai';
@@ -135,6 +135,7 @@ const MAX_BODY = 4 * 1024;
 const PREFIX = '/api/shortcuts/v1';
 const MARKET = '/api/market/v1';
 const AI = '/api/ai/v1';
+function hasIdentity(row: unknown): boolean { return !!row && typeof row === 'object' && 'identity' in row && !!row.identity; }
 const AGENT = '/api/agent/v1';
 const DATA = '/api/data/v1';
 const SYNC = '/api/sync/v1';
@@ -1363,14 +1364,18 @@ export function createRelay(options: RelayOptions) {
       if (!device.user_id || device.space_id) throw new HttpError(403, 'forbidden', 'Inicia sesión con tu cuenta para guardar tus datos en el servidor');
       if (!limiter.allow(`data:${device.id}`, limits.syncPerDeviceMinute * 3, 60_000)) throw new HttpError(429, 'rate_limited', 'Demasiadas sincronizaciones seguidas');
       const userId = device.user_id;
-      if (path === `${DATA}/status` && method === 'GET') return send(res, 200, { ...store.accountRowsStatus(userId), supportedTables: ACCOUNT_TABLES });
+      if (path === `${DATA}/status` && method === 'GET') return send(res, 200, { ...store.accountRowsStatus(userId), supportedTables: ACCOUNT_TABLES, supportedCapabilities: [ACCOUNT_LEGACY_INTELLIGENCE_CAPABILITY, ACCOUNT_INTELLIGENCE_CAPABILITY] });
       if (path === `${DATA}/rows` && method === 'GET') {
         const since = Number(url.searchParams.get('since') ?? '0');
         if (!Number.isInteger(since) || since < 0) throw new HttpError(400, 'invalid_payload', 'Cursor inválido');
         const page = store.accountRowsSince(userId, since, DATA_PAGE + 1);
         const more = page.length > DATA_PAGE;
         // Old clients cannot decode new tables. Advance over hidden rows without exposing them.
-        const includeIntelligence = url.searchParams.get('capability') === ACCOUNT_INTELLIGENCE_CAPABILITY;
+        const capability = url.searchParams.get('capability');
+        const includeIdentity = capability === ACCOUNT_INTELLIGENCE_CAPABILITY;
+        const includeIntelligence = includeIdentity || capability === ACCOUNT_LEGACY_INTELLIGENCE_CAPABILITY;
+        // Older databases cannot represent multi-listing identity or dependent rows.
+        const hiddenAssets = new Set(includeIdentity ? [] : store.accountAssets(userId).filter((r) => hasIdentity(JSON.parse(openRow(r.body)))).map((r) => r.row_id));
         const rows = page.slice(0, DATA_PAGE).filter((r) => includeIntelligence || !ACCOUNT_INTELLIGENCE_TABLES.includes(r.tbl)).map((r) => ({
           table: r.tbl,
           id: r.row_id,
@@ -1378,12 +1383,22 @@ export function createRelay(options: RelayOptions) {
           deleted: r.deleted === 1,
           row: JSON.parse(openRow(r.body)) as unknown,
         }));
-        return send(res, 200, { rows, cursor: page.slice(0, DATA_PAGE).at(-1)?.seq ?? since, more });
+        const compatibleRows = rows.filter((r) => {
+          const row = r.row as { assetId?: string };
+          return includeIdentity || (r.table !== 'assets' || !hiddenAssets.has(r.id)) && (!row.assetId || !hiddenAssets.has(row.assetId));
+        });
+        return send(res, 200, { rows: compatibleRows, cursor: page.slice(0, DATA_PAGE).at(-1)?.seq ?? since, more });
       }
       if (path === `${DATA}/rows` && method === 'POST') {
         const body = parse(dataPushBody, await readJson(req, DATA_MAX_BODY));
-        if (body.rows.some((r) => ACCOUNT_INTELLIGENCE_TABLES.includes(r.table)) && body.capability !== ACCOUNT_INTELLIGENCE_CAPABILITY) throw new HttpError(400, 'invalid_payload', 'Falta la capacidad de sincronización de Intelligence');
+        if (body.rows.some((r) => ACCOUNT_INTELLIGENCE_TABLES.includes(r.table)) && body.capability !== ACCOUNT_INTELLIGENCE_CAPABILITY && body.capability !== ACCOUNT_LEGACY_INTELLIGENCE_CAPABILITY) throw new HttpError(400, 'invalid_payload', 'Falta la capacidad de sincronización de Intelligence');
         const prepared = body.rows.map((r) => {
+          const incomingIdentity = r.table === 'assets' && hasIdentity(r.row);
+          if (incomingIdentity && body.capability !== ACCOUNT_INTELLIGENCE_CAPABILITY) throw new HttpError(426, 'upgrade_required', 'Identidad de activos requiere sync v2');
+          if (r.table === 'assets' && !incomingIdentity) {
+            const existing = store.accountRow(userId, 'assets', r.id);
+            if (existing && hasIdentity(JSON.parse(openRow(existing.body)))) throw new HttpError(426, 'upgrade_required', 'No se puede eliminar identidad desde cliente legacy');
+          }
           const problem = checkAccountRow(r);
           const json = JSON.stringify(r.row);
           if (problem || json.length > DATA_ROW_MAX) throw new HttpError(400, 'invalid_payload', `Registro inválido (${r.table} ${r.id.slice(0, 12)}): ${problem ?? 'demasiado grande'}`);

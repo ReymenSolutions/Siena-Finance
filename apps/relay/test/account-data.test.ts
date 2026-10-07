@@ -61,6 +61,26 @@ async function ledgerRows(merchant: string): Promise<AccountRow[]> {
 }
 
 describe('account data on the server', () => {
+  it('negotiates v2 asset identity, hides legacy-incompatible dependents and rejects metadata loss atomically', async () => {
+    const { call, admin, onboard } = await start(); const cookie = await admin();
+    const other = await onboard('identity-other@example.com', 'Other', 'otra frase larga para ana');
+    const e = await createTestEnv({ baseCurrency: 'USD' });
+    const broker = await e.services.accounts.createAccount(e.ctx, { name: 'Broker', type: 'BROKERAGE', currency: 'USD', openingBalance: '1000' });
+    const asset = await e.services.investments.upsertAsset(e.ctx, { symbol: 'AAPL', currency: 'USD', identity: { originalMarket: 'NASDAQ', originalTicker: 'AAPL', underlyingCurrency: 'USD', isin: 'US0378331005', holdings: [{ accountId: broker.id, venue: 'DIRECT', localSymbol: null, quoteCurrency: 'USD' }], providerMappings: [] } });
+    await e.services.investments.recordBuy(e.ctx, { accountId: broker.id, assetId: asset.id, symbol: 'AAPL', quantity: '1', unitPrice: '100' });
+    const rows = JSON.parse(JSON.stringify(rowsFromBackup(await e.services.backup.createBackup(e.ctx), null))) as AccountRow[];
+    expect((await call('POST', '/api/data/v1/rows', { cookie, body: { rows, capability: 'investment-intelligence-v1' } })).status).toBe(426);
+    expect((await call('POST', '/api/data/v1/rows', { cookie, body: { rows, capability: 'investment-intelligence-v2' } })).status).toBe(200);
+    const old = (await call('GET', '/api/data/v1/rows?since=0&capability=investment-intelligence-v1', { cookie })).body;
+    expect((old.rows as AccountRow[]).some((r) => r.table === 'assets' || r.table === 'investmentTransactions')).toBe(false);
+    const current = (await call('GET', '/api/data/v1/rows?since=0&capability=investment-intelligence-v2', { cookie })).body;
+    expect((current.rows as AccountRow[]).filter((r) => r.table === 'assets')).toHaveLength(1); expect(current.cursor).toBe(old.cursor);
+    expect((await call('GET', '/api/data/v1/rows?since=0&capability=investment-intelligence-v2', { cookie: other })).body.rows).toEqual([]);
+    const row = rows.find((r) => r.table === 'assets')!;
+    expect((await call('POST', '/api/data/v1/rows', { cookie, body: { rows: [{ ...row, updatedAt: '2026-10-08T00:00:00Z', row: { ...(row.row as object), identity: null } }] } })).status).toBe(426);
+    expect((await call('POST', '/api/data/v1/rows', { cookie, body: { rows: [{ ...row, row: null }] } })).status).toBe(426);
+    expect((await call('GET', '/api/data/v1/status', { cookie })).body.supportedCapabilities).toContain('investment-intelligence-v2');
+  });
   it('negotiates Intelligence tables without breaking legacy clients or accepting server evidence', async () => {
     const { call, admin } = await start();
     const cookie = await admin();

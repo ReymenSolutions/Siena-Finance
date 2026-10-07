@@ -45,6 +45,7 @@ export interface SyncSession {
 
 export interface ServerStatus {
   readonly supportedTables?: readonly string[];
+  readonly supportedCapabilities?: readonly string[];
   readonly rows: number;
   readonly cursor: number;
   readonly tables: Record<string, number>;
@@ -123,8 +124,10 @@ async function pullSince(since: number): Promise<{ rows: AccountRow[]; cursor: n
 }
 
 async function push(rows: readonly AccountRow[]): Promise<void> {
-  if (rows.some((r) => ACCOUNT_INTELLIGENCE_TABLES.includes(r.table))) {
+  const identity = rows.some((r) => r.table === 'assets' && !!(r.row as { identity?: unknown }).identity);
+  if (identity || rows.some((r) => ACCOUNT_INTELLIGENCE_TABLES.includes(r.table))) {
     const status = await serverStatus();
+    if (identity && !status.supportedCapabilities?.includes(ACCOUNT_INTELLIGENCE_CAPABILITY)) throw new RelayError(426, 'Actualiza el servidor para sincronizar identidad de activos. Los datos siguen guardados aquí.');
     if (!ACCOUNT_INTELLIGENCE_TABLES.every((t) => status.supportedTables?.includes(t))) throw new RelayError(426, 'Actualiza el servidor para sincronizar estrategias y tesis. Los datos siguen guardados aquí.');
   }
   for (let i = 0; i < rows.length; i += CHUNK) {
