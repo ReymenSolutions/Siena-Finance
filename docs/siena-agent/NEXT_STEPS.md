@@ -1,7 +1,7 @@
 # Next Steps
 
 ## Current stopping point
-Phase 1 started. Approved decisions and initial handoff recorded. Baseline underway.
+Phase 1 started. Approved decisions/handoff and baseline complete. New provider contracts and technical engine have 11 passing targeted tests. Persistence is being integrated; it is not yet a completed feature.
 
 ## Next task
 Open packages/domain/src/market/provider.ts and DECISIONS.md. Implement separate adjusted OHLCV/capability contracts without changing legacy HistoricalPrice or quote/FX behavior. Then technical-engine and separate AgentAIProvider contracts, followed by strategy/thesis persistence and server-owned proposal evidence.

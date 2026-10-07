@@ -71,3 +71,8 @@ export * from './market/service';
 export * from './sync/envelope';
 export * from './sync/account-rows';
 export { serializeCalls } from './shared/serialize';
+export * from './market/intelligence-provider';
+export * from './agent/ai-provider';
+export * from './investments/intelligence/schemas';
+export * from './investments/intelligence/model';
+export * from './investments/intelligence/technical-engine';
