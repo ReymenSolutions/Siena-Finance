@@ -1,3 +1,5 @@
+import { investmentRiskPolicySchema } from '@siena/domain';
+import type { InvestmentRiskPolicy } from '@siena/domain';
 import type {
   AccessContext,
   Account,
@@ -75,7 +77,10 @@ const OWNED = [
 const STRATEGIES = spec<InvestmentPositionStrategy>('investment_strategies', [
   ...OWNED, ['accountId', 'account_id', 'text'], ['assetId', 'asset_id', 'text'],
   ['strategy', 'strategy', 'text'], ['timeHorizon', 'time_horizon', 'object'],
-  ['targetReturn', 'target_return', 'nullable-object'], ['maxPositionSizeBps', 'max_position_size_bps', 'int'], ['riskLevel', 'risk_level', 'text'],
+  ['targetReturn', 'target_return', 'nullable-object'], ['maxPositionSizeBps', 'max_position_size_bps', 'int'], ['riskLevel', 'risk_level', 'text'], ['targetAllocationBps', 'target_allocation_bps', 'int'],
+]);
+const RISK_POLICIES = spec<InvestmentRiskPolicy>('investment_risk_policies', [
+  ...OWNED, ['accountIds', 'account_ids', 'json'], ['baseCurrency', 'base_currency', 'text'], ['maxSinglePositionBps', 'max_single_position_bps', 'int'], ['maxSectorExposureBps', 'max_sector_exposure_bps', 'int'], ['maxHighRiskExposureBps', 'max_high_risk_exposure_bps', 'int'], ['reserve', 'reserve', 'object'], ['riskTolerance', 'risk_tolerance', 'text'], ['origin', 'origin', 'text'],
 ]);
 const THESES = spec<InvestmentThesis>('investment_theses', [
   ...OWNED, ['strategyId', 'strategy_id', 'text'], ['accountId', 'account_id', 'text'], ['assetId', 'asset_id', 'text'],
@@ -200,6 +205,7 @@ const RATES = spec<ExchangeRate>('exchange_rates', [
   ...(OWNED as unknown as readonly Field<ExchangeRate>[]),
   ['currency', 'currency', 'text'],
   ['rate', 'rate', 'text'],
+  ['baseCurrency', 'base_currency', 'text'],
   ['effectiveOn', 'effective_on', 'text'],
   ['source', 'source', 'text'],
 ]);
@@ -511,6 +517,15 @@ export class SqliteStore implements IdentityRepository, LedgerStore {
           if (!investmentStrategyRowSchema.safeParse(r).success) throw new DomainError('VALIDATION_FAILED', 'Estrategia inválida');
           this.requireIntelligencePosition(ws, r.accountId, r.assetId);
           this.write(STRATEGIES, ws, r);
+        },
+      },
+      investmentRiskPolicies: {
+        ...this.scoped(RISK_POLICIES, ws),
+        save: async (r) => {
+          assertOwnedBy(r, ws);
+          if (!investmentRiskPolicySchema.safeParse(r).success || this.db.get('SELECT kind FROM workspaces WHERE id = ?', [ws])?.kind !== 'PERSONAL') throw new DomainError('FORBIDDEN', 'Política personal inválida');
+          for (const id of r.accountIds) { const a = this.one(ACCOUNTS, `${select(ACCOUNTS)} WHERE workspace_id = ? AND id = ?`, [ws, id]); if (!a || a.type !== 'BROKERAGE') throw new DomainError('FORBIDDEN', 'Cuenta no brokerage'); }
+          this.write(RISK_POLICIES, ws, r);
         },
       },
       investmentTheses: {

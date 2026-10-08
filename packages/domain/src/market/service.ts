@@ -168,8 +168,8 @@ export class MarketService {
       const rate = formatFixed8(rate8);
       const same = existing.find((r) => r.deletedAt === null && r.currency === currency && r.source === 'PROVIDER' && r.effectiveOn === q.asOf);
       if (same) {
-        if (same.rate === rate) continue;
-        await repos.exchangeRates.save(touch(same, this.deps.clock, { rate }));
+        if (same.rate === rate && same.baseCurrency === fx.baseCurrency) continue;
+        await repos.exchangeRates.save(touch(same, this.deps.clock, { rate, baseCurrency: fx.baseCurrency }));
       } else {
         const row: ExchangeRate = {
           id: this.deps.ids.next() as ExchangeRateId,
@@ -177,6 +177,7 @@ export class MarketService {
           createdBy: ctx.userId,
           currency,
           rate,
+          baseCurrency: fx.baseCurrency,
           effectiveOn: q.asOf,
           source: 'PROVIDER',
           ...newSyncMetadata(this.deps.clock),

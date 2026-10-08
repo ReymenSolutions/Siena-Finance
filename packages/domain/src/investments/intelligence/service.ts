@@ -1,3 +1,6 @@
+import { investmentRiskPolicyInputSchema } from './portfolio-schemas';
+import type { InvestmentRiskPolicy } from './portfolio-schemas';
+import { selectionKey } from './portfolio-analysis';
 import type { AccessContext } from '../../access/access-context';
 import { requireScope } from '../../access/access-context';
 import type { LedgerServiceDeps } from '../../ledger/deps';
@@ -61,6 +64,27 @@ export class InvestmentIntelligenceService {
         : { ...fields, id: this.deps.ids.next(), workspaceId: ctx.workspaceId, createdBy: ctx.userId, ...newSyncMetadata(this.deps.clock) };
       await repos.investmentStrategies.save(row);
       await recordAudit(this.deps, ctx, repos, current ? 'UPDATE' : 'CREATE', 'investmentStrategy', row.id);
+      return row;
+    });
+  }
+
+  async listRiskPolicies(ctx: AccessContext): Promise<InvestmentRiskPolicy[]> {
+    await this.personal(ctx);
+    return (await this.deps.store.forWorkspace(ctx).investmentRiskPolicies.list()).filter((p) => p.deletedAt === null);
+  }
+  async saveRiskPolicy(ctx: AccessContext, raw: unknown): Promise<InvestmentRiskPolicy> {
+    await this.personal(ctx, true);
+    const input = validate(investmentRiskPolicyInputSchema, raw);
+    if (input.reserve.kind !== 'PERCENTAGE') throw new DomainError('VALIDATION_FAILED', 'v1 admite reserva porcentual');
+    const selection = { workspaceId: ctx.workspaceId, accountIds: [...input.accountIds].sort(), baseCurrency: input.baseCurrency };
+    await this.selectPortfolio(ctx, selection);
+    return this.deps.store.atomically(async () => {
+      const repo = this.deps.store.forWorkspace(ctx);
+      const current = (await repo.investmentRiskPolicies.list()).find((p) => p.deletedAt === null && selectionKey({ workspaceId: p.workspaceId, accountIds: p.accountIds, baseCurrency: p.baseCurrency }) === selectionKey(selection));
+      const fields = { ...input, accountIds: selection.accountIds, origin: 'USER_CONFIGURED' as const };
+      const row: InvestmentRiskPolicy = current ? touch(current, this.deps.clock, fields) : { ...fields, id: this.deps.ids.next(), workspaceId: ctx.workspaceId, createdBy: ctx.userId, ...newSyncMetadata(this.deps.clock) };
+      await repo.investmentRiskPolicies.save(row);
+      await recordAudit(this.deps, ctx, repo, current ? 'UPDATE' : 'CREATE', 'investmentRiskPolicy', row.id);
       return row;
     });
   }

@@ -26,6 +26,8 @@ export interface ExchangeRate extends SyncMetadata {
   readonly currency: CurrencyCode;
   /** Decimal string, up to 8 decimals. */
   readonly rate: string;
+  /** Explicit quote base; legacy null is unverified for actionable sizing. */
+  readonly baseCurrency?: CurrencyCode | null;
   readonly effectiveOn: LocalDate;
   readonly source: 'MANUAL' | 'PROVIDER';
 }

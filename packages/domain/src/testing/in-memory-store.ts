@@ -1,3 +1,5 @@
+import { investmentRiskPolicySchema } from '../investments/intelligence/portfolio-schemas';
+import type { InvestmentRiskPolicy } from '../investments/intelligence/portfolio-schemas';
 import type { AccessContext } from '../access/access-context';
 import { assertAccessContext } from '../access/access-context';
 import type { AuditEvent } from '../audit/model';
@@ -41,6 +43,7 @@ export class InMemoryStore implements IdentityRepository, LedgerStore {
   private readonly investmentTxs = new Map<string, InvestmentTransaction>();
   private readonly prices = new Map<string, PriceSnapshot>();
   private readonly strategies = new Map<string, InvestmentPositionStrategy>();
+  private readonly riskPolicies = new Map<string, InvestmentRiskPolicy>();
   private readonly theses = new Map<string, InvestmentThesis>();
   private readonly settings = new Map<string, WorkspaceSettings>();
   private readonly audit: AuditEvent[] = [];
@@ -80,7 +83,7 @@ export class InMemoryStore implements IdentityRepository, LedgerStore {
   }
 
   async atomically<T>(work: () => Promise<T>): Promise<T> {
-    const tables = [this.accounts, this.categories, this.tags, this.transactions, this.budgets, this.rules, this.rates, this.assets, this.investmentTxs, this.prices, this.settings, this.notifications, this.imports, this.merchantRules, this.integrations, this.strategies, this.theses] as Map<string, unknown>[];
+    const tables = [this.accounts, this.categories, this.tags, this.transactions, this.budgets, this.rules, this.rates, this.assets, this.investmentTxs, this.prices, this.settings, this.notifications, this.imports, this.merchantRules, this.integrations, this.strategies, this.theses, this.riskPolicies] as Map<string, unknown>[];
     const saved = tables.map((t) => new Map(t));
     const auditLength = this.audit.length;
     try {
@@ -149,6 +152,11 @@ export class InMemoryStore implements IdentityRepository, LedgerStore {
         for (const other of this.strategies.values()) {
           if (r.deletedAt === null && other.deletedAt === null && other.id !== r.id && other.workspaceId === ws && other.accountId === r.accountId && other.assetId === r.assetId) throw new DomainError('CONFLICT', 'Estrategia ya existe');
         }
+      }),
+      investmentRiskPolicies: this.scoped(this.riskPolicies, ws, (r) => {
+        parseInput(investmentRiskPolicySchema, r);
+        if (this.workspaces.get(ws)?.kind !== 'PERSONAL') throw new DomainError('FORBIDDEN', 'Solo espacios personales');
+        for (const id of r.accountIds) { ref(this.accounts, id); if (this.accounts.get(id)?.type !== 'BROKERAGE') throw new DomainError('FORBIDDEN', 'Cuenta no brokerage'); }
       }),
       investmentTheses: this.scoped(this.theses, ws, (r) => {
         parseInput(investmentThesisRowSchema, r);

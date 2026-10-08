@@ -4,6 +4,7 @@ import type { IdentityRepository } from '../identity/model';
 import type { LedgerStore } from '../ledger/repositories';
 import { backupFromRows, checkAccountRow, rowsFromBackup } from '../sync/account-rows';
 import { parseBackup, serializeBackup } from '../backup/format';
+import { defaultRiskLimits } from '../investments/intelligence/portfolio-schemas';
 import { createTestEnv } from './env';
 
 export function runIntelligenceStoreContract(label: string, harness: () => Promise<{ identity: IdentityRepository; store: LedgerStore }>) {
@@ -106,6 +107,34 @@ export function runIntelligenceStoreContract(label: string, harness: () => Promi
       const old = JSON.parse(serializeBackup(backup)) as { data: Record<string, unknown> };
       delete old.data.investmentStrategies; delete old.data.investmentTheses;
       expect(parseBackup(JSON.stringify(old)).data.investmentStrategies).toEqual([]);
+    });
+    it('persists configurable policy with backup/sync compatibility and defaults old backups', async () => {
+      const { e, broker, service } = await setup();
+      const raw = { accountIds: [broker.id], baseCurrency: 'USD', ...defaultRiskLimits };
+      const policy = await service.saveRiskPolicy(e.ctx, raw);
+      expect(policy.origin).toBe('USER_CONFIGURED');
+      const backup = parseBackup(serializeBackup(await e.services.backup.createBackup(e.ctx)));
+      expect(backup.data.investmentRiskPolicies[0]!.id).toBe(policy.id);
+      const rows = rowsFromBackup(backup, null);
+      expect(checkAccountRow(rows.find((r) => r.table === 'investmentRiskPolicies')!)).toBeNull();
+      const target = await createTestEnv({ baseCurrency: 'USD', harness: await harness() });
+      await target.services.backup.restoreBackup(target.ctx, backup);
+      expect((await target.services.investmentIntelligence.listRiskPolicies(target.ctx))[0]!.maxSinglePositionBps).toBe(2500);
+      expect((await target.services.backup.restoreBackup(target.ctx, backup)).totalWritten).toBe(0);
+      const old = JSON.parse(serializeBackup(backup)) as { data: Record<string, unknown> }; delete old.data.investmentRiskPolicies;
+      expect(parseBackup(JSON.stringify(old)).data.investmentRiskPolicies).toEqual([]);
+    });
+    it('isolates policy, enforces personal scope and rolls back edits', async () => {
+      const { e, broker, service } = await setup();
+      const p = await service.saveRiskPolicy(e.ctx, { accountIds: [broker.id], baseCurrency: 'USD', ...defaultRiskLimits });
+      const other = await createTestEnv({ harness: { store: e.store, identity: e.identity } });
+      await expect(e.store.forWorkspace(other.ctx).investmentRiskPolicies.save(p)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      await expect(e.store.atomically(async () => { await e.store.forWorkspace(e.ctx).investmentRiskPolicies.save({ ...p, maxSinglePositionBps: 5000 }); throw new Error('rollback'); })).rejects.toThrow('rollback');
+      expect((await service.listRiskPolicies(e.ctx))[0]!.maxSinglePositionBps).toBe(2500);
+      const viewer = await authorize(e.identity, { kind: 'local-device', userId: e.user.id }, e.workspace.id, { maxRole: 'VIEWER' });
+      await expect(service.saveRiskPolicy(viewer, { accountIds: [broker.id], baseCurrency: 'USD', ...defaultRiskLimits })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      await e.identity.saveWorkspace({ ...e.workspace, kind: 'SHARED' });
+      await expect(service.listRiskPolicies(e.ctx)).rejects.toMatchObject({ code: 'FORBIDDEN' });
     });
     it('rejects incomplete restored references atomically', async () => {
       const { e, input, thesis, service } = await setup();

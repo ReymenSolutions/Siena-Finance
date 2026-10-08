@@ -612,6 +612,27 @@ DROP INDEX assets_symbol;
 CREATE UNIQUE INDEX assets_listing ON assets (workspace_id, symbol, IFNULL(exchange, ''), currency) WHERE deleted_at IS NULL;
 `,
   },
+  {
+    version: 16,
+    name: 'portfolio_risk_policy',
+    sql: `
+ALTER TABLE investment_strategies ADD COLUMN target_allocation_bps INTEGER;
+ALTER TABLE exchange_rates ADD COLUMN base_currency TEXT;
+CREATE TABLE investment_risk_policies (
+  id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id), created_by TEXT NOT NULL,
+  account_ids TEXT NOT NULL, base_currency TEXT NOT NULL,
+  max_single_position_bps INTEGER NOT NULL CHECK(max_single_position_bps BETWEEN 0 AND 10000),
+  max_sector_exposure_bps INTEGER NOT NULL CHECK(max_sector_exposure_bps BETWEEN 0 AND 10000),
+  max_high_risk_exposure_bps INTEGER NOT NULL CHECK(max_high_risk_exposure_bps BETWEEN 0 AND 10000),
+  reserve TEXT NOT NULL, risk_tolerance TEXT NOT NULL, origin TEXT NOT NULL,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1,
+  deleted_at TEXT, origin_device_id TEXT,
+  UNIQUE(workspace_id, id)
+);
+CREATE INDEX investment_risk_policies_scope ON investment_risk_policies(workspace_id, base_currency, updated_at);
+`,
+  },
+
 ];
 
 export function migrate(db: SqlDriver, migrations: readonly Migration[] = MIGRATIONS): number[] {

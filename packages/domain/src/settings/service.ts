@@ -99,6 +99,7 @@ export class SettingsService {
       createdBy: ctx.userId,
       currency: data.currency,
       rate: formatFixed8(rate8),
+      baseCurrency: fx.baseCurrency,
       effectiveOn: data.effectiveOn ?? toLocalDate(this.deps.clock.now()),
       source: 'MANUAL',
       ...newSyncMetadata(this.deps.clock),

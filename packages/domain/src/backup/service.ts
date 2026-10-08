@@ -40,6 +40,7 @@ const TABLES = [
   'priceSnapshots',
   'investmentStrategies',
   'investmentTheses',
+  'investmentRiskPolicies',
   'notifications',
   'merchantRules',
   'transactionImports',
@@ -75,6 +76,7 @@ export class BackupService {
       priceSnapshots: await repos.priceSnapshots.list(),
       investmentStrategies: await repos.investmentStrategies.list(),
       investmentTheses: await repos.investmentTheses.list(),
+      investmentRiskPolicies: await repos.investmentRiskPolicies.list(),
       notifications: await repos.notifications.list(),
       merchantRules: await repos.merchantRules.list(),
       transactionImports: await repos.transactionImports.list(),
@@ -150,6 +152,7 @@ export class BackupService {
       priceSnapshots: await rehome(backup.data.priceSnapshots),
       investmentStrategies: await rehome(backup.data.investmentStrategies ?? []),
       investmentTheses: await rehome(backup.data.investmentTheses ?? []),
+      investmentRiskPolicies: await rehome(backup.data.investmentRiskPolicies ?? []),
       notifications: await this.rehomeNotifications(ctx, repos, await rehome(backup.data.notifications)),
       merchantRules: await rehome(backup.data.merchantRules),
       transactionImports: await rehome(backup.data.transactionImports),
@@ -169,6 +172,7 @@ export class BackupService {
       priceSnapshots: await repos.priceSnapshots.list(),
       investmentStrategies: await repos.investmentStrategies.list(),
       investmentTheses: await repos.investmentTheses.list(),
+      investmentRiskPolicies: await repos.investmentRiskPolicies.list(),
       notifications: await repos.notifications.list(),
       merchantRules: await repos.merchantRules.list(),
       transactionImports: await repos.transactionImports.list(),
@@ -291,6 +295,7 @@ export class BackupService {
       need('investmentStrategies', r.strategyId, 'estrategia de una tesis');
       need('accounts', r.accountId, 'cuenta de una tesis'); need('assets', r.assetId, 'activo de una tesis');
     }
+    for (const p of m.investmentRiskPolicies.values()) for (const id of (p as unknown as { accountIds: string[] }).accountIds) need('accounts', id, 'cuenta de una política de riesgo');
     for (const r of m.transactionImports.values()) need('transactions', (r as unknown as { transactionId: string }).transactionId, 'movimiento de una compra importada');
     for (const r of m.shortcutIntegrations.values()) need('accounts', (r as unknown as { accountId: string }).accountId, 'cuenta de una integración de Atajos');
     for (const r of m.merchantRules.values()) need('categories', (r as unknown as { categoryId: string | null }).categoryId, 'categoría de una regla de comercio');

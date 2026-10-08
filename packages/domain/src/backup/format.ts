@@ -1,3 +1,5 @@
+import { investmentRiskPolicySchema } from '../investments/intelligence/portfolio-schemas';
+import type { InvestmentRiskPolicy } from '../investments/intelligence/portfolio-schemas';
 import { z } from 'zod';
 import { assetIdentitySchema } from '../investments/identity';
 import { ACCOUNT_PURPOSES, ACCOUNT_TYPES, TRANSACTION_SOURCES, TRANSACTION_TYPES } from '../ledger/model';
@@ -38,6 +40,7 @@ export interface BackupData {
   readonly investmentTransactions: InvestmentTransaction[];
   readonly priceSnapshots: PriceSnapshot[];
   readonly investmentStrategies: InvestmentPositionStrategy[];
+  readonly investmentRiskPolicies: InvestmentRiskPolicy[];
   readonly investmentTheses: InvestmentThesis[];
   /** Notification history (added after v1 shipped; optional in older files). */
   readonly notifications: Notification[];
@@ -193,6 +196,7 @@ const rateSchema = z.object({
   currency,
   rate: z.string().regex(/^\d+(\.\d{1,8})?$/),
   effectiveOn: localDate,
+  baseCurrency: currency.nullable().optional(),
   source: z.enum(['MANUAL', 'PROVIDER']),
 });
 const assetSchema = z.object({
@@ -323,6 +327,7 @@ const backupSchema = z.object({
     investmentTransactions: z.array(investmentSchema),
     priceSnapshots: z.array(snapshotSchema),
     investmentStrategies: z.array(investmentStrategyRowSchema).default([]),
+    investmentRiskPolicies: z.array(investmentRiskPolicySchema).default([]),
     investmentTheses: z.array(investmentThesisRowSchema).default([]),
     notifications: z.array(notificationSchema).default([]),
     merchantRules: z.array(merchantRuleSchema).default([]),
@@ -384,6 +389,7 @@ export const BACKUP_ROW_SCHEMAS = {
   investmentTransactions: investmentSchema,
   priceSnapshots: snapshotSchema,
   investmentStrategies: investmentStrategyRowSchema,
+  investmentRiskPolicies: investmentRiskPolicySchema,
   investmentTheses: investmentThesisRowSchema,
   notifications: notificationSchema,
   merchantRules: merchantRuleSchema,
