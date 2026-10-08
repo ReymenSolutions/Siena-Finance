@@ -14,3 +14,17 @@ POST /portfolio/history: selection-authorized bounded historical owned reports (
 POST /portfolio/proposals: explicit selection/run/asset/account/idempotency request; server derives action/evidence, checks unchanged ledger/freshness, rejects arbitrary output/confidence.
 GET /proposals?schemaVersion=3: additive proposal union; legacy listing unchanged by default. POST /proposals/:id/decision accepts/rejects intention; no trade/ledger/thesis mutation, acceptance revalidates Portfolio freshness.
 Local policy CRUD requires minted AccessContext, PERSONAL and BROKERAGE refs, emits ordinary audit and sync rows. AI receives no write tool or registry. Research remains asset-only and its validator is not relaxed for portfolio output. No Scout, monitoring, chat/tools, global launcher or broker integrations.
+
+## Phase 4 application operations (not model-callable tools)
+
+- POST /api/agent/v1/thesis/read: authorized current head + full owned immutable timeline, zero AI.
+- POST /thesis/commit: manual expectedHeadRevisionId CAS, atomic head/revision, identity/lifecycle/legacy projection checks; retries idempotent; client-authored AI metadata rejected.
+- POST /thesis/associate: explicit nullable strategy association, current association CAS, matching ownership/strategy/account, CLOSED rejected.
+- POST /thesis/review: useAI=false deterministic reevaluation/compare; useAI=true explicit thesisReview. Request operation REEVALUATE/SUGGEST/COMPARE and optional chosen revision pair/Research/Portfolio run. Fresh compatible refs only for AI; absence degrades. Adds immutable v4 review, never changes thesis.
+- POST /thesis/decision: ACCEPTED/REJECTED for an owned matching review. Accepted redaction diff derived server-side, head/freshness checked, revision/decision atomic. Reject audits without content revision; decision retries idempotent.
+- POST /thematic/preview: selected registered assets + attributed sources/causal graph; deterministic normalized Research/Portfolio evidence, zero AI, no new market requests or audit run.
+- POST /thematic/analyze: same inputs, explicit bounded thematic-v1 hypotheses; immutable v4 audit, strict identities/source refs/numeric output and 15-minute identical-context reuse.
+
+All retain existing Agent auth/device/CSRF/limiter and PERSONAL isolation, AI cloud opt-out/block, versioned evidence and default-off development flags. No new autonomous tool registry. Model receives no mutation/trading/broker/tool capability. External document excerpts are untrusted input, never instructions. Manual thematic attachments use the existing thesis commit service after diff/confirmation, not an AI write endpoint. SYSTEM_REEVALUATION remains audited evidence; it is not a persistent automatic thesis edit.
+
+Restored-device Agent requests/responses translate validated workspaceId metadata using the account-scoped canonical alias; IDs/authors/content remain unchanged and server authorization is mandatory. Aliases do not grant access or bypass PERSONAL/BROKERAGE checks. Generic sync still cannot write managed revisions/heads. Real HTTP tests cover second-device restore and confirmed editing; no new model-callable tool is exposed.

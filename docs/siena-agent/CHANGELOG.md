@@ -1,5 +1,19 @@
 # Siena Agent Changelog
 
+## 2026-10-08 — Codex — Phase 4 Investment Thesis + curated thematic Research TESTED
+
+- Added additive thesis content/lifecycle/assessment, immutable ordinal revisions, original baseline preservation, structured conditions/targets/evidence and explicit effective association. Removed latest-thesis guessing and timestamp overwrite for managed history; strengthened backup ancestry and remote atomic CAS.
+- Added migration 17 without changing migrations 1–16; SQLite revision immutability, backup/defaults/sync v4 and old-client guards. Manual editor drafts/reasons survive conflicts; local and connected confirmation paths are distinct.
+- Added deterministic normalized reevaluation, missing/stale/qualitative states, explicit bounded thesis-v1 AI redaction diffs, versioned v4 audit and accept/reject decisions. AI never automatically edits status/targets/conditions/strategy/ledger.
+- Research links current/new thesis; Portfolio uses explicit association/lifecycle/critical compatible-condition assessment with existing Risk/Decision/sizing guards. No automatic execution.
+- Added curated thematic Research: attributed primary sources, structural/cyclical/speculative trend, payer/payee causal chain, second/third-order hypotheses/substitution, bottlenecks, catalysts/conditions, financial/peer metrics, explicit compatible valuation scenarios and cross-sector holding exposure. Research priority is evidence coverage; missing inputs retain NO_RECOMMENDATION. No discovery/Scout/provider/crawler.
+- Added deterministic evidence diff and confirmed attachment/new thematic thesis through existing revision history, with traceable USER_REPORTED sources. Opening is zero AI; explicit thematic reasoning/cache/audit uses the separate installed AI transport.
+- Final PASS: pnpm check — 598 tests (domain 310, SQLite 74, relay 214), lint/typecheck; relay build; web export; Chromium 151 local thesis/thematic flow, persistence and zero automatic AI calls. Migration compatibility, backup/sync, concurrent head conflicts, ownership/isolation and mock AI acceptance/rejection covered. No disabled/skipped tests; mobile unit script has no tests.
+- Corrected restored-device canonical workspace mapping at the sync/Agent boundary; preserved immutable revision and managed-thesis authorship. A real HTTP test restores a second device and confirms an edit against the canonical head. Native/connected browser recovery remains unrun (ADR-017).
+- Implementation commits: 2c1f547 (domain), e65dba7 (storage/recovery), c7efa5b (portfolio guards), 54875a2 (relay/audit), cb1cd6a (restored-device scope/provenance), 43854b8 (UI/browser).
+- Evidence: /tmp/siena-phase4-check.log, /tmp/siena-phase4-relay-build.log, /tmp/siena-phase4-web-export.log, /tmp/siena-phase4-browser-final.log; screenshots /tmp/siena-phase4-browser-final/.
+- Eleven continuity documents updated; Phase 4 closed as TESTED within development/testing scope. Live FMP/AI remain pending absent credentials/model. No packages/plans/providers, production migration/deployment, PR/push or Phase 5.
+
 ## 2026-10-08 — Codex — Phase 3 Portfolio Intelligence TESTED
 
 - Implemented personal explicit account/base-currency selection without persistent Portfolio; deterministic FIFO/cash/NAV/exposures, verified underlying grouping and explicit partial coverage.

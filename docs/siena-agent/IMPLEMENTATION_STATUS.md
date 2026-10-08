@@ -1,24 +1,25 @@
 # Siena Agent Implementation Status
 
 Last updated: 2026-10-08 (America/Mexico_City)
-Current phase: Phase 3 — Portfolio Intelligence — TESTED / COMPLETED within approved development/testing scope.
+Current phase: Phase 4 — Investment Thesis — TESTED. Phases 1–3 remain TESTED within approved development/testing scope.
 Branch: feat/siena-agent-phase-1
 
 | Component | Status | Evidence |
 |---|---|---|
-| Phase 1 Foundation | TESTED | Legacy identity, FIFO, money, strategy/thesis, Agent and quick-entry compatibility retained |
-| Phase 2 Research | TESTED | Asset research remains separate; no relaxation of Technical Engine or runtime fixture fallback |
-| Portfolio contracts / analytics | TESTED | Explicit personal workspace + BROKERAGE accounts + analysis currency; exact money, FIFO, accounting cash, complete NAV versus subtotal, exposures and verified underlying grouping |
-| Risk / sizing / decisions | TESTED | DEFAULT_POLICY / USER_CONFIGURED, deterministic headroom, explicit target, strict candidates, aggregate constraints, stale and unknown guards |
-| Persistence / recovery | TESTED | Additive migration 16, risk policies, optional strategy target / FX base; backup/restore, rollback and sync v3 with v2/v1 compatibility guards |
-| Relay / audit / proposals | TESTED (MOCK AI) | Authorized snapshot, compact explicit reasoning, versioned v3 evidence, idempotent proposal intent; acceptance never edits ledger/thesis or executes orders |
-| Portfolio UI | TESTED (WEB BROWSER) | Investments → Intelligence → Portfolio; selection, accounting cash, policy editing/persistence, Research navigation and zero automatic AI requests |
-| Live FMP / AI | PENDING | FMP_API_KEY / SIENA_MARKET_FMP_KEY and SIENA_AGENT_AI_KEY / MODEL absent; no authenticated provider requests |
-| Final validation | PASS | 547 tests: domain 280, SQLite 66, relay 201; lint, typecheck, relay build, web export and Chromium browser flow |
-| Phase 4–8 | NOT_STARTED | Stop after Phase 3 |
+| Phase 1 Foundation | TESTED | Stable identity/FIFO/money/provider contracts retained; legacy quick-entry preserved |
+| Phase 2 Asset Research | TESTED | Provider-independent Fundamental Engine; strict Technical Engine; local/available data without AI |
+| Phase 3 Portfolio Intelligence | TESTED | Explicit PERSONAL + BROKERAGE selection, accounting cash/NAV, risk/decision/sizing and v3 evidence/proposal intention |
+| Phase 4 thesis domain | TESTED | Additive lifecycle/assessment/targets/conditions/evidence, immutable original/revisions, CAS, explicit association/reactivation |
+| Phase 4 persistence/sync | TESTED | Migration 17, populated legacy upgrade/rollback, immutable history, validated backup ancestry/refs and sync v4 guarded confirmation |
+| Phase 4 AI/audit | TESTED (MOCK AI) | Explicit thesis-v1/thesisReview, compact input, typed evidence, validated redaction diff; accept/reject without automatic modifications |
+| Curated thematic Research | TESTED | Source/value-chain/second-third-order/bottleneck/scenario/catalyst/condition input; financial/peer and portfolio reuse; HYPOTHESIS/NO_RECOMMENDATION, explicit diff/attachment |
+| Phase 4 UI | TESTED (WEB BROWSER) | Intelligence → Thesis; Research → thematic; local edits/history/reload and confirmed thematic revision; zero automatic AI requests |
+| Live FMP / AI | PENDING | Keys/model absent; no authenticated smoke or live reasoning call |
+| Native / connected multi-device browser | PENDING | Actual local web flow and fixture-backed HTTP/SQLite tests do not certify these environments |
+| Phase 5–8 | NOT_STARTED | Stop after Phase 4 |
 
-Migration compatibility/rollback, backup/sync, authorization/isolation, decision/risk, combined exposure and USD/MXN/SIC scenarios are included in these suites. No tests disabled/skipped. Mobile unit script has no tests; browser validation does not certify native or connected live AI/provider workflows.
+Final PASS: pnpm check — 598 tests (310 domain, 74 SQLite, 214 relay), lint and typecheck; relay build; web export; Chromium 151 local thesis/thematic browser flow. Includes migration compatibility/rollback/populated legacy data, backup/sync, CAS/concurrency, authorization/isolation, AI suggestions/accept/reject, Research/Portfolio integration and second-device restored-scope confirmation against the real relay. Browser local creation/edit/history/association/comparison/persistence and thematic report/attachment passed; no automatic AI calls. No disabled/skipped tests; mobile unit script has no tests and is not counted as coverage.
 
-Evidence (temporary): /tmp/siena-phase3-check.log, /tmp/siena-phase3-relay-build.log, /tmp/siena-phase3-web-export.log, /tmp/siena-phase3-browser-final.log. Browser screenshots: /tmp/siena-phase3-browser-final/.
+Evidence (temporary): /tmp/siena-phase4-check.log, /tmp/siena-phase4-relay-build.log, /tmp/siena-phase4-web-export.log, /tmp/siena-phase4-browser-final.log. Screenshots: /tmp/siena-phase4-browser-final/.
 
-TESTED means development implementation and deterministic/mocked paths, not live integration or commercial certification. FMP Basic only; premium inputs unavailable, fixtures tests only. No new provider, dependency, subscription, push, PR, production migration or deployment. Master spec unchanged.
+TESTED means development implementation, deterministic/fixture/mocked transport paths and local web behavior, not live provider integration, native certification or commercial redistribution permission. FMP Basic only; premium features unavailable, no runtime fixtures. No new dependencies/providers/paid plans, production migration/deployment, push, PR, Scout, monitoring, chat/tools, launcher, broker integration or trading. Master spec unchanged.
