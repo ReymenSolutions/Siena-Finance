@@ -29,7 +29,7 @@ export const portfolioValueSchema = z.object({ amount: money, currency, converte
 export const portfolioPositionSchema = z.object({
   assetId: id, accountId: id, symbol: z.string().max(80), name: z.string().max(200), economicKey: z.string().max(200),
   originalMarket: z.string().nullable(), originalTicker: z.string().nullable(), underlyingCurrency: currency.nullable(), holdingVenue: z.string().nullable(),
-  quantity: marketDecimalSchema, quoteCurrency: currency, price: marketDecimalSchema.nullable(), priceTimestamp: z.string().nullable(), priceSource: z.string().nullable(), priceOrigin: origin,
+  quantity: z.union([z.literal('0'), marketDecimalSchema]), quoteCurrency: currency, price: marketDecimalSchema.nullable(), priceTimestamp: z.string().nullable(), priceSource: z.string().nullable(), priceOrigin: origin,
   priceState: portfolioQualitySchema, executableQuote: z.boolean(), identityVerified: z.boolean(),
   value: portfolioValueSchema.nullable(), cost: portfolioValueSchema, realized: portfolioValueSchema, unrealized: portfolioValueSchema.nullable(),
   currentAllocationBps: z.number().int().nullable(), sector: z.string().nullable(), industry: z.string().nullable(), riskLevel: z.enum([...INVESTMENT_RISK_LEVELS, 'UNCLASSIFIED']),
