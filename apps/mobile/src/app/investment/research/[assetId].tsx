@@ -1,6 +1,6 @@
 import type { ResearchReport, ResearchSectionMeta } from '@siena/domain';
 import { brokerageSelectionSchema, minorUnitExponent } from '@siena/domain';
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useData, useReady } from '../../../data/session';
@@ -67,7 +67,9 @@ export default function AssetResearch() {
   const displayMetric = (value: number | null) => value === null ? 'No disponible' : value.toFixed(2);
 
   return <Screen back title={`${asset.symbol} · Research`}>
-    <Banner>Evaluación de desarrollo · Asset Research. No calcula capital, allocation ni tamaño de posición.</Banner>
+    <Button label="Crear Investment Thesis" onPress={()=>router.push({pathname:"/investment/thesis/edit",params:{assetId}})}/>
+    {local.theses.map((t)=><Button key={t.id} label={`Tesis ${t.thesisDetails?.content.lifecycleStatus??t.status}`} onPress={()=>router.push({pathname:"/investment/thesis/[thesisId]",params:{thesisId:t.id}})}/>)}
+    <Button label="Investment Thesis" onPress={()=>router.push('/investment/thesis')}/><Banner>Evaluación de desarrollo · Asset Research. No calcula capital, allocation ni tamaño de posición.</Banner>
     {remote.key === key && remote.error ? <Banner tone="warning">{remote.error} Los registros locales siguen disponibles.</Banner> : null}
     <Section title="Overview" meta={report?.sections.profile.data ? report.sections.profile.meta : { ...localMeta, state: 'PARTIAL', reasons: ['Profile/reference no disponible; identidad registrada en Siena'] }}>
       <Text variant="heading">{report?.sections.profile.data?.name ?? asset.name}</Text>

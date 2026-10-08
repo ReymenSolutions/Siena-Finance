@@ -125,12 +125,12 @@ export class InvestmentIntelligenceService {
     if (!await repos.investmentTheses.get(thesisId)) throw new DomainError('NOT_FOUND', 'Tesis no encontrada');
     return (await repos.investmentThesisRevisions.list()).filter((r) => r.thesisId === thesisId).sort((a, b) => a.revisionNumber - b.revisionNumber);
   }
-  async createThesis(ctx: AccessContext, raw: unknown, content: unknown): Promise<InvestmentThesis> {
+  async createThesis(ctx: AccessContext, raw: unknown, content: unknown, reason='Creación manual'): Promise<InvestmentThesis> {
     await this.personal(ctx, true); const parsed = validate(thesisContentSchema, content);
     if (parsed.lifecycleStatus !== 'ACTIVE' || parsed.lastAcceptedAssessment !== null) throw new DomainError('VALIDATION_FAILED', 'Tesis nueva comienza ACTIVE sin assessment');
     return this.deps.store.atomically(async () => {
       const row = await this.saveThesis(ctx, raw);
-      return this.commitThesis(ctx, { thesisId: row.id, expectedHeadRevisionId: null, content: parsed, reason: 'Creación manual' }, 'USER_CREATED');
+      return this.commitThesis(ctx, { thesisId: row.id, expectedHeadRevisionId: null, content: parsed, reason: reason.trim()||'Creación manual' }, 'USER_CREATED');
     });
   }
   async importLegacyThesis(ctx: AccessContext, thesisId: string): Promise<InvestmentThesis> {

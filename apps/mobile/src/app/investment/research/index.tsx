@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { useData, useReady } from '../../../data/session';
 import { errorMessage } from '../../../data/errors';
-import { Banner, Card, Chip, ChipGroup, EmptyState, Input, Loading, Screen, SectionTitle, Text } from '../../../ui/primitives';
+import { Banner, Button, Card, Chip, ChipGroup, EmptyState, Input, Loading, Screen, SectionTitle, Text } from '../../../ui/primitives';
 
 export default function Research() {
   const session = useReady();
@@ -17,6 +17,7 @@ export default function Research() {
   const assets = data.assets.filter((a) => a.deletedAt === null && `${a.symbol} ${a.name} ${a.identity?.originalMarket ?? a.exchange ?? ''} ${a.currency}`.toLowerCase().includes(query.toLowerCase()));
   return <Screen back title="Research">
     <Banner>Abrir Research consume 0 tokens AI. Elige explícitamente las cuentas BROKERAGE de contexto.</Banner>
+    <Button label="Research temático" onPress={()=>router.push("/investment/research/thematic")}/>
     <SectionTitle title="Cuentas" />
     <ChipGroup>{brokers.map((a) => <Chip key={a.id} label={`${a.name} · ${a.currency}`} selected={selected.includes(a.id)} onPress={() => setAccounts((old) => old.includes(a.id) ? old.filter((id) => id !== a.id) : [...old, a.id])} />)}</ChipGroup>
     {!brokers.length ? <EmptyState title="Sin cuentas BROKERAGE" message="Research requiere una selección de cuentas de inversión personales." /> : null}

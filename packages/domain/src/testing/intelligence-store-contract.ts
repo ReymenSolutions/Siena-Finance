@@ -173,7 +173,7 @@ export function runIntelligenceStoreContract(label: string, harness: () => Promi
     });
     it('creates a manual active thesis with independent content version',async()=>{
       const {e,input,thesis,service}=await setup();const strategy=await service.saveStrategy(e.ctx,input);const content=thesisContentSchema.parse({summary:'Manual',strategy:'SWING',timeHorizon:{value:8,unit:'WEEKS'},bullCase:'',baseCase:'',bearCase:'',catalysts:[],risks:[],conditions:[],targets:[],lifecycleStatus:'ACTIVE',lastAcceptedAssessment:null,nextReviewAt:null});
-      const row=await service.createThesis(e.ctx,thesis(strategy.id),content);expect(row.thesisDetails!.originalKind).toBe('USER_CREATED');expect(row.thesisDetails!.contentVersion).toBe(1);expect(row.thesisDetails!.content.lastAcceptedAssessment).toBeNull();expect((await service.listStrategies(e.ctx))[0]!.effectiveThesisId).toBeNull();
+      const row=await service.createThesis(e.ctx,thesis(strategy.id),content,'Explicit creation reason');expect((await service.thesisHistory(e.ctx,row.id))[0]!.reason).toBe('Explicit creation reason');expect(row.thesisDetails!.originalKind).toBe('USER_CREATED');expect(row.thesisDetails!.contentVersion).toBe(1);expect(row.thesisDetails!.content.lastAcceptedAssessment).toBeNull();expect((await service.listStrategies(e.ctx))[0]!.effectiveThesisId).toBeNull();
     });
 
     it('restores head ancestry rather than timestamps and rejects incomplete immutable history',async()=>{
