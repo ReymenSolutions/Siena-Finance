@@ -9,6 +9,7 @@ export default function InvestmentIntelligence() {
       <Card><Text variant="heading">Asset Research</Text><Text tone="muted">Consulta la identidad, datos disponibles y evidencia de un activo. El análisis AI requiere una acción explícita.</Text><Button label="Research" onPress={() => router.push('/investment/research')} /></Card>
       <Card><Text variant="heading">Portfolio Intelligence</Text><Text tone="muted">Cash contable, allocation, exposición y límites deterministas. AI solo mediante acción explícita.</Text><Button label="Portfolio" onPress={() => router.push('/investment/portfolio')} /></Card>
       <Card><Text variant="heading">Investment Thesis</Text><Text tone="muted">Tesis, revisiones inmutables y reevaluación explícita.</Text><Button label="Thesis" onPress={()=>router.push('/investment/thesis')}/></Card>
+      <Card><Text variant="heading">Opportunity Scout</Text><Text tone="muted">Universo configurado y evidencia disponible; screening sin AI.</Text><Button label="Opportunities" onPress={()=>router.push('/investment/opportunities')}/></Card>
       <Banner>Evaluación de desarrollo con FMP Basic. Los datos premium y las recomendaciones pueden estar no disponibles.</Banner>
     </>}
   </Screen>;
