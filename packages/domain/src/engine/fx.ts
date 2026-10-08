@@ -47,14 +47,14 @@ export function toBase(fx: FxTable, amountMinor: bigint, currency: CurrencyCode,
  */
 export function convertBetween(fx: FxTable, amountMinor: bigint, from: CurrencyCode, to: CurrencyCode, on?: LocalDate): bigint | null {
   if (from === to) return amountMinor;
-  const base = toBase(fx, amountMinor, from, on);
-  if (base === null) return null;
-  if (to === fx.baseCurrency) return base;
-  const rate = findRate(fx, to, on);
-  if (!rate) return null;
-  const rate8 = parseFixed8(rate.rate, 'Tipo de cambio');
-  if (rate8 === 0n) return null;
-  const scaleBase = 10n ** BigInt(minorUnitExponent(fx.baseCurrency));
+  const fromQuote = from === fx.baseCurrency ? null : findRate(fx, from, on);
+  const toQuote = to === fx.baseCurrency ? null : findRate(fx, to, on);
+  if (from !== fx.baseCurrency && !fromQuote || to !== fx.baseCurrency && !toQuote) return null;
+  const fromRate = fromQuote ? parseFixed8(fromQuote.rate, 'Tipo de cambio') : DECIMAL_FACTOR;
+  const toRate = toQuote ? parseFixed8(toQuote.rate, 'Tipo de cambio') : DECIMAL_FACTOR;
+  if (fromRate <= 0n || toRate <= 0n) return null;
+  const scaleFrom = 10n ** BigInt(minorUnitExponent(from));
   const scaleTo = 10n ** BigInt(minorUnitExponent(to));
-  return roundHalfEven(base * DECIMAL_FACTOR * scaleTo, rate8 * scaleBase);
+  // One final rounding: an intermediate minor-unit rounding loses small cross-currency amounts.
+  return roundHalfEven(amountMinor * fromRate * scaleTo, toRate * scaleFrom);
 }
