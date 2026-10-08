@@ -1,3 +1,7 @@
+import { agentWorkspaceBody, rememberAgentWorkspace } from './agent-workspace';
+import { fromWire, projectThesisContent } from '@siena/domain';
+import type { InvestmentThesis, InvestmentThesisRevision } from '@siena/domain';
+import { agentCall } from './shortcuts-relay';
 import type { AccessContext, AccountRow, Backup, SienaServices, User, Workspace } from '@siena/domain';
 import { ACCOUNT_INTELLIGENCE_CAPABILITY, ACCOUNT_INTELLIGENCE_TABLES, authorize, backupFromRows, createServices, rowsFromBackup, systemClock, uuidv7Generator } from '@siena/domain';
 import { flushLocalCopies, openSnapshot, readKvSnapshot } from '../data/db';
@@ -124,15 +128,27 @@ async function pullSince(since: number): Promise<{ rows: AccountRow[]; cursor: n
 }
 
 async function push(rows: readonly AccountRow[]): Promise<void> {
+  rows=agentWorkspaceBody(rows);
   const identity = rows.some((r) => r.table === 'assets' && !!(r.row as { identity?: unknown }).identity);
   if (identity || rows.some((r) => ACCOUNT_INTELLIGENCE_TABLES.includes(r.table))) {
     const status = await serverStatus();
     if (identity && !status.supportedCapabilities?.includes(ACCOUNT_INTELLIGENCE_CAPABILITY)) throw new RelayError(426, 'Actualiza el servidor para sincronizar identidad de activos. Los datos siguen guardados aquí.');
     if (!ACCOUNT_INTELLIGENCE_TABLES.every((t) => status.supportedTables?.includes(t))) throw new RelayError(426, 'Actualiza el servidor para sincronizar estrategias y tesis. Los datos siguen guardados aquí.');
   }
-  for (let i = 0; i < rows.length; i += CHUNK) {
-    await dataCall('/rows', { method: 'POST', body: { rows: rows.slice(i, i + CHUNK), capability: ACCOUNT_INTELLIGENCE_CAPABILITY } });
+  const managed = rows.filter((r)=>r.table==='investmentTheses' && !!(r.row as {thesisDetails?:unknown}).thesisDetails);
+  const revisions=rows.filter((r)=>r.table==='investmentThesisRevisions').map((r)=>fromWire(r.row) as InvestmentThesisRevision).sort((a,b)=>a.revisionNumber-b.revisionNumber);
+  const ordinary=rows.filter((r)=>r.table!=='investmentThesisRevisions'&&!managed.includes(r)).map((r)=>{if(r.table==='investmentStrategies'){const row={...(r.row as Record<string,unknown>)};delete row.effectiveThesisId;return {...r,row};}return r;});
+  for(let i=0;i<ordinary.length;i+=CHUNK)await dataCall('/rows',{method:'POST',body:{rows:ordinary.slice(i,i+CHUNK),capability:ACCOUNT_INTELLIGENCE_CAPABILITY}});
+  for(const revision of revisions){
+    const stored=managed.find((r)=>r.id===revision.thesisId);if(!stored)throw new Error('Revisión sin tesis; sincroniza snapshot completo');
+    const current=fromWire(stored.row) as InvestmentThesis;const content=revision.newContent;
+    const thesis={...current,...projectThesisContent(content,current.currency),updatedAt:revision.createdAt,thesisDetails:{...current.thesisDetails!,content,headRevisionId:revision.id,contentVersion:revision.newVersion}};
+    const accountIds=current.accountId?[current.accountId]:rows.filter((r)=>r.table==='accounts'&&(r.row as {type?:string}).type==='BROKERAGE').map((r)=>r.id);
+    if(!accountIds.length)throw new Error('Selecciona/sincroniza BROKERAGE para tesis');
+    await agentCall('/thesis/commit',{selection:{workspaceId:current.workspaceId,accountIds,baseCurrency:current.currency},expectedHeadRevisionId:revision.parentRevisionId,thesis,revision,reactivate:revision.reactivation===true});
   }
+  for(const row of rows.filter((r)=>r.table==='investmentStrategies'))await dataCall('/rows',{method:'POST',body:{rows:[row],capability:ACCOUNT_INTELLIGENCE_CAPABILITY}});
+
 }
 
 function frequentsRow(workspaceId: string): { id: 'frequents'; custom: FrequentPrefs['custom']; hidden: FrequentPrefs['hidden']; updatedAt: string } | null {
@@ -161,6 +177,8 @@ async function applyRows(services: SienaServices, ctx: AccessContext, workspace:
   if (profile && profile.baseCurrency !== workspace.baseCurrency) {
     throw new Error(`Tu cuenta usa ${profile.baseCurrency} como moneda principal y este dispositivo ${workspace.baseCurrency}. Borra los datos de este dispositivo (Configuración) para descargar los de tu cuenta.`);
   }
+  const scopes=[...new Set(rows.flatMap((r)=>{const ws=(r.row as {workspaceId?:unknown}).workspaceId;return typeof ws==='string'?[ws]:[];}))];
+  if(scopes.length>1)throw new Error('Scopes personales inconsistentes en servidor; no se fusionan automáticamente.');
   let changed = 0;
   const ledger = rows.some((r) => r.table !== 'profile' && r.table !== 'frequents');
   if (ledger) changed += (await services.backup.restoreBackup(ctx, backup)).totalWritten;
@@ -171,6 +189,7 @@ async function applyRows(services: SienaServices, ctx: AccessContext, workspace:
       changed++;
     }
   }
+  if(scopes[0])rememberAgentWorkspace(ctx.workspaceId,scopes[0]);
   return changed;
 }
 

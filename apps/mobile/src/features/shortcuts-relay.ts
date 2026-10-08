@@ -1,3 +1,4 @@
+import { agentWorkspaceBody, localAgentWorkspaceResponse } from './agent-workspace';
 import type { AccessContext, ImportResult, ShortcutIntegration, SienaServices } from '@siena/domain';
 import { isDomainError } from '@siena/domain';
 import * as SecureStore from 'expo-secure-store';
@@ -538,7 +539,8 @@ export function useIsAdmin(): boolean {
 export async function agentCall<T>(path: string, body: unknown, method: 'GET' | 'POST' = 'POST'): Promise<T> {
   const creds = await readCredentials();
   if (!creds) throw notConnected();
-  return request<T>(`${creds.relayUrl}/api/agent/v1${path}`, {
-    method, ...(method === 'POST' ? { body: JSON.stringify(body) } : {}), timeoutMs: 90_000, ...authFor(creds),
+  const response=await request<T>(`${creds.relayUrl}/api/agent/v1${path}`, {
+    method, ...(method === 'POST' ? { body: JSON.stringify(agentWorkspaceBody(body)) } : {}), timeoutMs: 90_000, ...authFor(creds),
   });
+  return localAgentWorkspaceResponse(response);
 }

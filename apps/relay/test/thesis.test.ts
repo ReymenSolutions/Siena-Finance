@@ -3,7 +3,7 @@ import { researchRunSchema, researchFundamentalSection } from '@siena/domain';
 import { commitThesisRevision } from '../src/agent/thesis-commit';
 import { ThesisOrchestrator } from '../src/agent/thesis-orchestrator';
 import { decideThesisSuggestion } from '../src/agent/thesis-decision';
-import { analyzeThematic, thematicInputSchema, thematicReportSchema, versionedAgentRunSchema, thesisContentSchema,thesisReviewRunSchema } from '@siena/domain';
+import { mapWorkspaceMetadata, analyzeThematic, thematicInputSchema, thematicReportSchema, versionedAgentRunSchema, thesisContentSchema,thesisReviewRunSchema } from '@siena/domain';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -84,4 +84,10 @@ it('explicit thesis reasoning consumes normalized Research evidence and never au
 it('thesis confirmation rejects fabricated verified thematic facts before changing the head',async()=>{
  const s=await subject(),input=thematicInputSchema.parse({trend:'Theme',horizon:'Long term',trendType:'STRUCTURAL',assetIds:[s.asset.id],drivers:[],reversalRisks:[],sources:[{id:'source',url:'https://example.com',title:'Unverified document',kind:'FINANCIAL_REPORT',dataAt:AT,consultedAt:AT,evidenceExcerpt:'Owner assertion',verification:'VERIFIED',origin:'LIVE_DATA'}],relations:[],bottlenecks:[]});const thematicResearch=analyzeThematic(input,[],null,'theme-report',AT);
  const next=await s.e.services.investmentIntelligence.commitThesis(s.e.ctx,{thesisId:s.thesis.id,expectedHeadRevisionId:s.revision.id,content:{...s.thesis.thesisDetails!.content,thematicResearch},reason:'Attach manual assertion'}),revision=(await s.e.services.investmentIntelligence.thesisHistory(s.e.ctx,s.thesis.id))[1]!;expect(()=>commitThesisRevision(s.store,'alice',s.cipher,{selection:s.selection,expectedHeadRevisionId:s.revision.id,thesis:next,revision,reactivate:false})).toThrow(/no verificadas/);expect(s.thesisAgent.read(s.selection,s.thesis.id).thesis.thesisDetails!.headRevisionId).toBe(s.revision.id);
+});
+
+it('restored device preserves immutable authors and confirms against canonical remote scope',async()=>{
+ const s=await subject(),backup=await s.e.services.backup.createBackup(s.e.ctx),second=await createTestEnv({baseCurrency:'USD',now:AT});await second.services.backup.restoreBackup(second.ctx,backup);const history=await second.services.investmentIntelligence.thesisHistory(second.ctx,s.thesis.id);expect(history[0]!.createdBy).toBe(s.revision.createdBy);expect(history[0]!.workspaceId).toBe(second.workspace.id);
+ const row=(await second.services.investmentIntelligence.listTheses(second.ctx))[0]!;expect(row.createdBy).toBe(s.thesis.createdBy);const next=await second.services.investmentIntelligence.commitThesis(second.ctx,{thesisId:row.id,expectedHeadRevisionId:s.revision.id,content:{...row.thesisDetails!.content,summary:'Second device edit'},reason:'Explicit edit on restored device'}),revision=(await second.services.investmentIntelligence.thesisHistory(second.ctx,row.id))[1]!;
+ const canonical=mapWorkspaceMetadata({selection:{...s.selection,workspaceId:second.workspace.id},expectedHeadRevisionId:s.revision.id,thesis:next,revision,reactivate:false},{[second.workspace.id]:s.e.workspace.id});const response=await s.call('/thesis/commit',s.auth,canonical);expect(response.status).toBe(200);const local=mapWorkspaceMetadata(response.body,{[s.e.workspace.id]:second.workspace.id}) as {thesis:typeof row;revision:typeof revision};expect(local.thesis.workspaceId).toBe(second.workspace.id);expect(local.revision.createdBy).toBe(second.user.id);expect(s.thesisAgent.read(s.selection,row.id).revisions).toHaveLength(2);
 });

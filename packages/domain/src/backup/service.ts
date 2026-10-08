@@ -155,8 +155,9 @@ export class BackupService {
       investmentTransactions: await rehome(backup.data.investmentTransactions),
       priceSnapshots: await rehome(backup.data.priceSnapshots),
       investmentStrategies: await rehome(backup.data.investmentStrategies ?? []),
-      investmentTheses: await rehome(backup.data.investmentTheses ?? []),
-      investmentThesisRevisions: await rehome(backup.data.investmentThesisRevisions ?? []),
+      investmentTheses:await Promise.all((backup.data.investmentTheses??[]).map(async(r)=>r.thesisDetails?{...r,workspaceId:ctx.workspaceId}:{...r,workspaceId:ctx.workspaceId,createdBy:await authorFor(r.createdBy)})),
+      // Revision authors are historical evidence, even when unknown on the restoring device.
+      investmentThesisRevisions:(backup.data.investmentThesisRevisions??[]).map((r)=>({...r,workspaceId:ctx.workspaceId})),
       investmentRiskPolicies: await rehome(backup.data.investmentRiskPolicies ?? []),
       notifications: await this.rehomeNotifications(ctx, repos, await rehome(backup.data.notifications)),
       merchantRules: await rehome(backup.data.merchantRules),
