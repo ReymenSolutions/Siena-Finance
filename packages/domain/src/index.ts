@@ -102,3 +102,6 @@ export * from "./investments/intelligence/thematic-engine";
 export * from './investments/intelligence/thematic-run';
 
 export * from './sync/workspace-mapping';
+
+export * from './investments/intelligence/scout-schemas';
+export * from './investments/intelligence/scout-engine';
