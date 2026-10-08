@@ -1,7 +1,7 @@
 # Siena Agent Data Model
 
 Last updated: 2026-10-08
-Status: Phases 1–3 TESTED in development/testing; migration 16 validated on isolated databases, no production migration.
+Status: Phases1–5 TESTED in development/testing. Additive migrations through18 validated on isolated databases, no production migration.
 
 ## Identity and portfolio
 No Portfolio table. Selection contains authorized workspace, explicit brokerage IDs and base currency. Relay owner user_id derives from session/device; local workspaceId/createdBy are not relay identity. Position stays derived by accountId + assetId/FIFO. Exact monetary values retain bigint/Fixed8 or decimal minor-unit strings; indicators use floats only for analysis.
@@ -56,3 +56,17 @@ Sync capability investment-intelligence-v4 adds revision rows and preserves old 
 
 Restored devices preserve original createdBy on managed theses and immutable revisions. Local workspace rehoming is represented by an account-scoped KV alias at the sync/Agent boundary, not a new database entity, identity guess or revision rewrite. Only workspaceId metadata is translated; revision IDs, original content and author provenance remain stable. Mixed canonical scopes fail safely. Alias recovery from authenticated rows is tested; it is device-local transport configuration, outside portable thesis data (ADR-017).
 THESIS_REVIEW includes evidenceChanges with comparable/missing/changed-period states and hashed stable evidence references. Missing current metrics remain null; present compatible normalized metrics are evaluated independently of section-level gaps.
+
+## Phase 5 — SavedOpportunity and OpportunityRun
+
+SavedOpportunity: id, workspaceId, createdBy, assetId, category, state, snoozedUntil, sourceRunId/sourceOpportunityId nullable, note, createdAt/updatedAt/version/deletedAt/originDeviceId. State is SAVED/WATCHING/DISMISSED/SNOOZED/IRRELEVANT. Snoozed requires a future date at save time; other states require null. One active row per workspace/asset/category; asset/category identity cannot be changed under an existing ID. States are reversible ordinary mutable metadata, not a strategy, thesis, proposal or monitoring subscription. Server run references are nullable provenance pointers, not proof of portable or currently available audit evidence.
+
+Migration18 adds saved_opportunities with JSON body, scoped asset FK, active unique index (workspace_id,asset_id,category), and visibility index (workspace_id,state,updated_at). Original migrations1–17 unchanged. Upgrade17→18, populated legacy preservation, failure rollback/retry and FK integrity are covered on isolated databases. No production migration applied. Memory/SQLite stores enforce personal scope and participate in atomic rollback.
+
+Backup data adds savedOpportunities with [] default for older exports. Restore validates asset references before any write, retains IDs, rehomes mutable workspace metadata using existing rules and remains idempotent. Sync investment-intelligence-v5 adds this table; v1–v4 remain compatible subsets with cursor progress and cannot push it. v4 still retains thesis/revision support. Existing managed thesis confirmation/CAS protections remain unchanged. Saved states use ordinary latest-timestamp sync; divergent simultaneous edits are not immutable thesis revisions.
+
+ScoutRequest specifies selection, registered asset IDs, universe source, twelve categories, strategy/horizon, explicit numeric/unit filters, ranking bounds/directions/weights, five bounded limits and thematic run IDs. OpportunityResult contains category/cohort/representations, filter outcomes, dimension raw/unit/normalization/weight/contribution/evidence/availability, null-capable total/rank, freshness, thesis/portfolio context, gaps/risk flags, thematic support, validated AI hypothesis and deterministic actionability. Full bounded results are preserved for audit; UI returns at most20. Rank is meaningful only within a compatible category/asset-type/financial-basis/period/currency cohort, not an expected return across cohorts.
+
+OPPORTUNITY_RUN v5 extends the existing AgentRun union/table: owner, canonical request, input fingerprint, validated report, parent run, prompt/provider/model, bounded nullable input/output tokens, unknown cost null and validation results. Legacy/v2/v3/v4 remain readable. AI never edits scores/rank/provenance/policy. Run and report identities/request/time must match. No synthetic price/position/portfolio fields. Server audit is excluded from editable backup/sync.
+
+A discovered Phase3 contract mismatch is corrected narrowly: Portfolio position quantity now permits the canonical string '0' already emitted for explicit strategies without holdings and closed positions. Orders and quote/market-price schemas remain strictly positive. No new persistent position or Portfolio entity (ADR-019).

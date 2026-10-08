@@ -1,7 +1,7 @@
 # Known Issues
 
 Last updated: 2026-10-08 (America/Mexico_City)
-Phases 1–4 are TESTED within development/testing scope; checks below are not live-provider certification.
+Phases1–5 are TESTED within development/testing scope; checks below are not live-provider certification.
 
 - FMP_API_KEY / SIENA_MARKET_FMP_KEY absent: profile/reference/EOD live smoke NOT RUN. SIENA_AGENT_AI_KEY / MODEL absent: live structured reasoning, token usage and costs NOT VALIDATED. Mocked tests do not certify live integrations.
 - FMP Basic remains profile/EOD evaluation only. Full adjusted OHLCV, normalized fundamentals, earnings, news and estimates unavailable at runtime. Sector/industry are not fabricated from the current profile contract. Unknown classifications can block increased exposure; no complete Research evidence means no actionable BUY/ADD/HOLD. Fixtures only tests, never visible recommendation fallback.
@@ -19,7 +19,7 @@ Phases 1–4 are TESTED within development/testing scope; checks below are not l
 - Fundamental normalization retains Phase 2 assumptions: comparable currency/period/restatement, four consecutive quarters for TTM, coherent per-share adjustment; peer median does not establish economic comparability. Null ratios are not invented scores.
 - Chromium 151 local Portfolio flow PASSED, including policy persistence and Research link. Native runtime and connected AI/relay/browser live workflows UNRUN. Mobile unit script has no tests. Browser harness waits for existing deferred SQLite/IndexedDB flush before hard reload; immediate forced reload can race that preexisting delay.
 - Expo 57 documentation/llms index proxy 403; installed Router declarations/patterns verified via typecheck/export.
-- Shared/E2E excluded. No Phase 5, Scout, monitoring, chat/tools, launcher, trading or automatic thesis edits. No production migration/deployment; server Agent evidence remains outside editable local backup/sync.
+- Shared/E2E excluded. No monitoring, chat/tools, launcher, trading or automatic thesis edits. No production migration/deployment; server Agent evidence remains outside editable local backup/sync.
 
 ## Phase 4 specific limits
 
@@ -33,6 +33,18 @@ Phases 1–4 are TESTED within development/testing scope; checks below are not l
 - Native iOS/Android and connected multi-device browser flows remain unrun. HTTP auth/owner/shared-isolation/concurrency/compatibility tests use actual relay and SQLite with fixtures. Browser local persistence is checked separately; neither proves native/network interruption behavior.
 - Monthly AI allowance for Agent remains deferred; per-call caps and explicit-action limits apply. Semantic truth is not provable from Zod/refs/numeric guards; generated narrative is labeled hypothesis and never receives write/trading tools.
 - Expo v57 documentation fetch failed through the environment proxy (HTTP 000/CONNECT failure). No dependency/native API additions; existing router/primitives/storage APIs reused. Typecheck/export/browser are required verification of the actual installed stack.
-- Curated thematic input is bounded: at most 20 selected assets, 30 sources, 50 relations, 20 bottlenecks/scenarios. No universe discovery, source crawler, Opportunity Scout, monitoring, chat, global launcher, broker integration or Phase 5.
+- Curated thematic input is bounded: at most 20 selected assets, 30 sources, 50 relations, 20 bottlenecks/scenarios. No universe discovery, source crawler, monitoring, chat, global launcher, broker integration or Phase6.
 
 - Restored-device canonical workspace translation and immutable author preservation are now covered by domain and real relay tests. Mixed canonical workspace histories are rejected, not automatically merged; moving immutable server-certified AI attachments between independent relays/accounts is not certified. Connected multi-device browser/native recovery remains pending, and author IDs absent locally may have no display name. Aliases are learned only from validated authenticated sync rows (ADR-017).
+
+## Phase 5 specific limits
+
+- Configured registered universe only; no complete market scan. Basic lacks fundamental/adjusted OHLCV/news/earnings/discovery capabilities; categories honestly remain PARTIAL/UNAVAILABLE and proposals can remain blocked. Runtime has no fixture fallback.
+- All twelve categories have explicit requirements and initial transparent single-metric presets (quality ROIC, growth revenue YoY, value P/E, technical momentum/pullback/breakout, attributed event/thematic source coverage, portfolio headroom). They are limited research evidence measures, not multi-factor institutional screens or return forecasts. No score/rank if any configured dimension is missing, including optional dimensions; no renormalization. Scores/ranks only compare within disclosed compatible cohorts.
+- Manual Phase4 sources remain USER_REPORTED. AI relationships remain hypotheses; no document retrieval/verification has been added. A verified evidence fact is not proof of investable bottleneck, expected return or causal certainty. Resolved bottlenecks contribute no bottleneck advantage. Confidence remains null.
+- Scout evidence lookup fails explicitly above5000 owned AgentRuns instead of silently reading only100. Existing Portfolio/thesis lookup still uses its older latest100 bound; therefore an old eligible Research report may be omitted conservatively from portfolio quote/risk inputs. History endpoint retrieves an owned run by known ID, not a paginated full-history UI.
+- Durable action/inference claims prevent duplicate fresh dispatch across retries/processes. Interrupted actions can return conflict with the same key, requiring review/new explicit action; no automatic retry. Concurrent equivalent inference may temporarily show UNAVAILABLE until completed cache is available. Failed/interrupted candidate inference claims last15min. Failed reservations count conservatively. Tokens after unknown transport failure stay null; Scout cost is always unknown/null until verified pricing.
+- Per-candidate/run and rolling run/token ceilings are enforced; no USD/month hard limit or production spend certification. Scout20 FMP reservations supplement shared250 global; external key usage is unobservable. A reserved request rejected later by global/burst/transport guard still counts toward the conservative Scout cap.
+- Latest report is device-local account-scoped KV and is not portable server evidence or backup history. SavedOpportunity is portable mutable metadata; ordinary timestamp sync may select one of simultaneous state/note edits. No immutable state timeline, jobs, notifications or timed snooze wakeup. Snooze is checked only on manual render/reload.
+- Local browser E2E covers zero automatic AI, conservative unknown/null states, thematic provenance, reversible states and reload persistence. Relay tests cover normalized fixture-only positive handoff and stale rejection; this does not certify live complete evidence or executable market/broker access. FMP/AI live and native/connected multi-device browser remain pending separately.
+- No Phase6 monitoring/scheduled scanning, chat/tools, global launcher, broker integrations, execution, new provider or paid plan. No production migration/deploy/push/PR. Free/personal plans still lack assumed SaaS rights.
