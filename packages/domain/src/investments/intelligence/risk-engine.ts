@@ -18,6 +18,7 @@ export function evaluatePortfolioRisk(report: PortfolioReport): PortfolioReport[
   if (a.totalValueMinor === null) warnings.push('Unknown portfolio value: allocations and capital increases cannot be certified.');
   if (cash < 0n) warnings.push('Negative accounting cash; no margin assumed.');
   warnings.push(`Risk tolerance ${policy.riskTolerance}: ${policy.origin}; AI cannot override limits.`, 'Underlying currency exposure is descriptive; currency-of-listing is not business revenue exposure.');
+  for (const p of open) if (p.liquidity.averageDailyTurnoverMinor !== null) warnings.push(`LIQUIDITY_ESTIMATE:${p.assetId}:${p.liquidity.state}; EOD turnover is not executable depth.`);
   const boundaries = report.positions.map((p) => {
     const reasons: string[] = [];
     if (a.totalValueMinor === null || total <= 0n) reasons.push('PORTFOLIO_VALUE_UNAVAILABLE');
@@ -25,10 +26,10 @@ export function evaluatePortfolioRisk(report: PortfolioReport): PortfolioReport[
     if (!p.executableQuote || p.priceState !== 'READY') reasons.push('COMPATIBLE_FRESH_QUOTE_REQUIRED');
     if (!p.strategyId || p.maxPositionSizeBps === null || p.riskLevel === 'UNCLASSIFIED') reasons.push('STRATEGY_RISK_UNAVAILABLE');
     if (sectorUnknown || !p.sector) reasons.push('SECTOR_HARD_RULE_UNKNOWN');
-    if (riskUnknown) reasons.push('HIGH_RISK_HARD_RULE_UNKNOWN');
+    if (riskUnknown && (p.riskLevel === 'HIGH' || p.riskLevel === 'VERY_HIGH')) reasons.push('HIGH_RISK_HARD_RULE_UNKNOWN');
     if (reserve === null) reasons.push('RESERVE_CURRENCY_UNAVAILABLE');
     const values = [...report.cash.map((c) => c.value), ...open.flatMap((p) => p.value ? [p.value] : [])];
-    if (values.some((v) => v.convertedMinor === null || v.fxState !== 'READY' || v.currency !== v.valuationCurrency && (!v.fxTimestamp || Date.parse(report.createdAt) - Date.parse(v.fxTimestamp) > 36 * 3600000 || v.fxSource?.includes('PROVIDER')))) reasons.push('FRESH_VERIFIABLE_FX_REQUIRED');
+    if (values.some((v) => BigInt(v.amount) !== 0n && (v.convertedMinor === null || v.fxState !== 'READY' || v.currency !== v.valuationCurrency && (!v.fxTimestamp || Date.parse(report.createdAt) - Date.parse(v.fxTimestamp) > 36 * 3600000 || v.fxSource?.includes('PROVIDER'))))) reasons.push('FRESH_VERIFIABLE_FX_REQUIRED');
     if (open.some((p) => p.priceState !== 'READY' || !p.executableQuote)) reasons.push('PORTFOLIO_PRICE_EVIDENCE_INCOMPLETE');
     const accountCash = report.cash.find((c) => c.accountId === p.accountId)?.value.convertedMinor;
     if (accountCash === undefined || accountCash === null) reasons.push('ACCOUNT_CASH_UNAVAILABLE');

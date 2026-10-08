@@ -16,6 +16,7 @@ export interface PortfolioInput {
   strategies: readonly InvestmentPositionStrategy[]; theses: readonly InvestmentThesis[]; policies: readonly InvestmentRiskPolicy[];
   /** Only authorized normalized evidence. Runtime never supplies fixtures or inferred sector metadata. */
   quotes?: readonly { assetId: string; currency: string; price: string; at: string; source: string; origin: 'LIVE_DATA' | 'CACHED_LIVE_DATA' | 'MOCK_TEST_DATA'; executable: boolean }[];
+  liquidity?: readonly { assetId: string; currency: string; averageDailyTurnoverMinor: string; asOf: string; observations: number; source: string }[];
   classifications?: readonly { assetId: string; sector: string; industry: string | null }[];
 }
 export function selectionKey(selection: PortfolioReport['selection']): string { return JSON.stringify([selection.workspaceId, [...selection.accountIds].sort(), selection.baseCurrency]); }
@@ -43,9 +44,9 @@ export function buildPortfolioReport(input: PortfolioInput): PortfolioReport {
     const on = at.slice(0, 10) as LocalDate;
     const rates = [currency, selection.baseCurrency].filter((c) => c !== fx.baseCurrency).map((c) => findRate(fx, c, on));
     const invalid = rates.some((r) => !r || parseFixed8(r.rate) <= 0n);
-    const converted = currency === selection.baseCurrency ? amount : invalid ? null : convertBetween(fx, amount, currency, selection.baseCurrency, on);
+    const converted = amount === 0n || currency === selection.baseCurrency ? amount : invalid ? null : convertBetween(fx, amount, currency, selection.baseCurrency, on);
     const age = rates.length ? Math.max(...rates.map((r) => r ? Date.parse(at) - Date.parse(r.effectiveOn) : Infinity)) : 0;
-    const state = converted === null ? 'INSUFFICIENT_DATA' as const : currency !== selection.baseCurrency && age > 4 * 86400000 ? 'STALE_DATA' as const : currency !== selection.baseCurrency && rates.some((r) => !r?.baseCurrency) ? 'PARTIAL_DATA' as const : 'READY' as const;
+    const state = amount === 0n ? 'READY' as const : converted === null ? 'INSUFFICIENT_DATA' as const : currency !== selection.baseCurrency && age > 4 * 86400000 ? 'STALE_DATA' as const : currency !== selection.baseCurrency && rates.some((r) => !r?.baseCurrency) ? 'PARTIAL_DATA' as const : 'READY' as const;
     if (converted === null) missing.add(`FX ${currency}/${selection.baseCurrency}`); if (state === 'STALE_DATA') stale = true; if (state === 'PARTIAL_DATA') partial = true;
     const fromRate = currency === fx.baseCurrency ? DECIMAL_FACTOR : findRate(fx, currency, on) ? parseFixed8(findRate(fx, currency, on)!.rate) : null;
     const toRate = selection.baseCurrency === fx.baseCurrency ? DECIMAL_FACTOR : findRate(fx, selection.baseCurrency, on) ? parseFixed8(findRate(fx, selection.baseCurrency, on)!.rate) : null;
@@ -76,14 +77,14 @@ export function buildPortfolioReport(input: PortfolioInput): PortfolioReport {
     const age = price ? Date.parse(at) - Date.parse(price.asOf) : Infinity;
     const priceState = !price ? 'INSUFFICIENT_DATA' as const : age > 4 * 86400000 ? 'STALE_DATA' as const : !quote || quote.origin === 'MOCK_TEST_DATA' ? 'PARTIAL_DATA' as const : 'READY' as const;
     if (priceState === 'STALE_DATA' && p.quantity > 0n) stale = true;
-    const v = valuePosition(p, price); const classification = input.classifications?.find((c) => c.assetId === a.id);
+    const v = valuePosition(p, price); const liquidity = input.liquidity?.find((l) => l.assetId === a.id && l.currency === p.currency && l.asOf <= at && l.observations >= 20 && BigInt(l.averageDailyTurnoverMinor) >= 0n); const classification = input.classifications?.find((c) => c.assetId === a.id);
     return { assetId: a.id, accountId: p.accountId, symbol: a.symbol, name: a.name, economicKey: identityVerified ? `${a.assetType}:${identity!.isin ? `ISIN:${identity!.isin}` : `${identity!.originalMarket}:${identity!.originalTicker}:${identity!.underlyingCurrency}`}` : `ASSET:${a.id}`,
       originalMarket: identity?.originalMarket ?? null, originalTicker: identity?.originalTicker ?? null, underlyingCurrency: identity?.underlyingCurrency ?? null, holdingVenue: venue?.venue ?? null,
       quantity: formatFixed8(p.quantity), quoteCurrency: p.currency, price: price ? formatFixed8(price.unitPrice) : null, priceTimestamp: price?.asOf ?? null, priceSource: quote?.source ?? price?.source ?? null, priceOrigin: quote?.origin ?? (price ? 'LIVE_DATA' : 'UNAVAILABLE'), priceState,
       executableQuote: !!quote?.executable && quote.origin !== 'MOCK_TEST_DATA' && age <= 36 * 3600000 && identityVerified && (venue?.venue !== 'SIC' || identity?.providerMappings.some((m) => m.representation === 'LOCAL' && m.currency === p.currency && m.provider === quote.source) === true), identityVerified,
       value: p.quantity === 0n ? convert(0n, p.currency) : v.marketValueMinor === null ? null : convert(v.marketValueMinor, p.currency), cost: convert(p.costBasisMinor, p.currency), realized: convert(p.realizedGainMinor, p.currency), unrealized: p.quantity === 0n ? convert(0n, p.currency) : v.unrealizedGainMinor === null ? null : convert(v.unrealizedGainMinor, p.currency),
       currentAllocationBps: null, sector: classification?.sector ?? null, industry: classification?.industry ?? null, riskLevel: strategy?.riskLevel ?? 'UNCLASSIFIED', strategyId: strategy?.id ?? null, strategy: strategy?.strategy ?? null, strategyUpdatedAt: strategy?.updatedAt ?? null, maxPositionSizeBps: strategy?.maxPositionSizeBps ?? null, targetAllocationBps: strategy?.targetAllocationBps ?? null,
-      thesisId: thesis?.id ?? null, thesisStatus: thesis?.status ?? null, thesisUpdatedAt: thesis?.updatedAt ?? null, liquidity: 'UNAVAILABLE' as const };
+      thesisId: thesis?.id ?? null, thesisStatus: thesis?.status ?? null, thesisUpdatedAt: thesis?.updatedAt ?? null, liquidity: { state: !liquidity ? 'INSUFFICIENT_DATA' as const : Date.parse(at) - Date.parse(liquidity.asOf) > 4 * 86400000 ? 'STALE_DATA' as const : 'PARTIAL_DATA' as const, averageDailyTurnoverMinor: liquidity?.averageDailyTurnoverMinor ?? null, currency: p.currency, asOf: liquidity?.asOf ?? null, observations: liquidity?.observations ?? 0, source: liquidity?.source ?? null, reason: 'EOD turnover estimate only; spread, depth, settlement and execution liquidity unavailable.' } };
   });
   const sum = (values: (string | null | undefined)[]) => values.some((v) => v === null || v === undefined) ? null : values.reduce<bigint>((s, v) => s + BigInt(v!), 0n).toString();
   const allValues = [...cash.map((c) => c.value.convertedMinor), ...positions.map((p) => p.value?.convertedMinor ?? null)];
@@ -105,6 +106,6 @@ export function buildPortfolioReport(input: PortfolioInput): PortfolioReport {
   const warnings = ['ACCOUNTING_CASH: ledger estimate; SETTLED_CASH/BUYING_POWER unavailable. No margin, pending orders, settlement or transfers assumed.', 'P&L uses native FIFO translated at valuation FX; not historical FX-inclusive P&L.', 'Portfolio drawdown unavailable: no consistent historical NAV/cash-flow series.'];
   if (positions.some((p) => p.quantity !== '0' && p.priceState === 'PARTIAL_DATA')) warnings.push('Legacy/manual/last-trade references do not certify an executable market quote.');
   return portfolioReportSchema.parse({ schemaVersion: 3, kind: 'PORTFOLIO_ANALYSIS', id: input.id, selection, createdAt: at, cursor: input.cursor, policy,
-    dataQualityState: stale ? 'STALE_DATA' : total === null ? 'INSUFFICIENT_DATA' : partial || positions.some((p) => p.quantity !== '0' && (p.priceState !== 'READY' || !p.sector || p.riskLevel === 'UNCLASSIFIED')) ? 'PARTIAL_DATA' : 'READY', missingCriticalData: [...missing], warnings,
+    dataQualityState: stale ? 'STALE_DATA' : total === null ? 'INSUFFICIENT_DATA' : partial || missing.size > 0 || positions.some((p) => p.quantity !== '0' && (p.priceState !== 'READY' || !p.sector || p.riskLevel === 'UNCLASSIFIED')) ? 'PARTIAL_DATA' : 'READY', missingCriticalData: [...missing], warnings,
     cashKind: 'ACCOUNTING_CASH', cash, positions, analytics: { totalValueMinor: total, knownSubtotalMinor: allValues.reduce<bigint>((s, v) => s + BigInt(v ?? '0'), 0n).toString(), missingValuation, cashMinor: sum(cash.map((c) => c.value.convertedMinor)), investedCapitalMinor: sum(positions.map((p) => p.cost.convertedMinor)), realizedPnlMinor: sum(positions.map((p) => p.realized.convertedMinor)), unrealizedPnlMinor: sum(positions.map((p) => p.unrealized?.convertedMinor ?? null)), pnlMethod: 'NATIVE_FIFO_TRANSLATED_AT_VALUATION_FX', allocations, sectors: groups((p) => p.sector), industries: groups((p) => p.industry), currencies, underlyingCurrencies: groups((p) => p.underlyingCurrency), riskExposure: groups((p) => p.riskLevel), topPositions: allocations.slice(0, 5), hhi, effectivePositions: hhi ? 1 / hhi : null, drawdown: null }, risk: { hardRules: [], warnings: [], unavailable: [], boundaries: [] }, aiState: 'NOT_REQUESTED', aiOrigin: 'UNAVAILABLE', aiReason: null, decision: null });
 }
