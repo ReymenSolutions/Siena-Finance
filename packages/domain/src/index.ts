@@ -85,3 +85,9 @@ export * from './investments/intelligence/fundamental-engine';
 export * from './investments/intelligence/research-schemas';
 export * from './investments/intelligence/research-policy';
 export * from './investments/intelligence/research-analysis';
+
+export * from './investments/intelligence/portfolio-schemas';
+export * from './investments/intelligence/portfolio-analysis';
+export * from './investments/intelligence/risk-engine';
+export * from './investments/intelligence/position-sizing';
+export * from './investments/intelligence/decision-engine';

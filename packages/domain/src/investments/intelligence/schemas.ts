@@ -21,6 +21,7 @@ export const strategyInputSchema = z.object({
   accountId: id.nullable(), assetId: id,
   strategy: z.enum(INVESTMENT_STRATEGIES),
   timeHorizon: horizon, targetReturn: targetReturn.nullable(),
+  targetAllocationBps: z.number().int().min(0).max(10000).nullable().optional(),
   maxPositionSizeBps: z.number().int().min(1).max(10000),
   riskLevel: z.enum(INVESTMENT_RISK_LEVELS),
 }).strict().refine((r) => r.accountId !== null || r.strategy === 'WATCHLIST', 'Only watchlist can omit brokerage account');
