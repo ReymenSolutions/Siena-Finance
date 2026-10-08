@@ -1,3 +1,5 @@
+import { portfolioRunSchema, portfolioProposalSchema, versionedInvestmentProposalSchema, selectionKey } from '@siena/domain';
+import type { VersionedInvestmentProposal, PortfolioProposal } from '@siena/domain';
 import type { AgentRun, InvestmentProposal, ResearchRun, ResearchReport } from '@siena/domain';
 import { agentRunSchema, researchRunSchema, versionedAgentRunSchema, DomainError, investmentProposalSchema } from '@siena/domain';
 import type { RelayStore } from '../store';
@@ -47,9 +49,38 @@ export class AgentEvidenceRepository {
     return this.store.agentRecentRuns(this.ownerId).flatMap((row) => {
       const run = versionedAgentRunSchema.parse(JSON.parse(this.cipher.open(row.body)));
       this.owner(run.userId);
-      return 'schemaVersion' in run && run.assetId === assetId && JSON.stringify(run.selection) === JSON.stringify(selection) ? [run.validatedOutput] : [];
+      return 'schemaVersion' in run && run.kind === 'ASSET_RESEARCH' && run.assetId === assetId && selectionKey(run.selection) === selectionKey(selection) ? [run.validatedOutput] : [];
     }).slice(0, 10);
   }
+  insertPortfolioRun(raw: unknown) {
+    const run = portfolioRunSchema.parse(raw); this.owner(run.userId);
+    new PersonalAccountDataSource(this.store, this.ownerId, (s) => this.cipher.open(s)).validateSelection(run.selection);
+    const old = this.store.agentRun(this.ownerId, run.id);
+    if (old) { if (JSON.stringify(JSON.parse(this.cipher.open(old.body))) !== JSON.stringify(run)) throw new DomainError('CONFLICT', 'La evidencia es inmutable'); return run; }
+    this.store.insertAgentRun(this.ownerId, run.id, run.createdAt, this.cipher.seal(JSON.stringify(run))); return run;
+  }
+  private validatePortfolioFreshness(proposal: PortfolioProposal, at: string): void {
+    new PersonalAccountDataSource(this.store, this.ownerId, (s) => this.cipher.open(s)).validateSelection(proposal.selection, proposal.assetId);
+    const snapshot = proposal.dataSnapshot;
+    if (snapshot.cursor !== this.store.accountLedgerCursor(this.ownerId) || Date.parse(at) < Date.parse(snapshot.createdAt) || Date.parse(at) - Date.parse(snapshot.createdAt) > 15 * 60000) throw new DomainError('CONFLICT', 'PortfolioRun stale o ledger modificado; analiza nuevamente');
+    const positions = snapshot.positions.filter((p) => p.quantity !== '0' || p.assetId === proposal.assetId);
+    const increase = proposal.output.action === 'BUY' || proposal.output.action === 'ADD';
+    const relevant = increase ? positions : positions.filter((p) => p.assetId === proposal.assetId && p.accountId === proposal.accountId);
+    if (relevant.some((p) => !p.executableQuote || !p.identityVerified || !p.priceTimestamp || Date.parse(at) - Date.parse(p.priceTimestamp) > 36 * 3600000 || Date.parse(p.priceTimestamp) > Date.parse(at))) throw new DomainError('CONFLICT', 'Precio compatible vigente requerido; EOD no certifica intradía');
+    const values = [...(increase ? snapshot.cash.map((c) => c.value) : []), ...relevant.flatMap((p) => p.value ? [p.value] : [])];
+    if (values.some((v) => v.fxState !== 'READY' || v.convertedMinor === null || v.currency !== v.valuationCurrency && (!v.fxTimestamp || Date.parse(at) - Date.parse(v.fxTimestamp) > 36 * 3600000 || v.fxSource?.includes('PROVIDER')))) throw new DomainError('CONFLICT', 'FX stale/no verificable');
+  }
+  insertPortfolioProposal(raw: unknown) {
+    const proposal = portfolioProposalSchema.parse(raw); this.owner(proposal.userId);
+    if (proposal.status !== 'PENDING') throw new DomainError('VALIDATION_FAILED', 'Solo propuestas pendientes nuevas');
+    const row = this.store.agentRun(this.ownerId, proposal.runId); if (!row) throw new DomainError('NOT_FOUND', 'Run no encontrado');
+    const run = portfolioRunSchema.parse(JSON.parse(this.cipher.open(row.body)));
+    const action = run.validatedOutput.decision?.proposedActions.find((a) => a.assetId === proposal.assetId && a.accountId === proposal.accountId);
+    if (!action || JSON.stringify(action) !== JSON.stringify(proposal.output) || JSON.stringify(run.validatedOutput) !== JSON.stringify(proposal.dataSnapshot) || selectionKey(run.selection) !== selectionKey(proposal.selection)) throw new DomainError('VALIDATION_FAILED', 'Propuesta distinta a su evidencia');
+    this.validatePortfolioFreshness(proposal, proposal.createdAt);
+    this.store.insertAgentProposal(this.ownerId, proposal.id, proposal.runId, proposal.idempotencyKey, proposal.createdAt, proposal.expiresAt, this.cipher.seal(JSON.stringify(proposal))); return proposal;
+  }
+
   insertProposal(raw: unknown): InvestmentProposal {
     const parsed = investmentProposalSchema.safeParse(raw);
     if (!parsed.success) throw new DomainError('VALIDATION_FAILED', 'Propuesta inválida');
@@ -63,31 +94,32 @@ export class AgentEvidenceRepository {
     if (run.state !== 'READY' || JSON.stringify(run.selection) !== JSON.stringify(proposal.selection) || JSON.stringify(run.validatedOutput) !== JSON.stringify(proposal.output) || JSON.stringify(run.inputSnapshot) !== JSON.stringify(proposal.dataSnapshot)) throw new DomainError('VALIDATION_FAILED', 'Propuesta distinta a su evidencia');
     const duplicate = this.store.agentProposalByKey(this.ownerId, proposal.idempotencyKey);
     if (duplicate) {
-      const old = this.decodeProposal(duplicate.body);
+      const old = investmentProposalSchema.parse(JSON.parse(this.cipher.open(duplicate.body)));
       if (JSON.stringify(old) !== JSON.stringify(proposal)) throw new DomainError('CONFLICT', 'Evento ya tiene propuesta');
       return old;
     }
     this.store.insertAgentProposal(this.ownerId, proposal.id, proposal.runId, proposal.idempotencyKey, proposal.createdAt, proposal.expiresAt, this.cipher.seal(JSON.stringify(proposal)));
     return proposal;
   }
-  listProposals(): InvestmentProposal[] {
+  listProposals(): VersionedInvestmentProposal[] {
     return this.store.agentProposals(this.ownerId).map((r) => this.decodeProposal(r.body));
   }
-  decide(id: string, decision: 'ACCEPTED' | 'REJECTED', at: string): InvestmentProposal {
+  decide(id: string, decision: 'ACCEPTED' | 'REJECTED', at: string): VersionedInvestmentProposal {
     const row = this.store.agentProposal(this.ownerId, id);
     if (!row) throw new DomainError('NOT_FOUND', 'Propuesta no encontrada');
     const current = this.decodeProposal(row.body);
     if (current.status === decision) return current;
     if (current.status !== 'PENDING') throw new DomainError('CONFLICT', 'Propuesta ya resuelta');
     if (Date.parse(current.expiresAt) <= Date.parse(at)) throw new DomainError('CONFLICT', 'Propuesta vencida');
-    const parsed = investmentProposalSchema.safeParse({ ...current, status: decision, decisionAt: at });
+    if ('schemaVersion' in current && decision === 'ACCEPTED') this.validatePortfolioFreshness(current, at);
+    const parsed = versionedInvestmentProposalSchema.safeParse({ ...current, status: decision, decisionAt: at });
     if (!parsed.success || Date.parse(at) < Date.parse(current.createdAt)) throw new DomainError('VALIDATION_FAILED', 'Fecha de decisión inválida');
     if (!this.store.decideAgentProposal(this.ownerId, id, decision, at, this.cipher.seal(JSON.stringify(parsed.data)))) throw new DomainError('CONFLICT', 'Propuesta ya resuelta');
     // This changes intention only: never calls InvestmentService or any broker.
     return parsed.data;
   }
-  private decodeProposal(body: string): InvestmentProposal {
-    const proposal = investmentProposalSchema.parse(JSON.parse(this.cipher.open(body)));
+  private decodeProposal(body: string): VersionedInvestmentProposal {
+    const proposal = versionedInvestmentProposalSchema.parse(JSON.parse(this.cipher.open(body)));
     this.owner(proposal.userId);
     return proposal;
   }

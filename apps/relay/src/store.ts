@@ -1407,6 +1407,20 @@ export class RelayStore {
     return this.db.prepare('SELECT body, deleted FROM account_rows WHERE user_id = ? AND tbl = ? AND row_id = ?').get(userId, table, id) as { body: string; deleted: number } | undefined;
   }
 
+  /** Consistent bounded current ledger; cursor is not a historical reconstruction API. */
+  accountPortfolioSnapshot(userId: string): { cursor: number; rows: { tbl: string; row_id: string; body: string; deleted: number }[] } {
+    this.db.exec('BEGIN');
+    try {
+      const cursor = Number((this.db.prepare('SELECT MAX(seq) AS cursor FROM account_rows WHERE user_id = ?').get(userId) as { cursor: number | null }).cursor ?? 0);
+      const rows = this.db.prepare("SELECT tbl, row_id, body, deleted FROM account_rows WHERE user_id = ? AND tbl IN ('accounts','assets','transactions','investmentTransactions','priceSnapshots','exchangeRates','investmentStrategies','investmentTheses','investmentRiskPolicies','profile') ORDER BY seq LIMIT 10001").all(userId) as { tbl: string; row_id: string; body: string; deleted: number }[];
+      if (rows.length > 10000) throw new Error('Portfolio ledger exceeds bounded snapshot; no truncated analytics');
+      this.db.exec('COMMIT'); return { cursor, rows };
+    } catch (error) { this.db.exec('ROLLBACK'); throw error; }
+  }
+  accountLedgerCursor(userId: string): number {
+    return Number((this.db.prepare('SELECT MAX(seq) AS cursor FROM account_rows WHERE user_id = ?').get(userId) as { cursor: number | null }).cursor ?? 0);
+  }
+
   accountAssets(userId: string): { row_id: string; body: string }[] {
     return this.db.prepare("SELECT row_id, body FROM account_rows WHERE user_id = ? AND tbl = 'assets'").all(userId) as { row_id: string; body: string }[];
   }

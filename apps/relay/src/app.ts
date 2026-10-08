@@ -1,6 +1,9 @@
+import { PersonalAccountDataSource } from './agent/account-data-source';
+import { PortfolioOrchestrator } from './agent/portfolio-orchestrator';
+import { portfolioRequestSchema, portfolioProposalRequestSchema, UnconfiguredAgentAIProvider, portfolioRunSchema, selectionKey } from '@siena/domain';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { MarketDataProvider } from '@siena/domain';
-import { ACCOUNT_INTELLIGENCE_CAPABILITY, ACCOUNT_LEGACY_INTELLIGENCE_CAPABILITY, ACCOUNT_INTELLIGENCE_TABLES, ACCOUNT_TABLES, checkAccountRow, formatMoneyLabel, isDomainError, parseMoney, parseShortcutEvent, vaultEnvelopeSchema } from '@siena/domain';
+import { ACCOUNT_INTELLIGENCE_CAPABILITY, ACCOUNT_IDENTITY_CAPABILITY, ACCOUNT_LEGACY_INTELLIGENCE_CAPABILITY, ACCOUNT_INTELLIGENCE_TABLES, ACCOUNT_TABLES, checkAccountRow, formatMoneyLabel, isDomainError, parseMoney, parseShortcutEvent, vaultEnvelopeSchema } from '@siena/domain';
 import { z } from 'zod';
 import type { AiEngine } from './ai';
 import { describeAiFailure, estimateCostUsd } from './ai';
@@ -35,6 +38,7 @@ export interface RelayOptions {
   readonly agentEnabled?: boolean;
   /** Explicit development/test evaluation only; absent in production. */
   readonly research?: ResearchOptions;
+  readonly portfolio?: ResearchOptions;
   readonly store: RelayStore;
   /**
    * Legacy pairing for the owner from before accounts (''/absent: disabled).
@@ -920,6 +924,26 @@ export function createRelay(options: RelayOptions) {
       if (!me || device.space_id) throw new HttpError(403, 'forbidden', 'Agent requiere una cuenta personal');
       if (!limiter.allow(`agent:${me.id}`, 30, 60_000)) throw new HttpError(429, 'rate_limited', 'Demasiadas consultas');
       const evidence = new AgentEvidenceRepository(store, me.id, { seal: sealRow, open: openRow });
+      if (path.startsWith(`${AGENT}/portfolio/`) && method === 'POST') {
+        if (!options.portfolio) throw new HttpError(404, 'not_found', 'Portfolio de evaluación no habilitado');
+        if (!['preview','analyze','history','proposals'].some((n) => path === `${AGENT}/portfolio/${n}`)) throw new HttpError(404, 'not_found', 'No encontrado');
+        const raw = await readJson(req);
+        const controller = new AbortController(); const abort = () => { if (!res.writableEnded) controller.abort(); }; res.once('close', abort);
+        try {
+          const config = me.ai_cloud === 0 || me.ai_blocked === 1 ? { ...options.portfolio, ai: new UnconfiguredAgentAIProvider(), model: null } : options.portfolio;
+          const portfolio = new PortfolioOrchestrator(store, me.id, { seal: sealRow, open: openRow }, config, now);
+          if (path.endsWith('/proposals')) return send(res, 200, { proposal: portfolio.createProposal(parse(portfolioProposalRequestSchema, raw)) });
+          const { selection } = parse(portfolioRequestSchema, raw);
+          if (path.endsWith('/history')) {
+            new PersonalAccountDataSource(store, me.id, openRow).validateSelection(selection);
+            const reports = store.agentRecentRuns(me.id).flatMap((row) => { const run = portfolioRunSchema.safeParse(JSON.parse(openRow(row.body))); return run.success && run.data.userId === me.id && selectionKey(run.data.selection) === selectionKey(selection) ? [run.data.validatedOutput] : []; }).slice(0, 10);
+            return send(res, 200, { reports });
+          }
+          if (path.endsWith('/analyze') && !limiter.allow(`portfolio-ai:${me.id}`, 3, 60000)) throw new HttpError(429, 'rate_limited', 'Demasiados análisis');
+          return send(res, 200, { report: await portfolio.portfolio(selection, path.endsWith('/analyze'), controller.signal) });
+        } catch (error) { if (isDomainError(error)) throw new HttpError(error.code === 'CONFLICT' ? 409 : error.code === 'NOT_FOUND' ? 404 : error.code === 'FORBIDDEN' ? 403 : 400, error.code.toLowerCase(), error.message); throw error; }
+        finally { res.off('close', abort); }
+      }
       if (path.startsWith(`${AGENT}/research/`) && method === 'POST') {
         if (!options.research) throw new HttpError(404, 'not_found', 'Research de evaluación no habilitado');
         if (!['preview', 'analyze', 'history'].some((name) => path === `${AGENT}/research/${name}`)) throw new HttpError(404, 'not_found', 'No encontrado');
@@ -939,7 +963,7 @@ export function createRelay(options: RelayOptions) {
           throw error;
         }
       }
-      if (path === `${AGENT}/proposals` && method === 'GET') return send(res, 200, { proposals: evidence.listProposals() });
+      if (path === `${AGENT}/proposals` && method === 'GET') return send(res, 200, { proposals: evidence.listProposals().filter((p) => url.searchParams.get('schemaVersion') === '3' || !('schemaVersion' in p)) });
       const match = /^\/api\/agent\/v1\/proposals\/([A-Za-z0-9_-]{1,64})\/decision$/.exec(path);
       if (match && method === 'POST') {
         const b = parse(z.object({ decision: z.enum(['ACCEPTED', 'REJECTED']) }).strict(), await readJson(req));
@@ -1388,7 +1412,7 @@ export function createRelay(options: RelayOptions) {
       if (!device.user_id || device.space_id) throw new HttpError(403, 'forbidden', 'Inicia sesión con tu cuenta para guardar tus datos en el servidor');
       if (!limiter.allow(`data:${device.id}`, limits.syncPerDeviceMinute * 3, 60_000)) throw new HttpError(429, 'rate_limited', 'Demasiadas sincronizaciones seguidas');
       const userId = device.user_id;
-      if (path === `${DATA}/status` && method === 'GET') return send(res, 200, { ...store.accountRowsStatus(userId), supportedTables: ACCOUNT_TABLES, supportedCapabilities: [ACCOUNT_LEGACY_INTELLIGENCE_CAPABILITY, ACCOUNT_INTELLIGENCE_CAPABILITY] });
+      if (path === `${DATA}/status` && method === 'GET') return send(res, 200, { ...store.accountRowsStatus(userId), supportedTables: ACCOUNT_TABLES, supportedCapabilities: [ACCOUNT_LEGACY_INTELLIGENCE_CAPABILITY, ACCOUNT_IDENTITY_CAPABILITY, ACCOUNT_INTELLIGENCE_CAPABILITY] });
       if (path === `${DATA}/rows` && method === 'GET') {
         const since = Number(url.searchParams.get('since') ?? '0');
         if (!Number.isInteger(since) || since < 0) throw new HttpError(400, 'invalid_payload', 'Cursor inválido');
@@ -1396,16 +1420,17 @@ export function createRelay(options: RelayOptions) {
         const more = page.length > DATA_PAGE;
         // Old clients cannot decode new tables. Advance over hidden rows without exposing them.
         const capability = url.searchParams.get('capability');
-        const includeIdentity = capability === ACCOUNT_INTELLIGENCE_CAPABILITY;
+        const includePortfolio = capability === ACCOUNT_INTELLIGENCE_CAPABILITY;
+        const includeIdentity = includePortfolio || capability === ACCOUNT_IDENTITY_CAPABILITY;
         const includeIntelligence = includeIdentity || capability === ACCOUNT_LEGACY_INTELLIGENCE_CAPABILITY;
         // Older databases cannot represent multi-listing identity or dependent rows.
         const hiddenAssets = new Set(includeIdentity ? [] : store.accountAssets(userId).filter((r) => hasIdentity(JSON.parse(openRow(r.body)))).map((r) => r.row_id));
-        const rows = page.slice(0, DATA_PAGE).filter((r) => includeIntelligence || !ACCOUNT_INTELLIGENCE_TABLES.includes(r.tbl)).map((r) => ({
+        const rows = page.slice(0, DATA_PAGE).filter((r) => (includeIntelligence || !ACCOUNT_INTELLIGENCE_TABLES.includes(r.tbl)) && (includePortfolio || r.tbl !== 'investmentRiskPolicies')).map((r) => ({
           table: r.tbl,
           id: r.row_id,
           updatedAt: r.updated_at,
           deleted: r.deleted === 1,
-          row: JSON.parse(openRow(r.body)) as unknown,
+          row: (() => { const row = JSON.parse(openRow(r.body)) as Record<string, unknown>; if (!includePortfolio && r.tbl === 'investmentStrategies') delete row.targetAllocationBps; if (!includePortfolio && r.tbl === 'exchangeRates') delete row.baseCurrency; return row; })(),
         }));
         const compatibleRows = rows.filter((r) => {
           const row = r.row as { assetId?: string };
@@ -1415,10 +1440,13 @@ export function createRelay(options: RelayOptions) {
       }
       if (path === `${DATA}/rows` && method === 'POST') {
         const body = parse(dataPushBody, await readJson(req, DATA_MAX_BODY));
-        if (body.rows.some((r) => ACCOUNT_INTELLIGENCE_TABLES.includes(r.table)) && body.capability !== ACCOUNT_INTELLIGENCE_CAPABILITY && body.capability !== ACCOUNT_LEGACY_INTELLIGENCE_CAPABILITY) throw new HttpError(400, 'invalid_payload', 'Falta la capacidad de sincronización de Intelligence');
+        if (body.rows.some((r) => ACCOUNT_INTELLIGENCE_TABLES.includes(r.table)) && body.capability !== ACCOUNT_INTELLIGENCE_CAPABILITY && body.capability !== ACCOUNT_IDENTITY_CAPABILITY && body.capability !== ACCOUNT_LEGACY_INTELLIGENCE_CAPABILITY) throw new HttpError(400, 'invalid_payload', 'Falta la capacidad de sincronización de Intelligence');
+        if (body.rows.some((r) => r.table === 'investmentRiskPolicies') && body.capability !== ACCOUNT_INTELLIGENCE_CAPABILITY) throw new HttpError(426, 'upgrade_required', 'Política portfolio requiere sync v3');
         const prepared = body.rows.map((r) => {
+          if (r.table === 'investmentStrategies' && body.capability !== ACCOUNT_INTELLIGENCE_CAPABILITY) { const old = store.accountRow(userId, r.table, r.id); if (old && (JSON.parse(openRow(old.body)) as { targetAllocationBps?: number | null }).targetAllocationBps != null) throw new HttpError(426, 'upgrade_required', 'Asignación objetivo requiere sync v3'); }
+          if (r.table === 'exchangeRates' && body.capability !== ACCOUNT_INTELLIGENCE_CAPABILITY) { const old = store.accountRow(userId, r.table, r.id); if (old && (JSON.parse(openRow(old.body)) as { baseCurrency?: string | null }).baseCurrency) throw new HttpError(426, 'upgrade_required', 'Base FX verificada requiere sync v3'); }
           const incomingIdentity = r.table === 'assets' && hasIdentity(r.row);
-          if (incomingIdentity && body.capability !== ACCOUNT_INTELLIGENCE_CAPABILITY) throw new HttpError(426, 'upgrade_required', 'Identidad de activos requiere sync v2');
+          if (incomingIdentity && body.capability !== ACCOUNT_INTELLIGENCE_CAPABILITY && body.capability !== ACCOUNT_IDENTITY_CAPABILITY) throw new HttpError(426, 'upgrade_required', 'Identidad de activos requiere sync v2');
           if (r.table === 'assets' && !incomingIdentity) {
             const existing = store.accountRow(userId, 'assets', r.id);
             if (existing && hasIdentity(JSON.parse(openRow(existing.body)))) throw new HttpError(426, 'upgrade_required', 'No se puede eliminar identidad desde cliente legacy');

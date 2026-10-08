@@ -1,3 +1,4 @@
+import type { PortfolioInput, BackupData } from '@siena/domain';
 import type { Account, Asset } from '@siena/domain';
 import { BACKUP_ROW_SCHEMAS, brokerageSelectionSchema, DomainError, fromWire } from '@siena/domain';
 import type { z } from 'zod';
@@ -28,6 +29,27 @@ export class PersonalAccountDataSource {
       });
     };
     return { strategies: read('investmentStrategies'), theses: read('investmentTheses') };
+  }
+  portfolioInput(selection: z.infer<typeof brokerageSelectionSchema>, id: string, at: string): PortfolioInput {
+    this.validateSelection(selection);
+    const snapshot = this.store.accountPortfolioSnapshot(this.ownerId);
+    const data: Record<string, unknown[]> = {};
+    let baseCurrency: string | null = null;
+    for (const row of snapshot.rows) {
+      const raw = fromWire(JSON.parse(this.open(row.body)));
+      if (row.tbl === 'profile') { const p = raw as { id?: string; baseCurrency?: string }; if (!row.deleted && p.id === 'profile' && p.baseCurrency) baseCurrency = p.baseCurrency; continue; }
+      const key = row.tbl as keyof typeof BACKUP_ROW_SCHEMAS;
+      const schema = BACKUP_ROW_SCHEMAS[key];
+      if (!schema) throw new DomainError('VALIDATION_FAILED', 'Tabla portfolio desconocida');
+      const parsed = schema.safeParse(raw);
+      if (!parsed.success) throw new DomainError('VALIDATION_FAILED', 'Ledger portfolio inválido');
+      const value = parsed.data as { id: string; workspaceId: string; deletedAt: string | null };
+      if (value.id !== row.row_id || (value.deletedAt !== null) !== !!row.deleted) throw new DomainError('VALIDATION_FAILED', 'Metadata de sync inconsistente');
+      if (value.workspaceId === selection.workspaceId) (data[row.tbl] ??= []).push(value);
+    }
+    if (!baseCurrency) throw new DomainError('VALIDATION_FAILED', 'Perfil FX no sincronizado');
+    const list = <K extends keyof BackupData>(key: K) => (data[key] ?? []) as unknown as BackupData[K];
+    return { selection, id, at, cursor: snapshot.cursor, fx: { baseCurrency, rates: list('exchangeRates') }, accounts: list('accounts'), transactions: list('transactions'), investmentTransactions: list('investmentTransactions'), assets: list('assets'), snapshots: list('priceSnapshots'), strategies: list('investmentStrategies'), theses: list('investmentTheses'), policies: list('investmentRiskPolicies') };
   }
   validateSelection(selection: z.infer<typeof brokerageSelectionSchema>, assetId?: string): { accounts: Account[]; asset: Asset | null } {
     const input = brokerageSelectionSchema.parse(selection);
