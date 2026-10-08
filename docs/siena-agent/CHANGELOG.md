@@ -1,5 +1,19 @@
 # Siena Agent Changelog
 
+## 2026-10-08 — Codex — Phase 3 Portfolio Intelligence TESTED
+
+- Implemented personal explicit account/base-currency selection without persistent Portfolio; deterministic FIFO/cash/NAV/exposures, verified underlying grouping and explicit partial coverage.
+- Added editable DEFAULT_POLICY / USER_CONFIGURED, risk/headroom/sizing/aggregate decision guards; no guessed targets/confidence, no execution or automatic thesis changes. Accounting cash remains distinct from settled buying power.
+- Added migration 16 (risk policies, optional strategy target and FX base), atomic backup/restore and sync v3 compatibility. Migrations 1–15 unchanged. Corrected existing cross-currency conversion to round once; JPY/USD/MXN regression tests pass.
+- Added explicit bounded portfolio reasoning, v3 audit evidence and proposal intention with fresh quotes/FX, snapshot/ledger revalidation, idempotence and owner isolation. Legacy Agent/Research/quick-entry compatibility retained.
+- Added Investments → Intelligence → Portfolio, policy editor, availability/provenance, Research navigation and explicit AI/proposal actions. Opening/navigation consumes zero tokens.
+- Final PASS: pnpm check — 547 tests (domain 280, SQLite 66, relay 201), lint/typecheck; relay build; web export. Includes migration compatibility/rollback, backup/sync, authorization/isolation, risk/decision and multicurrency scenarios. No disabled/skipped tests.
+- Chromium 151 local browser flow passed: explicit accounts, accounting cash, DEFAULT_POLICY → USER_CONFIGURED persistence, Research link and zero automatic AI calls. Native/connected live workflows unrun. Initial harness forced reload before deferred IndexedDB flush; corrected test timing without app persistence changes.
+- Keys absent: FMP live profile/EOD and AI live NOT VALIDATED. Runtime retains unavailable/degraded mode; Basic only, no premium or fixture recommendations. Commercial rights remain UNVERIFIED.
+- Implementation commits: 4759b69 (FX), 0d1cfed (contracts/engines), 773c5aa (risk/currency tests), 5693fc1 (persistence/recovery), 89a230d (relay/evidence), 9630813 (UI/browser).
+- Updated all eleven continuity documents; master unchanged. Small descriptive commits; no dependency/provider/subscription, production migration, push, PR or deploy. Stop before Phase 4.
+- Temporary evidence: /tmp/siena-phase3-check.log, /tmp/siena-phase3-relay-build.log, /tmp/siena-phase3-web-export.log, /tmp/siena-phase3-browser-final.log.
+
 ## 2026-10-07 — Codex — Phase 1 start
 
 Branch: feat/siena-agent-phase-1. Starting commit: f3d77fa.

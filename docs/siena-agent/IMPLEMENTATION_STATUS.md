@@ -1,23 +1,24 @@
 # Siena Agent Implementation Status
 
-Last updated: 2026-10-07 (America/Mexico_City)
-Current phase: Phase 2 — Research (TESTED / COMPLETED within approved development/testing scope)
+Last updated: 2026-10-08 (America/Mexico_City)
+Current phase: Phase 3 — Portfolio Intelligence — TESTED / COMPLETED within approved development/testing scope.
 Branch: feat/siena-agent-phase-1
 
 | Component | Status | Evidence |
 |---|---|---|
-| Phase 1 Foundation | TESTED | Previous 467-test closure; identity, persistence, sync v2 and legacy contracts retained |
-| Research contracts / provenance | TESTED | research-schemas.ts; LIVE_DATA / CACHED_LIVE_DATA / MOCK_TEST_DATA / UNAVAILABLE; per-section READY/PARTIAL/UNAVAILABLE/STALE |
-| Fundamental Engine | TESTED (FIXTURES) | Provider-independent normalized financials, annual/TTM, growth, margins, cash/debt, valuation, ROE/ROIC, guidance, surprises and peer medians |
-| Technical integration | TESTED (FIXTURES) | research-analysis.ts; technical-v1 unchanged; incompatible EOD/unadjusted input rejected |
-| Authorized context / orchestrator | TESTED (MOCK) | PersonalAccountDataSource; compact context, explicit stockAnalysis, no portfolio decisions |
-| Structured Research AI / audit | TESTED (MOCK) | Versioned prompt, Zod, critical-data policy, owner-scoped encrypted research runs, 15-minute compatible reasoning cache |
-| Research endpoints | TESTED | Authenticated preview/analyze/history; evaluation flags; isolation/strict request tests |
-| Research UI | TESTED (TYPECHECK / WEB EXPORT) | Investments → Intelligence → Research → assetId; local fallback, explicit brokerage selection, no automatic AI; browser/native runtime unrun |
-| Live FMP / AI | PENDING | Both FMP key names and Agent AI key/model absent; no authenticated provider calls |
-| Final checks | PASS | 500 tests: domain 251, SQLite 62, relay 187; lint/typecheck; relay build; web export; migration compatibility and isolation |
-| Phase 3–8 | NOT_STARTED | Not authorized |
+| Phase 1 Foundation | TESTED | Legacy identity, FIFO, money, strategy/thesis, Agent and quick-entry compatibility retained |
+| Phase 2 Research | TESTED | Asset research remains separate; no relaxation of Technical Engine or runtime fixture fallback |
+| Portfolio contracts / analytics | TESTED | Explicit personal workspace + BROKERAGE accounts + analysis currency; exact money, FIFO, accounting cash, complete NAV versus subtotal, exposures and verified underlying grouping |
+| Risk / sizing / decisions | TESTED | DEFAULT_POLICY / USER_CONFIGURED, deterministic headroom, explicit target, strict candidates, aggregate constraints, stale and unknown guards |
+| Persistence / recovery | TESTED | Additive migration 16, risk policies, optional strategy target / FX base; backup/restore, rollback and sync v3 with v2/v1 compatibility guards |
+| Relay / audit / proposals | TESTED (MOCK AI) | Authorized snapshot, compact explicit reasoning, versioned v3 evidence, idempotent proposal intent; acceptance never edits ledger/thesis or executes orders |
+| Portfolio UI | TESTED (WEB BROWSER) | Investments → Intelligence → Portfolio; selection, accounting cash, policy editing/persistence, Research navigation and zero automatic AI requests |
+| Live FMP / AI | PENDING | FMP_API_KEY / SIENA_MARKET_FMP_KEY and SIENA_AGENT_AI_KEY / MODEL absent; no authenticated provider requests |
+| Final validation | PASS | 547 tests: domain 280, SQLite 66, relay 201; lint, typecheck, relay build, web export and Chromium browser flow |
+| Phase 4–8 | NOT_STARTED | Stop after Phase 3 |
 
-Completion applies to development/testing, not live certification or commercial licensing. Basic enables only profile/EOD; full adjusted OHLCV, fundamentals, earnings/news/estimates remain unavailable at runtime. Fixtures never fill visible live gaps. NO_RECOMMENDATION is expected with missing critical evidence. No provider, subscription, dependency or migration added; no deploy/push/PR.
+Migration compatibility/rollback, backup/sync, authorization/isolation, decision/risk, combined exposure and USD/MXN/SIC scenarios are included in these suites. No tests disabled/skipped. Mobile unit script has no tests; browser validation does not certify native or connected live AI/provider workflows.
 
-Final evidence: /tmp/siena-phase2-completion-check.log, /tmp/siena-phase2-final-relay-build.log, /tmp/siena-phase2-final-web-export.log (temporary). Migration compatibility/backup tests ran in storage-sqlite agent-persistence/sqlite-store and domain agent-persistence; authorization/isolation in domain access/persistence and relay research/agent-foundation/account-sync suites. No tests disabled/skipped. Mobile test script has no unit tests; typecheck/export passed, Playwright Chromium executable absent, native/browser runtime unrun. Phase 3 remains NOT_STARTED.
+Evidence (temporary): /tmp/siena-phase3-check.log, /tmp/siena-phase3-relay-build.log, /tmp/siena-phase3-web-export.log, /tmp/siena-phase3-browser-final.log. Browser screenshots: /tmp/siena-phase3-browser-final/.
+
+TESTED means development implementation and deterministic/mocked paths, not live integration or commercial certification. FMP Basic only; premium inputs unavailable, fixtures tests only. No new provider, dependency, subscription, push, PR, production migration or deployment. Master spec unchanged.

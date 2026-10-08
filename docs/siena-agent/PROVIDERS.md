@@ -1,6 +1,6 @@
 # Siena Agent Providers
 
-Actualizado: 2026-10-07 (America/Mexico_City)
+Actualizado: 2026-10-08 (America/Mexico_City)
 Estado: FMP Basic seleccionado únicamente para desarrollo/testing (ADR-010). Provider comercial PENDING_APPROVAL; ningún plan contratado. Adapter de evaluación implementado y probado con mocks; sin validación live.
 
 ## Presupuesto y prioridades aprobados
@@ -155,3 +155,9 @@ Anthropic Agent transport separado implementado con SDK existente: SIENA_AGENT_A
 FMP Basic remains the only market provider. PROFILE/EOD_HISTORY can feed authenticated development preview; no capability upgrades, premium probes, fixtures fallback or new provider. Full adjusted OHLCV, financials, earnings/news/estimates remain UNAVAILABLE. Normal clients reject MOCK_TEST_DATA; live/cache retrieval provenance is explicit and does not mean intraday real time. Technical integration refuses incompatible Basic EOD. Fundamental Engine operates only on normalized inputs in tests until an approved capable source exists.
 Research requires SIENA_AGENT_ENABLED=1 + SIENA_AGENT_RESEARCH_MODE=development, blocked by production factory. Market mode separately required. SIENA_AGENT_AI_KEY/MODEL optional for explicit analyze; opening never reasons. Anthropic transport mock-tested, not live-certified. Successful compatible explanations cache up to 15min; all caching remains isolated evaluation policy, not licensed commercial retention.
 Presence checks 2026-10-07: FMP_API_KEY, SIENA_MARKET_FMP_KEY, SIENA_AGENT_AI_KEY, SIENA_AGENT_AI_MODEL absent. No live authenticated provider requests, paid calls or subscriptions. Live FMP profile/EOD and AI token-count/structured output remain PENDING, independently from mock-tested Phase 2 completion. Public pricing/coverage/cache/SaaS matrix remains UNVERIFIED.
+
+## Phase 3 — consumo y límites reales
+FMP Basic sigue siendo el único adapter de evaluación, sin planes pagados ni providers nuevos. Portfolio preview/analyze no consultan vendors: reutilizan histórico EOD de Research ya auditado y quotes compatibles con assetId/listing/moneda. Para recuperar y guardar evidencia EOD nueva, usar el flujo Research existente; el análisis de Portfolio no hace refresh silencioso. Sin esa evidencia, los precios locales/legacy se muestran como referencias parciales, sin sizing accionable.
+FMP Basic no aporta sector/industry normalizado al contrato actual ni fundamentos/earnings/news/estimates/adjusted OHLCV. No rellenar con fixtures. Turnover EOD puede estimarse con >=20 observaciones de precio/volumen compatibles; es PARTIAL, no spread/depth/intraday certification. No cambios al Technical Engine.
+FX reutiliza tasas ya guardadas en Siena, sin añadir un proveedor. Las tasas nuevas conservan base explícita; legacy null se muestra parcial, provider genérico no certifica origen para propuestas. US convertido a MXN no es quote local SIC. Preview conserva política EOD/FX de 4 días calendario; propuestas usan <=36h de timestamp verificable y snapshot <=15min, sin calendario de sesión ni afirmación intradía.
+2026-10-08: FMP_API_KEY y SIENA_MARKET_FMP_KEY ausentes; SIENA_AGENT_AI_KEY/MODEL ausentes. Live FMP y AI NOT VALIDATED; no llamadas autenticadas, cuota consumida ni keys expuestas. Los tests de transport/evidencia continúan con fixtures/mocks exclusivamente en suites. Licencia/cobertura/precios comerciales permanecen UNVERIFIED y no bloquean el cierre de desarrollo; no autorizan display SaaS comercial.
