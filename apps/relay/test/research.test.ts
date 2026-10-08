@@ -1,3 +1,4 @@
+import { setAiPaused } from '../src/ai-quota';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -110,6 +111,14 @@ describe('Research evaluation', () => {
     const ai: AgentAIProvider = { id: 'test-ai', generateStructured: vi.fn(() => Promise.reject(new AgentProviderError('RATE_LIMITED', 'test-ai'))) };
     const s = await setup({ ai, fail: true }); const r = await s.agent.research(s.selection, s.assetId, true);
     expect(r.aiReason).toBe('RATE_LIMITED'); expect(r.sections.history.meta.origin).toBe('UNAVAILABLE'); expect(JSON.stringify(r)).not.toContain('test-key');
+  });
+  it.each(['opt-out','blocked','paused'])('Research respects common AI control %s while preview remains available', async reason => {
+    const ai=mockAI(),s=await setup({ai});
+    if(reason==='opt-out')s.store.updateUser('alice',{aiCloud:false});
+    if(reason==='blocked')s.store.updateUser('alice',{aiBlocked:true});
+    if(reason==='paused')setAiPaused(s.store,true,AT);
+    expect((await s.call('preview')).status).toBe(200);
+    const analyzed=await s.call('analyze');expect(analyzed.status).toBe(200);expect(analyzed.body.report?.aiState).toBe('UNAVAILABLE');expect(ai.generateStructured).not.toHaveBeenCalled();
   });
   it('authorization fails before any market or AI call for foreign owner/workspace/account', async () => {
     const s = await setup({ ai: mockAI() });

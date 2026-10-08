@@ -1,3 +1,4 @@
+import { enforceAgentAI } from './agent/ai-enforcement';
 import { MonitoringOrchestrator } from './agent/monitoring-orchestrator';
 import { monitoringCommitSchema,monitoringRuleSchema,ACCOUNT_SCOUT_CAPABILITY } from '@siena/domain';
 import { OpportunityScoutOrchestrator,scoutActionSchema } from './agent/scout-orchestrator';
@@ -9,7 +10,7 @@ import { thesisReviewRequestSchema, investmentStrategyRowSchema } from '@siena/d
 import { commitThesisRevision, thesisRelayCommitSchema } from './agent/thesis-commit';
 import { PersonalAccountDataSource } from './agent/account-data-source';
 import { PortfolioOrchestrator } from './agent/portfolio-orchestrator';
-import { portfolioRequestSchema, portfolioProposalRequestSchema, UnconfiguredAgentAIProvider, portfolioRunSchema, selectionKey } from '@siena/domain';
+import { portfolioRequestSchema, portfolioProposalRequestSchema, portfolioRunSchema, selectionKey } from '@siena/domain';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { MarketDataProvider } from '@siena/domain';
 import { ACCOUNT_INTELLIGENCE_CAPABILITY, ACCOUNT_THESIS_CAPABILITY, ACCOUNT_PORTFOLIO_CAPABILITY, ACCOUNT_IDENTITY_CAPABILITY, ACCOUNT_LEGACY_INTELLIGENCE_CAPABILITY, ACCOUNT_INTELLIGENCE_TABLES, ACCOUNT_TABLES, checkAccountRow, formatMoneyLabel, isDomainError, parseMoney, parseShortcutEvent, vaultEnvelopeSchema } from '@siena/domain';
@@ -939,7 +940,7 @@ export function createRelay(options: RelayOptions) {
       const evidence = new AgentEvidenceRepository(store, me.id, { seal: sealRow, open: openRow });
       if(path.startsWith(`${AGENT}/monitoring/`)&&method==='POST'){
         if(!options.monitoring)throw new HttpError(404,'not_found','Monitoring no habilitado');
-        const config=me.ai_cloud===0||me.ai_blocked===1?{...options.monitoring,ai:new UnconfiguredAgentAIProvider(),model:null}:options.monitoring;
+        const config=enforceAgentAI(options.monitoring, store, me.id);
         const agent=new MonitoringOrchestrator(store,me.id,{seal:sealRow,open:openRow},config,now,options.timeZone);
         try {
           if(path.endsWith('/rules')){parse(z.object({}).strict(),await readJson(req));return send(res,200,{rules:agent.list(),preferences:store.monitoring.preferences(me.id)});}
@@ -955,7 +956,7 @@ export function createRelay(options: RelayOptions) {
       }
       if(path.startsWith(`${AGENT}/opportunities/`)&&method==='POST'){
         if(!options.scout)throw new HttpError(404,'not_found','Scout no habilitado');
-        const config=me.ai_cloud===0||me.ai_blocked===1?{...options.scout,ai:new UnconfiguredAgentAIProvider(),model:null}:options.scout;
+        const config=enforceAgentAI(options.scout, store, me.id);
         const scout=new OpportunityScoutOrchestrator(store,me.id,{seal:sealRow,open:openRow},config,now);
         const controller=new AbortController();const aborted=()=>controller.abort(),closed=()=>{if(!res.writableEnded)controller.abort();};req.once('aborted',aborted);res.once('close',closed);
         try {
@@ -969,7 +970,7 @@ export function createRelay(options: RelayOptions) {
         if (!options.thesis) throw new HttpError(404,'not_found','Research temático no habilitado');
         const input=parse(thematicRequestSchema,await readJson(req)), useAI=path.endsWith('/analyze');
         if(useAI&&!limiter.allow(`thematic-ai:${me.id}`,3,60000))throw new HttpError(429,'rate_limited','Demasiados análisis');
-        const config=me.ai_cloud===0||me.ai_blocked===1?{...options.thesis,ai:new UnconfiguredAgentAIProvider(),model:null}:options.thesis;
+        const config=enforceAgentAI(options.thesis, store, me.id);
         const controller=new AbortController(),abort=()=>{if(!res.writableEnded)controller.abort();};res.once('close',abort);
         try{return send(res,200,{report:await new ThematicOrchestrator(store,me.id,{seal:sealRow,open:openRow},config,now,options.thesisBudget).analyze(input,useAI,controller.signal)});}
         catch(e){if(isDomainError(e))throw new HttpError(e.code==='FORBIDDEN'?403:e.code==='NOT_FOUND'?404:400,e.code,e.message);throw e;}
@@ -977,7 +978,7 @@ export function createRelay(options: RelayOptions) {
       }
       if (path.startsWith(`${AGENT}/thesis/`) && path !== `${AGENT}/thesis/commit` && method === 'POST') {
         if (!options.thesis) throw new HttpError(404,'not_found','No encontrado');
-        const config=me.ai_cloud===0||me.ai_blocked===1?{...options.thesis,ai:new UnconfiguredAgentAIProvider(),model:null}:options.thesis;
+        const config=enforceAgentAI(options.thesis, store, me.id);
         const agent=new ThesisOrchestrator(store,me.id,{seal:sealRow,open:openRow},config,now,options.thesisBudget);
         const controller=new AbortController(); const abort=()=>{if(!res.writableEnded)controller.abort();}; res.once('close',abort);
         try {
@@ -1009,7 +1010,7 @@ export function createRelay(options: RelayOptions) {
         const raw = await readJson(req);
         const controller = new AbortController(); const abort = () => { if (!res.writableEnded) controller.abort(); }; res.once('close', abort);
         try {
-          const config = me.ai_cloud === 0 || me.ai_blocked === 1 ? { ...options.portfolio, ai: new UnconfiguredAgentAIProvider(), model: null } : options.portfolio;
+          const config = enforceAgentAI(options.portfolio, store, me.id);
           const portfolio = new PortfolioOrchestrator(store, me.id, { seal: sealRow, open: openRow }, config, now);
           if (path.endsWith('/proposals')) return send(res, 200, { proposal: portfolio.createProposal(parse(portfolioProposalRequestSchema, raw)) });
           const { selection } = parse(portfolioRequestSchema, raw);
@@ -1034,7 +1035,7 @@ export function createRelay(options: RelayOptions) {
           const abort = () => { if (!res.writableEnded) controller.abort(); };
           res.once('close', abort);
           try {
-            const agent = new SienaAgentOrchestrator(store, me.id, { seal: sealRow, open: openRow }, options.research, now);
+            const agent = new SienaAgentOrchestrator(store, me.id, { seal: sealRow, open: openRow }, enforceAgentAI(options.research, store, me.id), now);
             return send(res, 200, { report: await agent.research(input.selection, input.assetId, path.endsWith('/analyze'), controller.signal) });
           } finally { res.off('close', abort); }
         } catch (error) {
