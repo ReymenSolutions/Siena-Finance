@@ -57,7 +57,7 @@ export default function Portfolio() {
   if (error) return <Screen back title="Portfolio"><Banner tone="warning">{errorMessage(error)}</Banner></Screen>;
   if (!data || data.key !== key) return <Screen back title="Portfolio"><Loading /></Screen>;
   const brokers = data.snapshot.accounts.filter((a) => a.type === 'BROKERAGE' && a.deletedAt === null && a.archivedAt === null);
-  return <Screen back title="Portfolio Intelligence">
+  return <Screen back title="Portfolio Intelligence"><Button label="Crear alerta" onPress={()=>router.push('/investment/monitoring/edit')}/>
     <Banner>Desarrollo/testing · Abrir consume 0 tokens AI. ACCOUNTING_CASH es cash contable, no saldo certificado, SETTLED_CASH ni BUYING_POWER.</Banner>
     <SectionTitle title="Cuentas BROKERAGE" /><ChipGroup>{brokers.map((a) => <Chip key={a.id} label={`${a.name} · ${a.currency}`} selected={accounts.includes(a.id)} onPress={() => setAccounts((v) => v.includes(a.id) ? v.filter((id) => id !== a.id) : [...v, a.id])} />)}</ChipGroup>
     <SectionTitle title="Moneda de valoración" /><ChipGroup>{[...new Set([session.workspace.baseCurrency, 'USD','MXN'])].map((c) => <Chip key={c} label={c} selected={base === c} onPress={() => setBase(c)} />)}</ChipGroup>

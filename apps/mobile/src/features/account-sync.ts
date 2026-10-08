@@ -137,7 +137,8 @@ async function push(rows: readonly AccountRow[]): Promise<void> {
   }
   const managed = rows.filter((r)=>r.table==='investmentTheses' && !!(r.row as {thesisDetails?:unknown}).thesisDetails);
   const revisions=rows.filter((r)=>r.table==='investmentThesisRevisions').map((r)=>fromWire(r.row) as InvestmentThesisRevision).sort((a,b)=>a.revisionNumber-b.revisionNumber);
-  const ordinary=rows.filter((r)=>r.table!=='investmentThesisRevisions'&&!managed.includes(r)).map((r)=>{if(r.table==='investmentStrategies'){const row={...(r.row as Record<string,unknown>)};delete row.effectiveThesisId;return {...r,row};}return r;});
+  const monitoring=rows.filter(r=>r.table==='monitoringRules');
+  const ordinary=rows.filter((r)=>r.table!=='monitoringRules'&&r.table!=='investmentThesisRevisions'&&!managed.includes(r)).map((r)=>{if(r.table==='investmentStrategies'){const row={...(r.row as Record<string,unknown>)};delete row.effectiveThesisId;return {...r,row};}return r;});
   for(let i=0;i<ordinary.length;i+=CHUNK)await dataCall('/rows',{method:'POST',body:{rows:ordinary.slice(i,i+CHUNK),capability:ACCOUNT_INTELLIGENCE_CAPABILITY}});
   for(const revision of revisions){
     const stored=managed.find((r)=>r.id===revision.thesisId);if(!stored)throw new Error('Revisión sin tesis; sincroniza snapshot completo');
@@ -148,6 +149,7 @@ async function push(rows: readonly AccountRow[]): Promise<void> {
     await agentCall('/thesis/commit',{selection:{workspaceId:current.workspaceId,accountIds,baseCurrency:current.currency},expectedHeadRevisionId:revision.parentRevisionId,thesis,revision,reactivate:revision.reactivation===true});
   }
   for(const row of rows.filter((r)=>r.table==='investmentStrategies'))await dataCall('/rows',{method:'POST',body:{rows:[row],capability:ACCOUNT_INTELLIGENCE_CAPABILITY}});
+for(const item of monitoring){const rule=item.row as {version:number};await agentCall('/monitoring/commit',{rule:item.row,expectedVersion:rule.version-1});}
 
 }
 

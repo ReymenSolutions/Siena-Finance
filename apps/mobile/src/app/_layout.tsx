@@ -1,3 +1,4 @@
+import { MonitoringForeground } from '../features/monitoring-foreground';
 import "../polyfills";
 import { Redirect, Stack, usePathname } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -125,6 +126,7 @@ function Gate() {
         <NotificationPopups />
         <OfflineBar />
         <InboxSync />
+        <MonitoringForeground />
         <SyncAgent />
         <AccountSyncAgent />
         <AutoPostAgent />

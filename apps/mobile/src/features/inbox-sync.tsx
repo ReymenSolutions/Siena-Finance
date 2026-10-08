@@ -12,6 +12,7 @@ const EVERY_MS = 60_000;
 /** siena://review/event/<id> → /review/event/<id> (only our own routes). */
 function routeFromUrl(url: unknown): string | null {
   if (typeof url !== 'string') return null;
+  const monitoring=/^siena:\/\/(investment\/monitoring\/event\/[A-Za-z0-9._:-]{1,64})$/.exec(url);if(monitoring)return `/${monitoring[1]}`;
   const m = /^siena:\/\/(review\/(?:event\/)?[A-Za-z0-9._:-]{1,100})$/.exec(url);
   return m ? `/${m[1]}` : null;
 }

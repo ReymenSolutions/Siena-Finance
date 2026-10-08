@@ -67,6 +67,7 @@ export default function AssetResearch() {
   const displayMetric = (value: number | null) => value === null ? 'No disponible' : value.toFixed(2);
 
   return <Screen back title={`${asset.symbol} · Research`}>
+    <Button label="Crear alerta" onPress={()=>router.push({pathname:'/investment/monitoring/edit',params:{assetId}})}/>
     <Button label="Crear Investment Thesis" onPress={()=>router.push({pathname:"/investment/thesis/edit",params:{assetId}})}/>
     {local.theses.map((t)=><Button key={t.id} label={`Tesis ${t.thesisDetails?.content.lifecycleStatus??t.status}`} onPress={()=>router.push({pathname:"/investment/thesis/[thesisId]",params:{thesisId:t.id}})}/>)}
     <Button label="Investment Thesis" onPress={()=>router.push('/investment/thesis')}/><Banner>Evaluación de desarrollo · Asset Research. No calcula capital, allocation ni tamaño de posición.</Banner>
