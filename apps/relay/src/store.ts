@@ -1031,6 +1031,15 @@ export class RelayStore {
     return (this.db.prepare('SELECT value FROM server_settings WHERE key = ?').get(key) as { value: string } | undefined)?.value ?? null;
   }
 
+  /** Scout rolling counters: atomic, persistent, failed dispatches count; no pricing inference. */
+  reserveScoutBudget(owner:string,kind:'screen'|'ai'|'fmp',at:number,count=1):boolean {
+    const limit=kind==='screen'?10:kind==='ai'?2:20;
+    if(!Number.isInteger(count)||count<1||count>limit||!Number.isFinite(at))return false;
+    const key=`scout.budget.${owner}.${kind}`;
+    this.db.exec('BEGIN IMMEDIATE');
+    try {const raw:unknown=JSON.parse(this.setting(key)??'[]');if(!Array.isArray(raw)||raw.some(n=>typeof n!=='number'||!Number.isFinite(n)))throw new Error('Invalid budget');const times=(raw as number[]).filter(n=>n>at-86400000);const allowed=!times.some(n=>n>at)&&times.length+count<=limit;if(allowed){times.push(...Array.from({length:count},()=>at));this.setSetting(key,JSON.stringify(times),new Date(at).toISOString());}this.db.exec('COMMIT');return allowed;}catch{this.db.exec('ROLLBACK');return false;}
+  }
+
   /** Reserve before dispatch, including failed requests. Shared by processes/restarts using this DB.
    * A rolling 24h cap avoids guessing the upstream quota reset timezone.
    */
@@ -1402,6 +1411,7 @@ export class RelayStore {
         this.db.prepare('DELETE FROM agent_proposals WHERE user_id = ?').run(userId);
         this.db.prepare('DELETE FROM agent_runs WHERE user_id = ?').run(userId);
         this.db.prepare('DELETE FROM server_settings WHERE substr(key,1,?) = ?').run(`thesis.decision.${userId}.`.length, `thesis.decision.${userId}.`);
+        for(const prefix of [`scout.budget.${userId}.`,`scout.request.${userId}.`,`scout.cache.${userId}.`,`scout.inference.${userId}.`])this.db.prepare('DELETE FROM server_settings WHERE substr(key,1,?)=?').run(prefix.length,prefix);
       }
       this.db.exec('COMMIT');
       return { vaults, spaces: owned.length, devices, rows };
@@ -1443,6 +1453,19 @@ export class RelayStore {
   }
   agentRecentRuns(userId: string): { body: string }[] {
     return this.db.prepare('SELECT body FROM agent_runs WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 100').all(userId) as { body: string }[];
+  }
+  agentRowsForScout(userId:string,_assetIds:readonly string[],_thematicIds:readonly string[]):{body:string}[]{
+    const rows=this.db.prepare('SELECT body FROM agent_runs WHERE user_id=? ORDER BY created_at DESC,id DESC LIMIT 5001').all(userId) as {body:string}[];
+    if(rows.length>5000)throw new Error('Scout evidence lookup bound exceeded; narrow/paginate history');return rows;
+  }
+  claimScoutAction(key:string,value:string,at:string):boolean {
+    return Number(this.db.prepare('INSERT OR IGNORE INTO server_settings(key,value,updated_at) VALUES(?,?,?)').run(key,value,at).changes)===1;
+  }
+  claimScoutInference(key:string,at:string):boolean {
+    // SQLite serializes claims across processes; crash/failure does not repeat a fresh inference.
+    const cutoff=new Date(Date.parse(at)-15*60000).toISOString();
+    return Number(this.db.prepare(`INSERT INTO server_settings(key,value,updated_at) VALUES(?,'claimed',?)
+      ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at WHERE server_settings.updated_at<?`).run(key,at,cutoff).changes)===1;
   }
   agentRun(userId: string, id: string): { body: string } | undefined {
     return this.db.prepare('SELECT body FROM agent_runs WHERE user_id = ? AND id = ?').get(userId, id) as { body: string } | undefined;

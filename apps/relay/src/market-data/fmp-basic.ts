@@ -84,15 +84,15 @@ export class FmpBasicDevelopmentProvider implements IntelligenceMarketDataProvid
     if (!parsed.success) throw new AgentProviderError('INVALID_DATA', this.id);
     return parsed.data;
   }
-  async getProfile(raw: unknown, signal?: AbortSignal): Promise<DevelopmentResult<ReferenceProfile>> {
+  async getProfile(raw: unknown, signal?: AbortSignal, beforeDispatch?:()=>boolean): Promise<DevelopmentResult<ReferenceProfile>> {
     const identity = this.instrument(raw);
     return this.request('PROFILE', identity, '/profile', {}, 86_400_000, signal, (body) => {
       const rows = profileRows.parse(body); const row = rows[0];
       if (!row || row.symbol !== identity.providerSymbol || market(row.exchange) !== identity.originalMarket) throw new Error('Profile identity mismatch');
       return { symbol: row.symbol, name: row.companyName, currency: row.currency, originalMarket: identity.originalMarket, isin: row.isin ?? null };
-    });
+    },beforeDispatch);
   }
-  async getEndOfDayPrices(raw: unknown, from: string, to: string, signal?: AbortSignal): Promise<DevelopmentResult<EndOfDayPrices>> {
+  async getEndOfDayPrices(raw: unknown, from: string, to: string, signal?: AbortSignal, beforeDispatch?:()=>boolean): Promise<DevelopmentResult<EndOfDayPrices>> {
     const identity = this.instrument(raw);
     if (!isLocalDate(from) || !isLocalDate(to) || from > to || to > new Date(this.now()).toISOString().slice(0, 10)) throw new AgentProviderError('INVALID_DATA', this.id);
     // Caller supplies an explicitly mapped original listing, never an inferred SIC/.MX symbol.
@@ -103,9 +103,9 @@ export class FmpBasicDevelopmentProvider implements IntelligenceMarketDataProvid
       if (rows.some((r, i) => i > 0 && r.date === rows[i - 1]!.date)) throw new Error('Duplicate EOD date');
       const prices = rows.map((r) => ({ date: r.date, price: marketDecimalSchema.parse(decimal(r.price)), volume: r.volume }));
       return { instrument: identity, adjustment: 'UNKNOWN' as const, prices };
-    });
+    },beforeDispatch);
   }
-  private async request<T>(capability: MarketCapability, identity: DevelopmentInstrument, path: string, params: Record<string, string>, ttl: number, signal: AbortSignal | undefined, normalize: (body: unknown) => T): Promise<DevelopmentResult<T>> {
+  private async request<T>(capability: MarketCapability, identity: DevelopmentInstrument, path: string, params: Record<string, string>, ttl: number, signal: AbortSignal | undefined, normalize: (body: unknown) => T,beforeDispatch?:()=>boolean): Promise<DevelopmentResult<T>> {
     if (signal?.aborted) throw new AgentProviderError('CANCELLED', this.id);
     if (!this.options.key) throw new AgentProviderError('NOT_CONFIGURED', this.id);
     if (this.unavailable.has(capability)) throw new AgentProviderError('UNSUPPORTED', this.id);
@@ -118,6 +118,7 @@ export class FmpBasicDevelopmentProvider implements IntelligenceMarketDataProvid
     if (existing) return await existing as DevelopmentResult<T>;
     const work = async (): Promise<DevelopmentResult<T>> => {
       try {
+        if(beforeDispatch&&!beforeDispatch())throw new AgentProviderError('RATE_LIMITED',this.id);
         this.minute = this.minute.filter((t) => t > at - 60_000);
         let reserved = false;
         try { reserved = this.minute.length < this.burst && !this.minute.some((t) => t > at) && this.options.reserve(this.scope, this.limit, at); } catch { /* Quota storage failure is fail-closed. */ }

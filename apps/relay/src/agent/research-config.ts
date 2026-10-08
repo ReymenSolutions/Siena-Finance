@@ -24,3 +24,8 @@ export function thesisBudgetFromEnv(env:NodeJS.ProcessEnv){
  const limit=(key:string,fallback:number,max:number)=>{const n=Number(env[key]??fallback);return Number.isInteger(n)&&n>0?Math.min(n,max):fallback;};
  return {inputTokenBudget:limit('SIENA_AGENT_THESIS_INPUT_TOKENS',7000,7000),contextBudget:limit('SIENA_AGENT_THESIS_CONTEXT_TOKENS',5000,5000),outputTokenBudget:limit('SIENA_AGENT_THESIS_OUTPUT_TOKENS',2000,2000)};
 }
+
+export function scoutFromEnv(env:NodeJS.ProcessEnv,store:RelayStore,shared?:ResearchOptions|null):ResearchOptions|null {
+ if(env.SIENA_AGENT_SCOUT_MODE!=='development'||env.NODE_ENV==='production')return null;
+ return shared??{market:developmentMarketFromEnv(env,store),ai:agentAIFromEnv(env),model:env.SIENA_AGENT_AI_MODEL??null,dataOrigin:'LIVE_DATA'};
+}

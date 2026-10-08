@@ -34,6 +34,17 @@ describe('FMP Basic evaluation adapter (mock upstream only)', () => {
       await history(p, { ...instrument, assetId: 'other-listing-id' }); expect(calls).toHaveLength(2);
     } finally { store.close(); }
   });
+  it('Scout dispatch budget is shared across concurrent calls and is never reserved for cache hits',async()=>{
+    const {provider:p,store,calls,advance}=setup();let dispatches=0;const reserve=()=>{dispatches++;return dispatches<=1;};
+    try{
+      const a=await p.getEndOfDayPrices(instrument,'2026-10-01','2026-10-06',undefined,reserve);
+      const cache=await p.getEndOfDayPrices(instrument,'2026-10-01','2026-10-06',undefined,()=>false);
+      expect(cache.cached).toBe(true);expect(dispatches).toBe(1);expect(calls).toHaveLength(1);
+      advance(7*3600000);const stale=await p.getEndOfDayPrices(instrument,'2026-10-01','2026-10-06',undefined,()=>false);
+      expect(stale.state).toBe('STALE_DATA');expect(stale.retrievedAt).toBe(a.retrievedAt);expect(calls).toHaveLength(1);
+      await expect(p.getProfile(instrument,undefined,()=>false)).rejects.toMatchObject({code:'RATE_LIMITED'});expect(calls).toHaveLength(1);
+    }finally{store.close();}
+  });
   it('serves validated reference profiles and detects unsupported premium capabilities without a call', async () => {
     const { provider: p, store, calls, upstream } = setup();
     try {

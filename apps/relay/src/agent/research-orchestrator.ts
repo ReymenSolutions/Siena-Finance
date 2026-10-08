@@ -13,6 +13,7 @@ export interface ResearchOptions {
   readonly market: Pick<FmpBasicDevelopmentProvider, 'getProfile' | 'getEndOfDayPrices' | 'capabilities' | 'getHistoricalSeries'> | null;
   readonly ai: AgentAIProvider;
   readonly model: string | null;
+  readonly beforeMarketDispatch?:()=>boolean;
   /** Test injection only. Runtime factory always uses LIVE_DATA. */
   readonly dataOrigin: 'LIVE_DATA' | 'MOCK_TEST_DATA';
 }
@@ -61,7 +62,7 @@ export class SienaAgentOrchestrator {
       };
       const errorReason = (e: unknown) => e instanceof AgentProviderError ? e.code : 'INVALID_DATA';
       if (market.capabilities.has('PROFILE')) {
-        try { const r = await market.getProfile(instrument, signal); if (asset.identity?.isin && r.data.isin && asset.identity.isin !== r.data.isin) throw new AgentProviderError('INVALID_DATA', 'research'); report.sections.profile = { meta: meta(r, r.retrievedAt, 86400000), data: r.data }; } catch (e) { report.sections.profile = unavailable(errorReason(e)); }
+        try { const r = await market.getProfile(instrument, signal,this.options.beforeMarketDispatch); if (asset.identity?.isin && r.data.isin && asset.identity.isin !== r.data.isin) throw new AgentProviderError('INVALID_DATA', 'research'); report.sections.profile = { meta: meta(r, r.retrievedAt, 86400000), data: r.data }; } catch (e) { report.sections.profile = unavailable(errorReason(e)); }
       } else report.sections.profile = unavailable('PROFILE not configured/available');
       if (market.capabilities.has('ADJUSTED_OHLCV')) {
         try {
@@ -74,7 +75,7 @@ export class SienaAgentOrchestrator {
       if (market.capabilities.has('EOD_HISTORY')) {
         const from = new Date(start.getTime() - 365 * 86400000).toISOString().slice(0, 10);
         try {
-          const r = await market.getEndOfDayPrices(instrument, from, at.slice(0, 10), signal);
+          const r = await market.getEndOfDayPrices(instrument, from, at.slice(0, 10), signal,this.options.beforeMarketDispatch);
           const prices = r.data.prices.slice(-1000); const last = prices.at(-1);
           report.sections.history = last ? { meta: meta(r, last.date, 4 * 86400000), data: { currency: r.data.instrument.currency, adjustment: 'UNKNOWN', prices: [...prices] } } : unavailable('Empty EOD history');
         } catch (e) { report.sections.history = unavailable(errorReason(e)); }
