@@ -398,7 +398,7 @@ export interface IntegrationRow {
 export const FEEDBACK_IMAGE_DONE_DAYS = 7;
 export const FEEDBACK_IMAGE_MAX_DAYS = 90;
 
-export type RelayAuditAction =
+export type RelayAuditAction = 'THESIS_REVISION_CONFIRMED' | 'THESIS_SUGGESTION_DECIDED' | 'THESIS_ASSOCIATED'
   | 'DEVICE_PAIRED'
   | 'SHORTCUT_CONNECTED'
   | 'SHORTCUT_TOKEN_CREATED'
@@ -1314,9 +1314,12 @@ export class RelayStore {
   accountRowsPut(
     userId: string,
     rows: readonly { tbl: string; rowId: string; updatedAt: string; deleted: boolean; body: string }[],
+    thesisGuard?: () => void,
+    afterThesisWrite?: () => void,
   ): { accepted: number; unchanged: number; keptNewer: number; cursor: number } {
     this.db.exec('BEGIN IMMEDIATE');
     try {
+      thesisGuard?.();
       let seq = (this.db.prepare('SELECT seq FROM account_seq WHERE user_id = ?').get(userId) as { seq: number } | undefined)?.seq ?? 0;
       const current = this.db.prepare('SELECT updated_at FROM account_rows WHERE user_id = ? AND tbl = ? AND row_id = ?');
       const upsert = this.db.prepare(
@@ -1328,11 +1331,11 @@ export class RelayStore {
       let keptNewer = 0;
       for (const r of rows) {
         const here = current.get(userId, r.tbl, r.rowId) as { updated_at: string } | undefined;
-        if (here && here.updated_at > r.updatedAt) {
+        if (!thesisGuard && here && here.updated_at > r.updatedAt) {
           keptNewer++;
           continue;
         }
-        if (here && here.updated_at === r.updatedAt) {
+        if (!thesisGuard && here && here.updated_at === r.updatedAt) {
           unchanged++;
           continue;
         }
@@ -1341,6 +1344,7 @@ export class RelayStore {
         accepted++;
       }
       this.db.prepare('INSERT INTO account_seq (user_id, seq) VALUES (?, ?) ON CONFLICT (user_id) DO UPDATE SET seq = excluded.seq').run(userId, seq);
+      afterThesisWrite?.();
       this.db.exec('COMMIT');
       return { accepted, unchanged, keptNewer, cursor: seq };
     } catch (error) {
@@ -1354,6 +1358,10 @@ export class RelayStore {
     return this.db
       .prepare('SELECT tbl, row_id, updated_at, deleted, seq, body FROM account_rows WHERE user_id = ? AND seq > ? ORDER BY seq LIMIT ?')
       .all(userId, since, limit) as { tbl: string; row_id: string; updated_at: string; deleted: number; seq: number; body: string }[];
+  }
+
+  accountRowsForTable(userId:string,table:string):{body:string;deleted:number}[]{
+    return this.db.prepare('SELECT body, deleted FROM account_rows WHERE user_id = ? AND tbl = ? ORDER BY seq').all(userId,table) as {body:string;deleted:number}[];
   }
 
   /** How much one account has stored (to tell a new device and to verify a migration). */
@@ -1393,6 +1401,7 @@ export class RelayStore {
       if (userId !== null) {
         this.db.prepare('DELETE FROM agent_proposals WHERE user_id = ?').run(userId);
         this.db.prepare('DELETE FROM agent_runs WHERE user_id = ?').run(userId);
+        this.db.prepare('DELETE FROM server_settings WHERE substr(key,1,?) = ?').run(`thesis.decision.${userId}.`.length, `thesis.decision.${userId}.`);
       }
       this.db.exec('COMMIT');
       return { vaults, spaces: owned.length, devices, rows };
