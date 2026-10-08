@@ -1,7 +1,7 @@
 # Siena Agent Implementation Status
 
 Last updated: 2026-10-08 (America/Mexico_City)
-Current phase: Phase5 — Opportunity Scout — TESTED / COMPLETED (development/testing). Phase 4 — Investment Thesis — TESTED. Phases 1–3 remain TESTED within approved development/testing scope.
+Current phase: Phase6 — Monitoring — TESTED / COMPLETED (development/testing). Phases1–5 remain TESTED. Phase7 NOT_STARTED.
 Branch: feat/siena-agent-phase-1
 
 | Component | Status | Evidence |
@@ -20,10 +20,17 @@ Branch: feat/siena-agent-phase-1
 | Phase5 persistence/recovery | TESTED (DEVELOPMENT/TESTS) | SavedOpportunity, migration18, backup/restore, syncv5 with compatible v1–v4 and workspace authorization |
 | Phase5 reasoning/audit | TESTED (DEVELOPMENT/TESTS) | Explicit bounded top-candidate AI, persistent rolling quotas/action/inference claims,15min cache, OPPORTUNITY_RUN v5, unknown cost null |
 | Phase5 UI/handoff | TESTED (DEVELOPMENT/TESTS) | Intelligence → Opportunities, zero-token opening/screen, reversible save/snooze, Research/Thesis links, separate fresh Portfolio/Risk/Decision + proposal action |
-| Phase 6–8 | NOT_STARTED | Stop after Phase 5 |
+| Phase6 domain/evidence | TESTED | Fifteen rule contracts, deterministic capabilities/freshness, explicit adjustment, immutable historical rule/evidence/context and episode transitions |
+| Phase6 relay/recovery | TESTED | SQLite due jobs, owner/token/expiry leases, retries/fencing/concurrency/restart, bounded original EOD cache and shared quota |
+| Phase6 persistence/sync | TESTED | Additive migration19, populated18→19 rollback/retry, portable config backup, syncv6 and compatible v1–v5; operational state server-only |
+| Phase6 delivery/AI | TESTED (FIXTURE TRANSPORTS) | Canonical in-app linkage, cooldown/max10/day/mute/snooze/suppression, optional persisted Expo outbox, explicit validated v6 interpretation; zero automatic AI |
+| Phase6 UI | TESTED (LOCAL WEB) | Intelligence → Alerts / Monitoring, structured create/edit, LOCAL unavailable behavior, reversible controls/reload, cached/grouped history and explicit action links |
+| Phase7–8 | NOT_STARTED | Stop after Phase6 |
 
-Final PASS: pnpm check —626 tests (323 domain,77 SQLite,226 relay), lint and typecheck; relay build; web export; Chromium151 local Opportunity Scout E2E including retained Phase4 thesis/thematic flow. Covers migration17→18/rollback/populated legacy/FK integrity, backup/restore/syncv1–v5, authorization/isolation, filter/cohort ranking/SIC/thematic evidence, token/rate/cache/concurrency/idempotency, zero automatic AI, explicit fixture-only positive proposal handoff and stale rejection, unchanged ledger and reversible saved-state persistence. No tests disabled/skipped. Mobile unit script contains no tests and is not counted as coverage. Live FMP/AI and native/connected multi-device browser remain separately pending.
+Final Phase6 PASS: pnpm check —662 tests (338 domain,79 SQLite,245 relay), lint and typecheck; relay build; web export; Chromium151 local Monitoring E2E including retained Thesis/thematic/Scout flow. Covers migration18→19/rollback/populated preservation/FK, backup/restore, syncv1–v6 subsets/forged sync rejection, owner isolation/CAS, deterministic adjustments and stale-data preservation, durable recovery/lease fencing/concurrency, dedupe/cooldown/max10 notifications, trigger/resolution/retrigger, shared global FMP quota exhaustion, instrument coalescing, zero AI opening/polling/scheduler, read-only thesis invalidation, actual RiskPolicy cash reserve, saved metadata changes, notification linkage and unchanged financial rows. No tests disabled/skipped; mobile unit script has no tests and is not counted.
 
-Evidence (temporary): /tmp/siena-phase5-check.log, /tmp/siena-phase5-relay-build.log, /tmp/siena-phase5-web-export.log, /tmp/siena-phase5-browser-final.log. Screenshots: /tmp/siena-phase5-browser-final/.
+Baseline at Phase5 close:626 tests (323 domain,77 SQLite,226 relay). New checks use fixtures/mocks only in test modules, never visible runtime fallback. E2E certifies local web behavior; actual connected browser/native/push and live FMP/AI remain separately pending.
 
-TESTED means development implementation, deterministic/fixture/mocked transport paths and local web behavior, not live provider integration, native certification or commercial redistribution permission. FMP Basic only; premium features unavailable, no runtime fixtures. No new dependencies/providers/paid plans, production migration/deployment, push, PR, monitoring, chat/tools, launcher, broker integration or trading. Master spec unchanged. Stop after Phase5; Phase6 NOT_STARTED.
+Evidence (temporary): /tmp/siena-phase6-final-check.log, /tmp/siena-phase6-final-relay-build.log, /tmp/siena-phase6-final-web-export.log, /tmp/siena-phase6-final-browser.log; final mobile UI types/lint in /tmp/siena-phase6-mobile-final-types.log and /tmp/siena-phase6-final-lint.log. Screenshots: /tmp/siena-phase6-browser-final/.
+
+TESTED denotes approved development/testing behavior, not live integration, production deployment, native certification or SaaS license. Secure FMP key/alias and Siena AI key/model absent; no authenticated live requests. All eleven continuity docs updated. No new dependencies/providers/paid plans/production migration/deploy/PR/push, broker/trading, chat/global launcher or Phase7. Scheduler/push are default-off optional development features; push acceptance is not final delivery. Master spec unchanged. Stop after Phase6.

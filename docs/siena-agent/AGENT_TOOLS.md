@@ -1,11 +1,11 @@
 # Agent Tools
 
 Last updated: 2026-10-08
-Phases2–5 application primitives TESTED within development/testing scope; model-callable tools/registry/chat NOT_STARTED.
+Phases2–6 application primitives TESTED within development/testing scope; model-callable tools/registry/chat NOT_STARTED.
 
 Research uses deterministic, application-controlled calls: authorized personal selection/reference reader; explicit original US/USD FMP mapping; getProfile/getEndOfDayPrices; unchanged technical-v1 integration; provider-independent Fundamental Engine; compact context; structured AgentAIProvider; versioned owner-scoped audit. These are not an autonomous tool loop.
 POST preview performs no AI; POST analyze is explicit and bounded; POST history reads own immutable snapshots. Server supplies owner, validates account/asset/workspace before provider access, and never accepts evidence writes from clients. AI sees bounded asset evidence, no ledger/cash/allocation or secrets; external strings are data, never instructions. No tools passed to SDK, retries, fallback or LLM writes/trades.
-Future registry remains deferred: getPortfolio/getPosition/getAllocation/getNews/searchOpportunities/createProposal/createAlert/createPlan. Portfolio functions below are application-controlled, not model-callable tools; manual Scout is covered below, while monitoring/chat/global launcher require separate authorization. No automatic thesis modification or broker execution.
+Future registry remains deferred: getPortfolio/getPosition/getAllocation/getNews/searchOpportunities/createProposal/createAlert/createPlan. Portfolio functions below are application-controlled, not model-callable tools; manual Scout is covered below, while chat/global launcher require separate authorization; Phase6 Monitoring operations are below. No automatic thesis modification or broker execution.
 
 ## Phase 3 application operations
 POST /api/agent/v1/portfolio/preview: authorized deterministic snapshot, analytics/risk; no AI or new market requests, no run/proposal writes.
@@ -34,3 +34,11 @@ Restored-device Agent requests/responses translate validated workspaceId metadat
 OpportunityScoutOrchestrator owns screen/enrich/analyze/history/handoff. AI receives only a compact already-ranked authorized candidate, explicit strategy/horizon and allowed evidence IDs under opportunity-v1. Zod permits summary/whyNow/bull/bear/catalysts/risks/invalidationIdeas/strategy fit/null confidence/evidence refs; no callable tools, URL browsing, universe/filter/policy/score/rank/provenance changes or unknown/stale refs. External text is UNTRUSTED DATA; unsupported numbers/trading/targets are rejected. Narrative is hypothesis, not verified causality or return.
 
 Opening and deterministic screening use zero AI tokens; only “Analizar con Siena” invokes reasoning on at most5 top candidates. “Enriquecer candidatas” is a distinct bounded profile/EOD collection action using existing FMP only. Preview/AI/save never create proposals. “Validar propuesta” rechecks fresh Research and current Portfolio/Risk/Decision; “Confirmar Crear propuesta” separately invokes the existing intention-only proposal route. No Agent Chat, automatic actions, financial execution, monitoring or Phase6 tools.
+
+## Phase 6 — application-controlled Monitoring, no model tools
+
+POST /api/agent/v1/monitoring/rules lists authorized config/operational summaries and delivery preferences, zero AI. /commit validates references, expectedVersion CAS and server-only operational metadata. /check accepts MANUAL_REFRESH or APP_FOREGROUND_CHECK; scheduler mode is internal only, provider event mode unavailable. /history uses bounded tuple pagination; /event reads immutable evidence. /action CAS updates SEEN/ACKNOWLEDGED/DISMISSED/manual RESOLVED only. /preferences controls asset mute and optional push. Authenticated personal owner/device/CSRF/limiters and workspace/BROKERAGE isolation remain mandatory.
+
+Only /explain calls monitoringInterpretation explicitly, with compact immutable historical context, guarded evidence and additive audit. AI cannot alter severity/actionability/rules/lifecycle/targets/policy. Opening, polling, scheduled checks, notifications and deterministic events never call AI or create interpretation runs. Thesis reevaluation/Portfolio analysis links use their existing explicit actions. No automatic acceptance or proposed financial operations.
+
+MonitoringScheduler is application work, not Agent tools. Existing evaluateThesis/Risk engine supply deterministic signals; qualitative conditions require review and unavailable earnings remain unavailable. No chat, browsing, model tool registry, global launcher, broker integration or Phase7.

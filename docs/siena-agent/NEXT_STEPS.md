@@ -2,41 +2,42 @@
 
 Last updated: 2026-10-08 (America/Mexico_City)
 Branch: feat/siena-agent-phase-1
-Current phase: Phase5 TESTED / COMPLETED within development/testing scope. Stop before Phase6.
+Current phase: Phase6 — Monitoring TESTED / COMPLETED (development/testing). STOP before Phase7.
 
 ## Exact stopping point
 
-Opportunity Scout v1 is manual: “Scout sobre universo configurado y evidencia disponible”. Select registered assets from known assets, actual open holdings, existing WATCHLIST strategies/saved WATCHING states, manual selection or attached curated thematic Research. No complete market scan. All twelve categories expose required capabilities and honest AVAILABLE/PARTIAL/UNAVAILABLE results. Deterministic screening consumes zero AI tokens. UNKNOWN is neither PASS nor FAIL; absent/incompatible/stale metrics remain null. Fixed-weight scout-ranking-v1 is disclosed by dimension and compatible cohort; missing dimensions keep total/rank null, without weight renormalization or expected-return claims.
+Investments → Intelligence → Alerts / Monitoring is implemented: fifteen structured rule contracts, explicit confirmation/CAS, server-authoritative deterministic episodes/history, optional discreet notifications, rule/asset mute/snooze/cooldown, grouped/filterable history/digest and explicit interpretation links. Opening, foreground polling, scheduled checks and notifications consume ZERO AI tokens. AI runs only through an explicit explanation or existing Thesis/Portfolio analysis action. No tools, automatic thesis/target/revision edits, proposals, financial writes, trading, Agent Chat or Global Launcher.
 
-Explicit enrichment collects only existing profile/EOD capabilities; at most10 assets, with bounded exploratory collection when no category yet ranks. Explicit “Analizar con Siena” uses at most5 deterministically shortlisted candidates and authorized evidence. AI cannot discover the universe, calculate/filter/rank, execute tools, change policy or elevate provenance. Manual thematic sources remain USER_REPORTED; hypotheses never become confirmed facts automatically. No runtime fixtures or fabricated fundamentals/adjusted technicals.
+Rules cover price above/below, explicit variation/drawdown, target/invalidation, review due/weakening, concentration/risk/reserve, saved-opportunity changes, earnings, catalysts and dated price staleness. Required capabilities are honest: earnings/provider events UNAVAILABLE; Basic unadjusted prices cannot certify adjusted returns/drawdown or technical invalidation. Qualitative conditions require user review, user-confirmed catalysts are USER_REPORTED. Missing/stale evidence never resolves episodes. First matching EOD is condition observed, not exact intraday crossing. Current immutable rule version/context/evidence remain visible separately from current operational state.
 
-SavedOpportunity is separate portable mutable metadata with SAVED/WATCHING/DISMISSED/SNOOZED/IRRELEVANT and reversible state. Snooze only affects manual visibility. Saving does not create a thesis, strategy, proposal, notification or job. Server OpportunityRun v5 remains immutable encrypted audit outside editable backup/sync; the latest device-local report is KV convenience, not portable evidence.
+## Development environment and flags
 
-An explicit candidate handoff rechecks category evidence, current real Research, account/strategy, fresh Portfolio and existing Risk/Decision. It creates a real validated PortfolioRun only when eligible; the separate “Confirmar Crear propuesta” uses the existing intention-only proposal path. No automatic proposal, execution, ledger or thesis modification. Complete evidence is generally unavailable under current Basic capabilities, and actionability stays conservatively blocked/partial.
+Existing Node24/Corepack/pnpm/Chromium setup reused; no dependencies installed or setup configuration changed. Server flags default off and evaluation factories reject production:
 
-## Development setup and use
+- SIENA_AGENT_ENABLED=1 plus SIENA_AGENT_MONITORING_MODE=development enables Monitoring routes and SQLite scheduler.
+- Existing SIENA_AGENT_RESEARCH_MODE / PORTFOLIO_MODE / THESIS_MODE / SCOUT_MODE=development retains approved earlier flows; enable respective routes for explicit destination actions.
+- SIENA_AGENT_MARKET_MODE=development and secure FMP_API_KEY (alias SIENA_MARKET_FMP_KEY) enable original US/USD profile/EOD only. No Twelve Data or paid plan.
+- SIENA_AGENT_AI_KEY + SIENA_AGENT_AI_MODEL configure explicit separate reasoning; existing cloud opt-out/block remains effective. Legacy ClaudeAi/quick-entry untouched.
 
-No new dependencies, provider, paid plan or onboarding configuration required. Existing Node/Corepack/Chromium setup works. Flags remain off by default and evaluation factories reject production:
+Manual checks may fetch after persisted evidence/cache. Foreground checks never fetch vendors; scheduled checks may fetch compatible EOD within budgets. Daily instrument reuse (UTC), durable claims and failures backed off one hour. Monitoring caps20 global/10 owner per rolling24h are subordinate to shared FMP250 and burst6/min; rejected later reservations count conservatively. No second allocation of250. Price references retain effective/retrieval dates and origin; no fabricated success on missing keys.
 
-- SIENA_AGENT_ENABLED=1 for authenticated personal Agent routes.
-- SIENA_AGENT_SCOUT_MODE=development for Scout relay routes.
-- SIENA_AGENT_RESEARCH_MODE / SIENA_AGENT_PORTFOLIO_MODE / SIENA_AGENT_THESIS_MODE=development retain previous flows; enable Portfolio mode for the separate existing proposal route.
-- SIENA_AGENT_MARKET_MODE=development plus secure FMP_API_KEY or SIENA_MARKET_FMP_KEY for profile/EOD enrichment.
-- SIENA_AGENT_AI_KEY and SIENA_AGENT_AI_MODEL configure the separate explicit AI transport; legacy ClaudeAi/quick-entry unchanged.
+Scheduler wake60s, batch20 due jobs, lease120s, daily fallback, one-hour unavailable/stale retry; ledger/policy/confirmed Research changes debounce2.5s. Priority is manual action path, then critical/thesis, portfolio, watchlist and optional saved opportunities. Restart reclaims expired work and evaluates present state, never invented downtime history. Disabled/deleted rules park without starving active work. Configure existing SIENA_TIMEZONE (default America/Mexico_City) for local-day max10 notified/user cap. Cooldown default24h; suppression retains history. No quiet-hours subsystem.
 
-Use Investments → Intelligence → Opportunities. Opening reads local state and uses zero tokens. Select BROKERAGE accounts/universe/categories/strategy/horizon and optional unit-aware filters/ranking dimensions. Exceeding100 assets requires reducing selection, never silent truncation. Local sessions screen/save without a relay. Connected sessions require synced account/asset/strategy dependencies; network errors do not silently change a remote action into a local confirmation. Research and Thesis links use stable asset IDs.
+## Persistence, sync and rollback
 
-Limits configurable downward within server caps: universe100, shortlist30, enriched10, AI5, returned20. AI per candidate context2500/input3500/output700; total input17500/output3500/run, <=2 AI runs/user/24h. Relay screening <=10/user/24h. Scout FMP <=20 dispatch reservations/user/24h within existing shared global250 and burst guards. Cache TTL15min; persistent claims/counters prevent duplicate fresh inference and survive restart. Corrupted counters/clock rollback fail closed. Failed dispatches count conservatively. Unknown estimatedCostUsd stays null, including cache/zero-token runs; no USD hard limit until verified pricing.
+Relay-first upgrade to sync investment-intelligence-v6; v1–v5 keep compatible subsets/cursor progress, v5 still receives SavedOpportunity. Local migration19 adds rule configuration only; migrations1–18 unchanged. Rules commit with expectedVersion CAS, not generic LWW. Ordinary sync cannot create/modify rule operational fields. Push dependencies, managed thesis confirmations/associations, then rules. Rule edit resets evaluation baseline/fences old workers, preserves historical event snapshots/cooldown.
 
-## Persistence and recovery
+Backups include portable configuration, exclude server events/jobs/leasing/episodes/delivery/preferences. A restore on a fresh relay with unmatched version>1 remains pending CAS; use explicit “Crear como regla nueva” or reconcile against current server state. No automatic version reset or promotion of LOCAL results. Network failures retain drafts; connected confirmation never silently falls back to local acceptance. Rule editor currently chooses one BROKERAGE account; API/contracts support explicit multi-account selection. Existing restored-workspace alias applies to nested selection and canonical server metadata.
 
-Upgrade relay for sync investment-intelligence-v5 before new clients. Migration18 adds SavedOpportunity only; historical1–17 unchanged. Backup accepts older missing arrays, validates refs atomically and restores IDs idempotently. v1–v4 receive compatible subsets/cursor progress and cannot push saved rows; v4 retains managed thesis support. Thesis revision/head CAS, immutable authorship and restored-workspace alias behavior remain intact. Disable feature flags for operational rollback and retain additive data/history; no destructive downgrade or production migration applied.
+Operational rollback: disable Monitoring flag/stop worker, retain additive tables/history. Injected migration DDL failure rolls back and is retryable; do not destructively downgrade/drop19 or rewrite1–18. Global event body has an immutability trigger; user state remains separate CAS. Read != acknowledged != condition resolution. Local history is bounded500 in KV, server pages100 via time+ID. Account erasure removes personal operational rows.
 
-Interrupted action with the same key returns conflict rather than repeating inference. Concurrent equivalent candidate inference may temporarily degrade until completed cache is available; failed claims expire after15min. Review the owned run by known ID/new explicit action as appropriate; no automatic retry. Saved state/note sync uses existing timestamps and can select one concurrent edit; immutable thesis ancestry is separate. Existing Portfolio/thesis latest100 evidence lookup can conservatively omit older Research; Scout itself fails explicitly above5000 owned runs instead of truncating.
+## Optional push
 
-## Validation
+Default disabled; register existing Expo device token and explicitly enable Monitoring preference. Persist per-device outbox before sending, discreet lock-screen body, durable leases and bounded retry. ACCEPTED_NOT_CONFIRMED does not certify receipt/delivery. Ambiguous network retries can duplicate external push; canonical in-app notification/event remains deduplicated. Push/native limitations do not block approved development scope. No notification secrets or unnecessary financial lock-screen details.
 
-Final PASS:626 tests (323 domain,77 SQLite,226 relay), lint/typecheck, relay build, web export and Chromium151 local browser E2E. Detailed scope/limits in IMPLEMENTATION_STATUS.md. Commands:
+## Validation and evidence
+
+Final PASS:662 tests (338 domain,79 SQLite,245 relay), lint/typecheck, relay build, web export and Chromium151 local browser E2E. No skipped/disabled tests. Mobile unit script has no tests and is not coverage. See IMPLEMENTATION_STATUS.md for boundaries and /tmp/siena-phase6-final-* logs/screenshots.
 
 ```bash
 export PATH=/workspace/.cache/bin:$PATH COREPACK_HOME=/workspace/.cache/corepack EXPO_NO_TELEMETRY=1
@@ -46,12 +47,12 @@ pnpm --filter @siena/relay build
 pnpm --filter @siena/mobile web:export
 ```
 
-Browser: e2e/opportunity-scout.mjs includes the existing thesis/thematic flow, local conservative Scout states, reversible save/visibility and reload persistence, with zero automatic AI calls. Domain/SQLite/real relay suites cover filters/cohort ranking/SIC grouping/thematic provenance, migration17→18/rollback/legacy preservation, backup/syncv1–v5, auth/isolation, budgets/cache/concurrency/idempotency, explicit positive fixture-only handoff and stale rejection, and unchanged ledger. Mobile unit script contains no tests and is not counted. Temporary logs/screenshots under /tmp/siena-phase5-*.
+Browser flow apps/mobile/e2e/monitoring.mjs retains Phase4/5 flows, then creates a structured alert, evaluates LOCAL missing data without fabricating a price, pauses/mutes/snoozes, reloads and checks zero automatic AI calls. Current browser harness requires Chromium and existing Playwright; owned static server used port8089. Relay tests separately exercise actual HTTP/SQLite with fixtures for owner isolation/CAS/sync subsets, scheduler restart/fencing, quota/coalescing, immutable episodes, suppression, explicit AI validation, thesis no-change, existing portfolio cash reserve and saved metadata changes. These do not certify live market input, connected native or commercial redistribution.
 
-## External validation and next authorization
+## Pending external validation and next authorization
 
-FMP_API_KEY / SIENA_MARKET_FMP_KEY / SIENA_AGENT_AI_KEY / MODEL remain ABSENT. Live FMP and AI NOT VALIDATED. When securely configured, perform only one original-listing profile and one EOD smoke within existing quota/cache; AI smoke must be an explicit bounded action with compatible evidence and sanitized usage/result logging. Do not infer live success from fixture tests.
+FMP_API_KEY/alias and SIENA_AGENT_AI_KEY/MODEL ABSENT. FMP live and AI live NOT VALIDATED. If secure key becomes available, one original-listing profile/reference + one historical EOD smoke within shared quota/cache; never log key. AI smoke only explicit bounded action with compatible real evidence, sanitized usage/result. No premium assumption or fixture/live mixing.
 
-Native iOS/Android and connected multi-device browser/recovery remain unrun. Commercial provider prices/coverage/retention/display/redistribution rights remain UNVERIFIED; free/personal plans are not assumed SaaS licensed. No new provider or plan. Data target $100/hard ceiling $150 monthly does not authorize purchase.
+Native iOS/Android E2E, actual Expo push and connected multi-device browser/recovery UNRUN. Commercial provider prices/exchange coverage/cache/retention/display/redistribution UNVERIFIED. Free/personal plans are not SaaS licenses by assumption. Target$100/hard ceiling$150 does not authorize purchase. Monthly AI monetary allowance remains deferred; interpretation HTTP two/day limiter is in-process, not durable spend certification.
 
-Stop after Phase5. Phase6 monitoring/scheduled scans/events/alerts, Agent Chat/tools, global launcher, broker integration/trading, source retrieval/verification, new providers/plans and production deployment require separate authorization. Do not begin automatically.
+Phase7 requires separate assessment/approval. Stop now. Do not begin Agent Chat/tools/global launcher, broker integration/trading, new providers/plans or production deployment automatically.

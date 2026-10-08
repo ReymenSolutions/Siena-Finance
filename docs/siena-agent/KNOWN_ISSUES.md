@@ -1,7 +1,7 @@
 # Known Issues
 
 Last updated: 2026-10-08 (America/Mexico_City)
-Phases1–5 are TESTED within development/testing scope; checks below are not live-provider certification.
+Phases1–6 are TESTED within development/testing scope; checks below are not live-provider certification.
 
 - FMP_API_KEY / SIENA_MARKET_FMP_KEY absent: profile/reference/EOD live smoke NOT RUN. SIENA_AGENT_AI_KEY / MODEL absent: live structured reasoning, token usage and costs NOT VALIDATED. Mocked tests do not certify live integrations.
 - FMP Basic remains profile/EOD evaluation only. Full adjusted OHLCV, normalized fundamentals, earnings, news and estimates unavailable at runtime. Sector/industry are not fabricated from the current profile contract. Unknown classifications can block increased exposure; no complete Research evidence means no actionable BUY/ADD/HOLD. Fixtures only tests, never visible recommendation fallback.
@@ -19,7 +19,7 @@ Phases1–5 are TESTED within development/testing scope; checks below are not li
 - Fundamental normalization retains Phase 2 assumptions: comparable currency/period/restatement, four consecutive quarters for TTM, coherent per-share adjustment; peer median does not establish economic comparability. Null ratios are not invented scores.
 - Chromium 151 local Portfolio flow PASSED, including policy persistence and Research link. Native runtime and connected AI/relay/browser live workflows UNRUN. Mobile unit script has no tests. Browser harness waits for existing deferred SQLite/IndexedDB flush before hard reload; immediate forced reload can race that preexisting delay.
 - Expo 57 documentation/llms index proxy 403; installed Router declarations/patterns verified via typecheck/export.
-- Shared/E2E excluded. No monitoring, chat/tools, launcher, trading or automatic thesis edits. No production migration/deployment; server Agent evidence remains outside editable local backup/sync.
+- Shared/E2E excluded. No chat/tools, launcher, trading or automatic thesis edits. Phase6 Monitoring below supersedes historical no-monitoring limits. No production migration/deployment; server Agent evidence remains outside editable local backup/sync.
 
 ## Phase 4 specific limits
 
@@ -48,3 +48,16 @@ Phases1–5 are TESTED within development/testing scope; checks below are not li
 - Latest report is device-local account-scoped KV and is not portable server evidence or backup history. SavedOpportunity is portable mutable metadata; ordinary timestamp sync may select one of simultaneous state/note edits. No immutable state timeline, jobs, notifications or timed snooze wakeup. Snooze is checked only on manual render/reload.
 - Local browser E2E covers zero automatic AI, conservative unknown/null states, thematic provenance, reversible states and reload persistence. Relay tests cover normalized fixture-only positive handoff and stale rejection; this does not certify live complete evidence or executable market/broker access. FMP/AI live and native/connected multi-device browser remain pending separately.
 - No Phase6 monitoring/scheduled scanning, chat/tools, global launcher, broker integrations, execution, new provider or paid plan. No production migration/deploy/push/PR. Free/personal plans still lack assumed SaaS rights.
+
+## Phase 6 specific limits (development/testing)
+
+- FMP live and AI live NOT VALIDATED: secure keys/model absent; no authenticated smoke. Native iOS/Android E2E, actual Expo push and connected multi-device browser UNRUN. Mocked relay/SQLite tests and local Chromium flow do not certify those environments.
+- All fifteen rule contracts exist, but Basic lacks earnings/provider events/adjusted OHLCV/fundamental/news capabilities. Earnings always UNAVAILABLE. Variation/drawdown requires explicitly adjusted evidence; unknown FMP adjustment cannot calculate it. Qualitative conditions require user review; catalysts are user-confirmed, not fetched news. Missing/stale inputs never clear episodes or imply safety.
+- EOD freshness defaults four calendar days, not exchange holiday/session certification; UTC daily instrument reuse and configured owner local-day notification cap are explicit evaluation policies. No intraday, websocket or precise-crossing claim. DATA_STALE currently evaluates dated asset price evidence, not a general provider-health monitor. Explicit thesis review dates are rule configuration, not automatically rewritten from a thesis edit.
+- Complete NAV/fresh valuation/classification/FX remain prerequisites for relevant portfolio checks. Original US quote is not a local SIC executable quote. Missing sector/high-risk data can leave ALL risk checks unavailable; specific supported checks can still run. Shared/E2E remains excluded.
+- Optional push persists per-device outbox before send. Expo acceptance is not delivery; no receipt confirmation. Ambiguous network timeout plus retry can duplicate external push (at least once), while canonical event/in-app notification dedupe is durable. In-app digest is grouped current history with suppression reasons; no separate scheduled digest push or quiet-hours subsystem.
+- Daily scheduler samples current state; downtime transitions cannot be reconstructed. Worker batch20/lease120s, foreground<=5 due rules/60s; capacity/backlog should be reassessed before production. Disabled/deleted rules are parked. Outage retry one hour; instrument failure claim backs off one hour without fabricated price.
+- Configuration backups exclude episodes/jobs/event audit/leases/delivery and preferences. Fresh relay cannot accept restored v>1 as CAS-create; explicit clone uses a new ID, without promoting old LOCAL results or overwriting global history. Conflicting edits preserve draft; current editor creates single-account rules, while contracts/API allow explicit multiple accounts.
+- Latest device history is bounded500 in account/workspace KV; server pages100 by time+ID. Events are read-only audit outside editable backup/sync. Monitoring lookup fails above5000 owned runs; reused Thesis/Portfolio still have previous latest100 bound and can conservatively omit older evidence.
+- Monitoring global20/owner10 reservations are additional conservative caps within shared FMP250. Later upstream/global failure may consume a reservation. External API-key usage remains unobservable. Commercial caching/display/redistribution rights UNVERIFIED; evaluation plans are not SaaS licensed by assumption.
+- Interpretation context/input/output caps enforced; two/day HTTP limiter is in-process and resets on restart. Monthly monetary Agent allowance and semantic truth verification remain deferred. AI has no automatic path or write tools. No new providers/plans/dependencies, production migration/deployment, Phase7/chat/launcher/broker/trading.

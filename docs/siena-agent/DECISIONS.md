@@ -176,3 +176,15 @@ A positive Scout handoff test found that Phase3 buildPortfolioReport deliberatel
 
 ## ADR-020 — Phase 6 Monitoring approved (2026-10-08)
 Monitoring is deterministic and functional without AI. Manual, foreground and SQLite relay scheduling are authorized; provider events remain unavailable. ZERO automatic AI, including critical triggers. User interpretation only. Server-authoritative immutable events, separate user state, rule CAS and server-owned episodes/jobs/delivery. Missing/stale data never resolves a trigger. FMP shared250/rolling24h; Monitoring global20/owner10 dispatches. EOD cooldown24h; max10 notified/user/day, suppression preserves history. Expo push optional/discreet; accepted request is not final delivery. Additive migration19/syncv6; editable backup cannot restore leases/delivery or certify global events. PERSONAL only, no new providers/trading/Phase7.
+
+## ADR-021 — Monitoring persistence, evidence and delivery boundaries
+
+Date: 2026-10-08
+Status: IMPLEMENTED / TESTED (development/testing)
+Phase6 authorization supersedes earlier phase stopping points only. Existing PERSONAL identity/SIC, portfolio selection, provider/licensing and explicit-change decisions stand. Migration19 stores portable rule configuration locally; relay owns operational tables/evidence. CAS controls rule edits and fences leases on version changes; editable backup/sync cannot restore episodes/jobs/delivery. A restored rule with an unmatched server version is a retained draft until explicit clone/reconciliation, never automatic LWW.
+
+Event preserves full historical rule version, actual dated evidence and minimal existing deterministic policy/head/condition/target context. User read/ack/dismiss/manual resolution is separate. UNKNOWN/stale/unavailable cannot resolve. No history invented on restart. Version change resets baseline for the changed condition; previous history/cooldown remains. No-op counters/results replace AgentRun spam.
+
+Initial delivery: default24h rule cooldown,10 notified/owner/local day, rule/asset mute and snooze; grouped in-app history/digest. Optional Expo per-device outbox acceptance != delivery. Retry may duplicate an ambiguous external push; canonical in-app event/notification remains uniquely deduped. Quiet hours/receipts/complex queue deferred. No new infrastructure.
+
+Monitoring cap20global/10owner supplements FMP shared250 rolling24h. Persistent normalized original instrument observation first; daily EOD reuse, no corporate-adjustment inference, streaming or commercial license assumption. Explicit interpretation only, versioned monitoring-v1 audit and guarded budgets. Zero automatic AI includes every scheduler/foreground/critical path. Stop after Phase6; Phase7 NOT_STARTED.

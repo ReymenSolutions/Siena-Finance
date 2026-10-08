@@ -1,5 +1,17 @@
 # Siena Agent Changelog
 
+## 2026-10-08 — Phase6 Monitoring TESTED (development/testing)
+
+- Implemented fifteen structured rule contracts, deterministic capability/freshness/identity/adjustment guards and trigger/still/resolved/retrigger episodes. First matching EOD is condition observed. Missing/stale cannot resolve; no guessed adjusted data, premium fundamentals or earnings.
+- Added relay-owned SQLite jobs/leases/fencing/retry/current-state recovery, persisted instrument observations/claims and shared FMP250 quota plus Monitoring20global/10owner ceilings. Manual/foreground/scheduled modes; provider events unavailable. Zero automatic AI, including critical triggers.
+- Reused evaluateThesis without run/content writes and existing Portfolio/RiskPolicy with compatible persisted prices. SavedOpportunity pulse uses confirmed metadata/evidence. No automatic lifecycle/target/revision/proposal/ledger changes.
+- Added immutable versioned event/rule/evidence/context snapshots, separate user state CAS, canonical in-app notification linkage, suppression-preserving history,24h cooldown/max10/day/mute/snooze and optional durable discreet Expo outbox. Acceptance != delivery; external ambiguous push retry may duplicate, documented separately.
+- Added additive local migration19/config backup/syncv6, compatible v1–v5, guarded generic sync/CAS and dependency ordering. Operational state excluded from editable restore; explicit new-rule clone for unmatched restored versions. Migrations1–18 unchanged.
+- Added Intelligence → Alerts / Monitoring editor/history/digest/evidence/current-state UI, foreground zero-AI checks and explicit validated monitoring-v1 interpretation / AgentRun v6. LOCAL evaluations never produce/promote global events. Existing theme/navigation/notification center reused.
+- Final PASS:662 tests (338 domain,79 SQLite,245 relay), lint/typecheck, relay build, web export and Chromium151 local E2E. Required migration rollback, backup/sync/auth, restart/lease/dedupe/cooldown/episodes/quota, zero automatic AI, read-only Thesis/Portfolio/Saved monitoring and ledger/linkage checks passed. No skipped tests; no mobile unit coverage claim.
+- Commits:0a3662c domain,753c8df persistence,bfe47a9 evidence/audit,e9ad6b0 relay/scheduler,cd99527 UI/sync/E2E. Continuity closure committed separately.
+- Eleven continuity documents updated. FMP/AI keys/model absent; live NOT VALIDATED. Native push/E2E/connected browser and commercial rights pending separately. No dependencies/providers/paid plans/production migration/deploy/PR/push/trading/Phase7; master spec unchanged.
+
 ## 2026-10-08 — Phase5 Opportunity Scout (user approved)
 
 - Implemented manual configured-universe Scout across all12 categories, required capability gaps, numeric/unit-aware PASS/FAIL/UNKNOWN/NOT_APPLICABLE filters, fixed-weight scout-ranking-v1 dimensions and compatible cohort ranks. Missing values/scores remain null; no implicit renormalization or return prediction. Verified underlying/SIC representations are grouped without inventing local quotes or merging holdings; existing positions remain potential ADD context.
