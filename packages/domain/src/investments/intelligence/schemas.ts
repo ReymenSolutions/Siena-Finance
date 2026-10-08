@@ -1,3 +1,4 @@
+import { thesisDetailsSchema } from './thesis-schemas';
 import { z } from 'zod';
 import { isSupportedCurrency } from '../../shared/money';
 import { marketDecimalSchema, marketInstantSchema } from '../../market/intelligence-provider';
@@ -21,6 +22,7 @@ export const strategyInputSchema = z.object({
   accountId: id.nullable(), assetId: id,
   strategy: z.enum(INVESTMENT_STRATEGIES),
   timeHorizon: horizon, targetReturn: targetReturn.nullable(),
+  effectiveThesisId: id.nullable().optional(),
   targetAllocationBps: z.number().int().min(0).max(10000).nullable().optional(),
   maxPositionSizeBps: z.number().int().min(1).max(10000),
   riskLevel: z.enum(INVESTMENT_RISK_LEVELS),
@@ -40,7 +42,7 @@ const owned = {
   version: z.number().int().min(1), deletedAt: marketInstantSchema.nullable(), originDeviceId: id.nullable(),
 };
 export const investmentStrategyRowSchema = strategyInputSchema.safeExtend(owned);
-export const investmentThesisRowSchema = thesisInputSchema.extend({ ...owned, accountId: id.nullable(), assetId: id });
+export const investmentThesisRowSchema = thesisInputSchema.extend({ ...owned, accountId: id.nullable(), assetId: id, thesisDetails: thesisDetailsSchema.nullable().optional() });
 export const sourceEvidenceSchema = z.object({
   source: z.string().min(1).max(80), retrievedAt: marketInstantSchema, marketTimestamp: marketInstantSchema,
 }).strict().refine((s) => Date.parse(s.marketTimestamp) <= Date.parse(s.retrievedAt), 'Future market timestamp');

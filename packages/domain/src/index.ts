@@ -91,3 +91,12 @@ export * from './investments/intelligence/portfolio-analysis';
 export * from './investments/intelligence/risk-engine';
 export * from './investments/intelligence/position-sizing';
 export * from './investments/intelligence/decision-engine';
+
+export * from "./investments/intelligence/thesis-schemas";
+export * from "./investments/intelligence/thesis-engine";
+export * from "./investments/intelligence/thesis-comparison";
+
+export * from "./investments/intelligence/thematic-schemas";
+export * from "./investments/intelligence/thematic-engine";
+
+export * from './investments/intelligence/thematic-run';

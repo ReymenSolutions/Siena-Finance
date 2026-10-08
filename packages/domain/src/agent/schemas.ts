@@ -1,3 +1,5 @@
+import { thematicRunSchema } from '../investments/intelligence/thematic-run';
+import { thesisReviewRunSchema } from '../investments/intelligence/thesis-engine';
 import { z } from 'zod';
 import { investmentProposalSchema } from '../investments/intelligence/schemas';
 import { portfolioProposalSchema, portfolioRunSchema } from '../investments/intelligence/portfolio-schemas';
@@ -32,7 +34,7 @@ export const agentRunSchema = z.object({
 export type AgentRun = z.infer<typeof agentRunSchema>;
 
 /** Additive decoder; legacy AgentRun remains unchanged. Research cannot become a proposal. */
-export const versionedAgentRunSchema = z.union([agentRunSchema, researchRunSchema, portfolioRunSchema]);
+export const versionedAgentRunSchema = z.union([agentRunSchema, researchRunSchema, portfolioRunSchema, thesisReviewRunSchema, thematicRunSchema]);
 
 export const versionedInvestmentProposalSchema = z.union([investmentProposalSchema, portfolioProposalSchema]);
 export type VersionedInvestmentProposal = z.infer<typeof versionedInvestmentProposalSchema>;

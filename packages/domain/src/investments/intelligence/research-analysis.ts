@@ -13,5 +13,5 @@ export function researchTechnicalSection(series: HistoricalSeries, meta: Researc
 export function researchFundamentalSection(input: FundamentalInput, meta: ResearchSectionMeta): ResearchReport['sections']['fundamentals'] {
   const a = analyzeFundamentals(input);
   if (a.state === 'UNAVAILABLE') return { meta: { origin: 'UNAVAILABLE', state: 'UNAVAILABLE', source: null, retrievedAt: null, effectiveAt: null, reasons: [a.reason ?? 'Financial statements unavailable'] }, data: null };
-  return { meta: { ...meta, state: meta.state === 'STALE' ? 'STALE' : a.state, reasons: [...meta.reasons, ...a.missing] }, data: { engineVersion: a.engineVersion, state: a.state, currency: a.currency, asOf: a.asOf, basis: a.basis, periodEnd: a.periodEnd, metrics: a.metrics, missing: a.missing } };
+  return { meta: { ...meta, state: meta.state === 'STALE' ? 'STALE' : a.state, reasons: [...meta.reasons, ...a.missing] }, data: { engineVersion: a.engineVersion, state: a.state, currency: a.currency, asOf: a.asOf, basis: a.basis, periodEnd: a.periodEnd, peerMedians:a.peerMedians, metrics: a.metrics, missing: a.missing } };
 }
