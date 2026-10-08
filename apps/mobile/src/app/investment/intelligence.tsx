@@ -7,6 +7,7 @@ export default function InvestmentIntelligence() {
   return <Screen back title="Intelligence">
     {session.workspace.kind !== 'PERSONAL' ? <Banner tone="warning">Intelligence está disponible solo en espacios personales.</Banner> : <>
       <Card><Text variant="heading">Asset Research</Text><Text tone="muted">Consulta la identidad, datos disponibles y evidencia de un activo. El análisis AI requiere una acción explícita.</Text><Button label="Research" onPress={() => router.push('/investment/research')} /></Card>
+      <Card><Text variant="heading">Portfolio Intelligence</Text><Text tone="muted">Cash contable, allocation, exposición y límites deterministas. AI solo mediante acción explícita.</Text><Button label="Portfolio" onPress={() => router.push('/investment/portfolio')} /></Card>
       <Banner>Evaluación de desarrollo con FMP Basic. Los datos premium y las recomendaciones pueden estar no disponibles.</Banner>
     </>}
   </Screen>;
