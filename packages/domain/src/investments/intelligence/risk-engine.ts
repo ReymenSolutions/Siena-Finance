@@ -19,6 +19,7 @@ export function evaluatePortfolioRisk(report: PortfolioReport): PortfolioReport[
   if (cash < 0n) warnings.push('Negative accounting cash; no margin assumed.');
   warnings.push(`Risk tolerance ${policy.riskTolerance}: ${policy.origin}; AI cannot override limits.`, 'Underlying currency exposure is descriptive; currency-of-listing is not business revenue exposure.');
   for (const p of open) if (p.liquidity.averageDailyTurnoverMinor !== null) warnings.push(`LIQUIDITY_ESTIMATE:${p.assetId}:${p.liquidity.state}; EOD turnover is not executable depth.`);
+  for(const p of report.positions)if(p.thesisInvalidationTriggered)warnings.push(`THESIS_INVALIDATION_TRIGGERED:${p.thesisId}; lifecycle unchanged, user confirmation required`);
   const boundaries = report.positions.map((p) => {
     const reasons: string[] = [];
     if (a.totalValueMinor === null || total <= 0n) reasons.push('PORTFOLIO_VALUE_UNAVAILABLE');

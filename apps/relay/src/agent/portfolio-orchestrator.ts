@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { AgentProviderError, buildPortfolioReport, evaluatePortfolioRisk, decidePortfolio, portfolioCandidateSchema, portfolioReportSchema, portfolioRunSchema, portfolioProposalSchema, researchQuality, researchRunSchema, parseFixed8, multiplyToMinor, DomainError, selectionKey } from '@siena/domain';
+import { AgentProviderError, buildPortfolioReport, evaluatePortfolioRisk, decidePortfolio, thesisReviewRunSchema, thesisReviewBlocksIncrease, portfolioCandidateSchema, portfolioReportSchema, portfolioRunSchema, portfolioProposalSchema, researchQuality, researchRunSchema, parseFixed8, multiplyToMinor, DomainError, selectionKey } from '@siena/domain';
 import type { PortfolioReport, PortfolioInput, AgentUsage, ResearchReport } from '@siena/domain';
 import type { RelayStore } from '../store';
 import { PersonalAccountDataSource } from './account-data-source';
@@ -36,10 +36,14 @@ export class PortfolioOrchestrator {
         quotes.push({ assetId: asset.id, currency: asset.currency, price: price.price, at: price.date, source: history.meta.source!, origin: 'CACHED_LIVE_DATA', executable: true });
       }
     }
-    const report = buildPortfolioReport({ ...input, quotes, liquidity }); report.risk = evaluatePortfolioRisk(report);
+    const report = buildPortfolioReport({ ...input, quotes, liquidity });
+    const reviews=this.store.agentRecentRuns(this.ownerId).flatMap((stored)=>{const parsed=thesisReviewRunSchema.safeParse(JSON.parse(this.cipher.open(stored.body)));return parsed.success&&parsed.data.userId===this.ownerId&&parsed.data.selection.workspaceId===selection.workspaceId?[parsed.data]:[];});
+    for(const p of report.positions){const thesis=input.theses.find((t)=>t.id===p.thesisId);if(thesis?.thesisDetails)p.thesisInvalidationTriggered=thesisReviewBlocksIncrease(thesis.thesisDetails.content,reviews.filter((r)=>r.thesisId===thesis.id),at);}
+
+    report.risk = evaluatePortfolioRisk(report);
     if (!analyze) return portfolioReportSchema.parse(report);
     const inputSnapshot = structuredClone(report); let usage: AgentUsage | null = null; let attempted = false; let candidate = null;
-    const evidence = ['portfolio:summary', ...report.risk.hardRules.map((r) => `risk:${r}`), ...report.positions.filter((p) => p.thesisStatus === 'THESIS_INVALIDATED').map((p) => `thesis:${p.thesisId}`)];
+    const evidence = ['portfolio:summary', ...report.risk.hardRules.map((r) => `risk:${r}`), ...report.positions.filter((p) => (p.thesisStatus === 'THESIS_INVALIDATED' || p.thesisStatus === 'THESIS_WEAKENING') && p.thesisLifecycle !== 'CLOSED').map((p) => `thesis:${p.thesisId}`)];
     for (const r of research) if (!researchQuality(r).missing.length && Object.values(r.sections).every((s) => s.meta.origin !== 'MOCK_TEST_DATA') && Date.parse(at) - Date.parse(r.createdAt) <= 4 * 86400000 && r.sections.history.meta.effectiveAt && Date.parse(at) - Date.parse(r.sections.history.meta.effectiveAt) <= 4 * 86400000) evidence.push(`research:${r.identity.assetId}:complete`);
     if (this.options.ai.id === 'unconfigured') { report.aiState = 'UNAVAILABLE'; report.aiReason = 'AI key/model unavailable; deterministic analytics/risk remain available'; }
     else if (report.positions.some((p) => p.priceOrigin === 'MOCK_TEST_DATA')) { report.aiState = 'UNAVAILABLE'; report.aiReason = 'Test evidence cannot enter runtime reasoning'; }

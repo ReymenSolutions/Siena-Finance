@@ -19,7 +19,8 @@ export function decidePortfolio(raw: unknown, report: PortfolioReport, evidenceI
     const boundary = report.risk.boundaries.find((b) => b.assetId === c.assetId && b.accountId === c.accountId)!;
     const increase = c.action === 'BUY' || c.action === 'ADD'; const decrease = c.action === 'REDUCE' || c.action === 'EXIT';
     const reasons = increase ? [...boundary.reasons] : [];
-    const assetEvidence = c.evidence.some((e) => e.startsWith(`research:${p.assetId}:`)) || (c.action === 'REDUCE' || c.action === 'EXIT') && c.evidence.some((e) => e === `risk:POSITION_LIMIT:${p.economicKey}` && report.risk.hardRules.includes(`POSITION_LIMIT:${p.economicKey}`) || e === `thesis:${p.thesisId}` && p.thesisStatus === 'THESIS_INVALIDATED');
+    if (increase && (p.thesisInvalidationTriggered || p.thesisContext === 'AMBIGUOUS' || ['INVALIDATED','WEAKENING','UNDER_REVIEW','CLOSED'].includes(p.thesisLifecycle ?? '') || p.thesisStatus === 'THESIS_INVALIDATED' || p.thesisStatus === 'THESIS_WEAKENING')) reasons.push('EFFECTIVE_THESIS_REQUIRES_RESOLUTION');
+    const assetEvidence = c.evidence.some((e) => e.startsWith(`research:${p.assetId}:`)) || (c.action === 'REDUCE' || c.action === 'EXIT') && c.evidence.some((e) => e === `risk:POSITION_LIMIT:${p.economicKey}` && report.risk.hardRules.includes(`POSITION_LIMIT:${p.economicKey}`) || e === `thesis:${p.thesisId}` && (p.thesisStatus === 'THESIS_INVALIDATED' || p.thesisStatus === 'THESIS_WEAKENING') && p.thesisLifecycle !== 'CLOSED');
     if (!assetEvidence) reasons.push('ASSET_RESEARCH_EVIDENCE_REQUIRED');
     if (increase && (c.action === 'BUY' ? p.quantity !== '0' : p.quantity === '0')) reasons.push('ACTION_POSITION_MISMATCH');
     if ((decrease || c.action === 'HOLD') && p.quantity === '0') reasons.push('NO_POSITION');
