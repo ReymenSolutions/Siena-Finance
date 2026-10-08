@@ -1,3 +1,4 @@
+import { savedOpportunitySchema,type SavedOpportunity } from '../investments/intelligence/scout-schemas';
 import { thesisRevisionSchema } from '../investments/intelligence/thesis-schemas';
 import type { InvestmentThesisRevision } from '../investments/intelligence/thesis-schemas';
 import { investmentRiskPolicySchema } from '../investments/intelligence/portfolio-schemas';
@@ -42,6 +43,7 @@ export interface BackupData {
   readonly investmentTransactions: InvestmentTransaction[];
   readonly priceSnapshots: PriceSnapshot[];
   readonly investmentStrategies: InvestmentPositionStrategy[];
+  readonly savedOpportunities: SavedOpportunity[];
   readonly investmentRiskPolicies: InvestmentRiskPolicy[];
   readonly investmentThesisRevisions: InvestmentThesisRevision[];
   readonly investmentTheses: InvestmentThesis[];
@@ -330,6 +332,7 @@ const backupSchema = z.object({
     investmentTransactions: z.array(investmentSchema),
     priceSnapshots: z.array(snapshotSchema),
     investmentStrategies: z.array(investmentStrategyRowSchema).default([]),
+    savedOpportunities: z.array(savedOpportunitySchema).default([]),
     investmentRiskPolicies: z.array(investmentRiskPolicySchema).default([]),
     investmentThesisRevisions: z.array(thesisRevisionSchema).default([]),
     investmentTheses: z.array(investmentThesisRowSchema).default([]),
@@ -393,6 +396,7 @@ export const BACKUP_ROW_SCHEMAS = {
   investmentTransactions: investmentSchema,
   priceSnapshots: snapshotSchema,
   investmentStrategies: investmentStrategyRowSchema,
+  savedOpportunities: savedOpportunitySchema,
   investmentRiskPolicies: investmentRiskPolicySchema,
   investmentThesisRevisions: thesisRevisionSchema,
   investmentTheses: investmentThesisRowSchema,

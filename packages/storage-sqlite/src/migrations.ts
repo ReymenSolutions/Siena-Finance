@@ -648,6 +648,16 @@ CREATE INDEX investment_thesis_revisions_timeline ON investment_thesis_revisions
 CREATE TRIGGER investment_thesis_revisions_no_update BEFORE UPDATE ON investment_thesis_revisions BEGIN SELECT RAISE(ABORT, 'immutable thesis revision'); END;
 ` },
 
+  { version:18,name:'saved_opportunities',sql:`
+CREATE TABLE saved_opportunities (
+ id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, asset_id TEXT NOT NULL, category TEXT NOT NULL,
+ state TEXT NOT NULL CHECK(state IN ('SAVED','WATCHING','DISMISSED','SNOOZED','IRRELEVANT')), body TEXT NOT NULL,
+ created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT,
+ UNIQUE(workspace_id,id), FOREIGN KEY(workspace_id,asset_id) REFERENCES assets(workspace_id,id)
+);
+CREATE UNIQUE INDEX saved_opportunities_active ON saved_opportunities(workspace_id,asset_id,category) WHERE deleted_at IS NULL;
+CREATE INDEX saved_opportunities_visibility ON saved_opportunities(workspace_id,state,updated_at);
+` },
 ];
 
 export function migrate(db: SqlDriver, migrations: readonly Migration[] = MIGRATIONS): number[] {

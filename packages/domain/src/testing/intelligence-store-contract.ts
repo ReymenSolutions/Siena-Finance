@@ -184,6 +184,37 @@ export function runIntelligenceStoreContract(label: string, harness: () => Promi
       await target.services.backup.restoreBackup(target.ctx,initial);expect((await target.services.investmentIntelligence.listTheses(target.ctx))[0]!.thesisDetails!.contentVersion).toBe(2);
       const blank=await createTestEnv({baseCurrency:'USD',harness:await harness()});await expect(blank.services.backup.restoreBackup(blank.ctx,{...next,data:{...next.data,investmentThesisRevisions:next.data.investmentThesisRevisions.slice(1)}})).rejects.toMatchObject({code:'CONFLICT'});expect((await blank.services.finance.snapshot(blank.ctx)).accounts).toHaveLength(0);
     });
+    it('recovers SavedOpportunity through backup/sync without financial side effects',async()=>{
+      const {e,input,service}=await setup();
+      const before=await e.services.investments.listTransactions(e.ctx);
+      const row=await service.saveOpportunity(e.ctx,{assetId:input.assetId,category:'GROWTH',state:'WATCHING',snoozedUntil:null,sourceRunId:null,sourceOpportunityId:null,note:'Manual research'});
+      for(const state of ['DISMISSED','SNOOZED','IRRELEVANT','SAVED','WATCHING'] as const)await service.saveOpportunity(e.ctx,{assetId:input.assetId,category:'GROWTH',state,snoozedUntil:state==='SNOOZED'?'2026-11-01T00:00:00Z':null,sourceRunId:null,sourceOpportunityId:null,note:'Manual research'});
+      const backup=parseBackup(serializeBackup(await e.services.backup.createBackup(e.ctx))),rows=rowsFromBackup(backup,null);
+      expect(rows.filter(r=>r.table==='savedOpportunities').map(checkAccountRow)).toEqual([null]);
+      expect(backupFromRows(rows,{baseCurrency:'USD',workspaceId:e.workspace.id,workspaceName:'Personal',displayName:'Test',exportedAt:'2026-10-08T12:00:00Z'}).backup.data.savedOpportunities).toHaveLength(1);
+      const target=await createTestEnv({baseCurrency:'USD',harness:await harness()});await target.services.backup.restoreBackup(target.ctx,backup);
+      expect((await target.services.investmentIntelligence.listSavedOpportunities(target.ctx))[0]).toMatchObject({id:row.id,state:'WATCHING',note:'Manual research'});
+      expect((await target.services.backup.restoreBackup(target.ctx,backup)).totalWritten).toBe(0);
+      const legacy=JSON.parse(serializeBackup(backup));delete legacy.data.savedOpportunities;expect(parseBackup(JSON.stringify(legacy)).data.savedOpportunities).toEqual([]);
+      const blank=await createTestEnv({baseCurrency:'USD',harness:await harness()});
+      await expect(blank.services.backup.restoreBackup(blank.ctx,{...backup,data:{...backup.data,assets:[]}})).rejects.toMatchObject({code:'VALIDATION_FAILED'});
+      expect((await blank.services.finance.snapshot(blank.ctx)).accounts).toHaveLength(0);
+      expect(await e.services.investments.listTransactions(e.ctx)).toEqual(before);expect(await service.listStrategies(e.ctx)).toEqual([]);expect(await service.listTheses(e.ctx)).toEqual([]);
+    });
+    it('isolates SavedOpportunity and rolls back state updates atomically',async()=>{
+      const {e,input,service}=await setup();const row=await service.saveOpportunity(e.ctx,{assetId:input.assetId,category:'VALUE',state:'SAVED',snoozedUntil:null,sourceRunId:null,sourceOpportunityId:null,note:''});
+      const other=await createTestEnv({baseCurrency:'USD',harness:{store:e.store,identity:e.identity}});
+      expect(await other.services.investmentIntelligence.listSavedOpportunities(other.ctx)).toEqual([]);
+      await expect(service.saveOpportunity(other.ctx,{assetId:row.assetId,category:row.category,state:'WATCHING',snoozedUntil:null,sourceRunId:null,sourceOpportunityId:null,note:''})).rejects.toMatchObject({code:'NOT_FOUND'});
+      await expect(e.store.forWorkspace(other.ctx).savedOpportunities.save(row)).rejects.toMatchObject({code:'FORBIDDEN'});
+      await expect(e.store.forWorkspace(e.ctx).savedOpportunities.save({...row,category:'THEMATIC'})).rejects.toMatchObject({code:'CONFLICT'});
+      const viewer=await authorize(e.identity,{kind:'local-device',userId:e.user.id},e.workspace.id,{maxRole:'VIEWER'});
+      const {assetId,category,snoozedUntil,sourceRunId,sourceOpportunityId,note}=row;
+      await expect(service.saveOpportunity(viewer,{assetId,category,snoozedUntil,sourceRunId,sourceOpportunityId,note,state:'WATCHING'})).rejects.toMatchObject({code:'FORBIDDEN'});
+      await expect(e.store.atomically(async()=>{await e.store.forWorkspace(e.ctx).savedOpportunities.save({...row,state:'DISMISSED'});throw new Error('rollback');})).rejects.toThrow('rollback');
+      expect((await service.listSavedOpportunities(e.ctx))[0]!.state).toBe('SAVED');
+      await e.identity.saveWorkspace({...e.workspace,kind:'SHARED'});await expect(service.listSavedOpportunities(e.ctx)).rejects.toMatchObject({code:'FORBIDDEN'});
+    });
     it('rejects cross-workspace writes and rolls back new tables', async () => {
       const { e, input, service } = await setup();
       const row = await service.saveStrategy(e.ctx, input);

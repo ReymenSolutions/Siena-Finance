@@ -1,3 +1,4 @@
+import { savedOpportunitySchema,type SavedOpportunity } from '@siena/domain';
 import { thesisRevisionSchema } from '@siena/domain';
 import type { InvestmentThesisRevision } from '@siena/domain';
 import { investmentRiskPolicySchema } from '@siena/domain';
@@ -520,6 +521,11 @@ export class SqliteStore implements IdentityRepository, LedgerStore {
           this.requireIntelligencePosition(ws, r.accountId, r.assetId);
           this.write(STRATEGIES, ws, r);
         },
+      },
+      savedOpportunities: {
+        get:async(id)=>{const r=this.db.get('SELECT body FROM saved_opportunities WHERE workspace_id=? AND id=?',[ws,id]);return r?savedOpportunitySchema.parse(JSON.parse(String(r.body))) as SavedOpportunity:null;},
+        list:async()=>this.db.all('SELECT body FROM saved_opportunities WHERE workspace_id=?',[ws]).map(r=>savedOpportunitySchema.parse(JSON.parse(String(r.body))) as SavedOpportunity),
+        save:async(r)=>{assertOwnedBy(r,ws);savedOpportunitySchema.parse(r);if(this.db.get('SELECT kind FROM workspaces WHERE id=?',[ws])?.kind!=='PERSONAL')throw new DomainError('FORBIDDEN','Solo espacios personales');const other=this.db.get('SELECT workspace_id,asset_id,category FROM saved_opportunities WHERE id=?',[r.id]);if(other&&other.workspace_id!==ws)throw new DomainError('FORBIDDEN','Oportunidad de otro espacio');if(other&&(other.asset_id!==r.assetId||other.category!==r.category))throw new DomainError('CONFLICT','Identidad de oportunidad inmutable');try{this.db.run('INSERT INTO saved_opportunities(id,workspace_id,asset_id,category,state,body,created_at,updated_at,deleted_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state,body=excluded.body,updated_at=excluded.updated_at,deleted_at=excluded.deleted_at',[r.id,ws,r.assetId,r.category,r.state,JSON.stringify(r),r.createdAt,r.updatedAt,r.deletedAt]);}catch{throw new DomainError('CONFLICT','Oportunidad duplicada o referencia inválida');}}
       },
       investmentRiskPolicies: {
         ...this.scoped(RISK_POLICIES, ws),

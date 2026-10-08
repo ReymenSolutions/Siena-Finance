@@ -1,3 +1,5 @@
+import { savedOpportunityInputSchema } from './scout-schemas';
+import type { SavedOpportunity } from './scout-schemas';
 import { thesisThematicEvidence } from './thesis-schemas';
 import { thesisCommitSchema, thesisContentSchema, thesisRevisionSchema, projectThesisContent, validateThesisTransition } from './thesis-schemas';
 import type { ThesisContent, InvestmentThesisRevision } from './thesis-schemas';
@@ -91,6 +93,20 @@ export class InvestmentIntelligenceService {
       await repo.investmentRiskPolicies.save(row);
       await recordAudit(this.deps, ctx, repo, current ? 'UPDATE' : 'CREATE', 'investmentRiskPolicy', row.id);
       return row;
+    });
+  }
+
+  async listSavedOpportunities(ctx:AccessContext):Promise<SavedOpportunity[]> {
+    await this.personal(ctx);return (await this.deps.store.forWorkspace(ctx).savedOpportunities.list()).filter(r=>r.deletedAt===null);
+  }
+  async saveOpportunity(ctx:AccessContext,raw:unknown):Promise<SavedOpportunity> {
+    await this.personal(ctx,true);const input=validate(savedOpportunityInputSchema,raw),repos=this.deps.store.forWorkspace(ctx);
+    const asset=await repos.assets.get(input.assetId as AssetId);
+    if(!asset||asset.deletedAt!==null)throw new DomainError('NOT_FOUND','Activo no encontrado');
+    if(input.state==='SNOOZED'&&Date.parse(input.snoozedUntil!)<=this.deps.clock.now().getTime())throw new DomainError('VALIDATION_FAILED','Snooze requiere fecha futura');
+    return this.deps.store.atomically(async()=>{const old=(await repos.savedOpportunities.list()).find(r=>r.assetId===input.assetId&&r.category===input.category&&r.deletedAt===null);
+      const fields={...input,assetId:asset.id};const row:SavedOpportunity=old?touch(old,this.deps.clock,fields):{...fields,id:this.deps.ids.next(),workspaceId:ctx.workspaceId,createdBy:ctx.userId,...newSyncMetadata(this.deps.clock)};
+      await repos.savedOpportunities.save(row);await recordAudit(this.deps,ctx,repos,old?'UPDATE':'CREATE','savedOpportunity',row.id);return row;
     });
   }
 

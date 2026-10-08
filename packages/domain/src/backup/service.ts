@@ -44,6 +44,7 @@ const TABLES = [
   'investmentTheses',
   'investmentThesisRevisions',
   'investmentRiskPolicies',
+  'savedOpportunities',
   'notifications',
   'merchantRules',
   'transactionImports',
@@ -80,6 +81,7 @@ export class BackupService {
       investmentStrategies: await repos.investmentStrategies.list(),
       investmentTheses: await repos.investmentTheses.list(),
       investmentThesisRevisions: await repos.investmentThesisRevisions.list(),
+      savedOpportunities: await repos.savedOpportunities.list(),
       investmentRiskPolicies: await repos.investmentRiskPolicies.list(),
       notifications: await repos.notifications.list(),
       merchantRules: await repos.merchantRules.list(),
@@ -158,6 +160,7 @@ export class BackupService {
       investmentTheses:await Promise.all((backup.data.investmentTheses??[]).map(async(r)=>r.thesisDetails?{...r,workspaceId:ctx.workspaceId}:{...r,workspaceId:ctx.workspaceId,createdBy:await authorFor(r.createdBy)})),
       // Revision authors are historical evidence, even when unknown on the restoring device.
       investmentThesisRevisions:(backup.data.investmentThesisRevisions??[]).map((r)=>({...r,workspaceId:ctx.workspaceId})),
+      savedOpportunities: await rehome(backup.data.savedOpportunities ?? []),
       investmentRiskPolicies: await rehome(backup.data.investmentRiskPolicies ?? []),
       notifications: await this.rehomeNotifications(ctx, repos, await rehome(backup.data.notifications)),
       merchantRules: await rehome(backup.data.merchantRules),
@@ -179,6 +182,7 @@ export class BackupService {
       investmentStrategies: await repos.investmentStrategies.list(),
       investmentTheses: await repos.investmentTheses.list(),
       investmentThesisRevisions: await repos.investmentThesisRevisions.list(),
+      savedOpportunities: await repos.savedOpportunities.list(),
       investmentRiskPolicies: await repos.investmentRiskPolicies.list(),
       notifications: await repos.notifications.list(),
       merchantRules: await repos.merchantRules.list(),
@@ -331,6 +335,7 @@ export class BackupService {
       need('accounts', r.accountId, 'cuenta de una tesis'); need('assets', r.assetId, 'activo de una tesis');
     }
     for (const r of m.investmentThesisRevisions.values()) need('investmentTheses', (r as unknown as { thesisId: string }).thesisId, 'tesis de revisión');
+    for (const r of m.savedOpportunities.values()) need('assets', (r as unknown as {assetId:string}).assetId, 'activo de oportunidad');
     for (const p of m.investmentRiskPolicies.values()) for (const id of (p as unknown as { accountIds: string[] }).accountIds) need('accounts', id, 'cuenta de una política de riesgo');
     for (const r of m.transactionImports.values()) need('transactions', (r as unknown as { transactionId: string }).transactionId, 'movimiento de una compra importada');
     for (const r of m.shortcutIntegrations.values()) need('accounts', (r as unknown as { accountId: string }).accountId, 'cuenta de una integración de Atajos');
