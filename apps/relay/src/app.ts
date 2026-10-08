@@ -1,3 +1,5 @@
+import { MonitoringOrchestrator } from './agent/monitoring-orchestrator';
+import { monitoringCommitSchema,monitoringRuleSchema,ACCOUNT_SCOUT_CAPABILITY } from '@siena/domain';
 import { OpportunityScoutOrchestrator,scoutActionSchema } from './agent/scout-orchestrator';
 import { scoutRequestSchema, AgentProviderError } from '@siena/domain';
 import { ThematicOrchestrator, thematicRequestSchema } from './agent/thematic-orchestrator';
@@ -45,6 +47,7 @@ export interface RelayOptions {
   readonly agentEnabled?: boolean;
   /** Explicit development/test evaluation only; absent in production. */
   readonly research?: ResearchOptions;
+  readonly monitoring?: ResearchOptions | null;
   readonly scout?: ResearchOptions | null;
   readonly thesis?: ResearchOptions | null;
   readonly thesisBudget?: { inputTokenBudget: number; contextBudget: number; outputTokenBudget: number };
@@ -934,6 +937,22 @@ export function createRelay(options: RelayOptions) {
       if (!me || device.space_id) throw new HttpError(403, 'forbidden', 'Agent requiere una cuenta personal');
       if (!limiter.allow(`agent:${me.id}`, 30, 60_000)) throw new HttpError(429, 'rate_limited', 'Demasiadas consultas');
       const evidence = new AgentEvidenceRepository(store, me.id, { seal: sealRow, open: openRow });
+      if(path.startsWith(`${AGENT}/monitoring/`)&&method==='POST'){
+        if(!options.monitoring)throw new HttpError(404,'not_found','Monitoring no habilitado');
+        const config=me.ai_cloud===0||me.ai_blocked===1?{...options.monitoring,ai:new UnconfiguredAgentAIProvider(),model:null}:options.monitoring;
+        const agent=new MonitoringOrchestrator(store,me.id,{seal:sealRow,open:openRow},config,now,options.timeZone);
+        try {
+          if(path.endsWith('/rules')){parse(z.object({}).strict(),await readJson(req));return send(res,200,{rules:agent.list(),preferences:store.monitoring.preferences(me.id)});}
+          if(path.endsWith('/commit'))return send(res,200,{rule:agent.commit(parse(monitoringCommitSchema,await readJson(req)))});
+          if(path.endsWith('/check')){const b=parse(z.object({ruleId:z.string().max(64),mode:z.enum(['MANUAL_REFRESH','APP_FOREGROUND_CHECK']),fetchMarket:z.boolean().default(false)}).strict(),await readJson(req));return send(res,200,await agent.check(b.ruleId,b.mode,b.fetchMarket));}
+          if(path.endsWith('/history')){const b=parse(z.object({before:z.string().datetime().optional(),beforeId:z.string().max(64).optional()}).strict(),await readJson(req));return send(res,200,{events:store.monitoring.history(me.id,{seal:sealRow,open:openRow},b.before,b.beforeId)});}
+          if(path.endsWith('/event')){const b=parse(z.object({eventId:z.string().max(64)}).strict(),await readJson(req));return send(res,200,store.monitoring.event(me.id,b.eventId,{seal:sealRow,open:openRow}));}
+          if(path.endsWith('/action')){const b=parse(z.object({eventId:z.string().max(64),action:z.enum(['SEEN','ACKNOWLEDGED','DISMISSED','RESOLVED']),expectedVersion:z.number().int().positive()}).strict(),await readJson(req));const state=store.monitoring.action(me.id,b.eventId,b.action,b.expectedVersion,now().toISOString(),{seal:sealRow,open:openRow});store.audit('MONITORING_USER_ACTION',now().toISOString(),{userId:me.id});return send(res,200,{userState:state});}
+          if(path.endsWith('/preferences')){const b=parse(z.object({mutedAssets:z.array(z.string().max(64)).max(100),push:z.boolean()}).strict(),await readJson(req));const rules=agent.list().map(r=>r.rule);if(b.mutedAssets.some(id=>!rules.some(r=>r.assetId===id)))throw new HttpError(400,'invalid','Unknown monitored asset');store.monitoring.setPreferences(me.id,b);return send(res,200,{preferences:b});}
+          if(path.endsWith('/explain')){if(!limiter.allow(`monitoring-ai:${me.id}`,2,86400000))throw new HttpError(429,'rate_limited','Límite de interpretación');const b=parse(z.object({eventId:z.string().max(64)}).strict(),await readJson(req));return send(res,200,{run:await agent.explain(store.monitoring.event(me.id,b.eventId,{seal:sealRow,open:openRow}).event)});}
+        }catch(e){if(isDomainError(e))throw new HttpError(e.code==='CONFLICT'?409:e.code==='FORBIDDEN'?403:e.code==='NOT_FOUND'?404:400,e.code.toLowerCase(),e.message);throw e;}
+        throw new HttpError(404,'not_found','Ruta Monitoring desconocida');
+      }
       if(path.startsWith(`${AGENT}/opportunities/`)&&method==='POST'){
         if(!options.scout)throw new HttpError(404,'not_found','Scout no habilitado');
         const config=me.ai_cloud===0||me.ai_blocked===1?{...options.scout,ai:new UnconfiguredAgentAIProvider(),model:null}:options.scout;
@@ -1472,7 +1491,7 @@ export function createRelay(options: RelayOptions) {
       if (!device.user_id || device.space_id) throw new HttpError(403, 'forbidden', 'Inicia sesión con tu cuenta para guardar tus datos en el servidor');
       if (!limiter.allow(`data:${device.id}`, limits.syncPerDeviceMinute * 3, 60_000)) throw new HttpError(429, 'rate_limited', 'Demasiadas sincronizaciones seguidas');
       const userId = device.user_id;
-      if (path === `${DATA}/status` && method === 'GET') return send(res, 200, { ...store.accountRowsStatus(userId), supportedTables: ACCOUNT_TABLES, supportedCapabilities: [ACCOUNT_LEGACY_INTELLIGENCE_CAPABILITY, ACCOUNT_IDENTITY_CAPABILITY, ACCOUNT_PORTFOLIO_CAPABILITY, ACCOUNT_THESIS_CAPABILITY, ACCOUNT_INTELLIGENCE_CAPABILITY] });
+      if (path === `${DATA}/status` && method === 'GET') return send(res, 200, { ...store.accountRowsStatus(userId), supportedTables: ACCOUNT_TABLES, supportedCapabilities: [ACCOUNT_LEGACY_INTELLIGENCE_CAPABILITY, ACCOUNT_IDENTITY_CAPABILITY, ACCOUNT_PORTFOLIO_CAPABILITY, ACCOUNT_THESIS_CAPABILITY, ACCOUNT_SCOUT_CAPABILITY, ACCOUNT_INTELLIGENCE_CAPABILITY] });
       if (path === `${DATA}/rows` && method === 'GET') {
         const since = Number(url.searchParams.get('since') ?? '0');
         if (!Number.isInteger(since) || since < 0) throw new HttpError(400, 'invalid_payload', 'Cursor inválido');
@@ -1480,14 +1499,15 @@ export function createRelay(options: RelayOptions) {
         const more = page.length > DATA_PAGE;
         // Old clients cannot decode new tables. Advance over hidden rows without exposing them.
         const capability = url.searchParams.get('capability');
-        const includeScout = capability === ACCOUNT_INTELLIGENCE_CAPABILITY;
+        const includeMonitoring = capability === ACCOUNT_INTELLIGENCE_CAPABILITY;
+        const includeScout = includeMonitoring || capability === ACCOUNT_SCOUT_CAPABILITY;
         const includeThesis = includeScout || capability === ACCOUNT_THESIS_CAPABILITY;
         const includePortfolio = includeThesis || capability === ACCOUNT_PORTFOLIO_CAPABILITY;
         const includeIdentity = includePortfolio || capability === ACCOUNT_IDENTITY_CAPABILITY || capability === ACCOUNT_PORTFOLIO_CAPABILITY;
         const includeIntelligence = includeIdentity || capability === ACCOUNT_LEGACY_INTELLIGENCE_CAPABILITY;
         // Older databases cannot represent multi-listing identity or dependent rows.
         const hiddenAssets = new Set(includeIdentity ? [] : store.accountAssets(userId).filter((r) => hasIdentity(JSON.parse(openRow(r.body)))).map((r) => r.row_id));
-        const rows = page.slice(0, DATA_PAGE).filter((r) => (includeIntelligence || !ACCOUNT_INTELLIGENCE_TABLES.includes(r.tbl)) && (includePortfolio || r.tbl !== 'investmentRiskPolicies') && (includeThesis || r.tbl !== 'investmentThesisRevisions') && (includeScout || r.tbl !== 'savedOpportunities')).map((r) => ({
+        const rows = page.slice(0, DATA_PAGE).filter((r) => (includeIntelligence || !ACCOUNT_INTELLIGENCE_TABLES.includes(r.tbl)) && (includePortfolio || r.tbl !== 'investmentRiskPolicies') && (includeThesis || r.tbl !== 'investmentThesisRevisions') && (includeScout || r.tbl !== 'savedOpportunities') && (includeMonitoring || r.tbl !== 'monitoringRules')).map((r) => ({
           table: r.tbl,
           id: r.row_id,
           updatedAt: r.updated_at,
@@ -1502,17 +1522,19 @@ export function createRelay(options: RelayOptions) {
       }
       if (path === `${DATA}/rows` && method === 'POST') {
         const body = parse(dataPushBody, await readJson(req, DATA_MAX_BODY));
-        if (body.rows.some((r) => ACCOUNT_INTELLIGENCE_TABLES.includes(r.table)) && body.capability !== ACCOUNT_INTELLIGENCE_CAPABILITY && body.capability !== ACCOUNT_THESIS_CAPABILITY && body.capability !== ACCOUNT_PORTFOLIO_CAPABILITY && body.capability !== ACCOUNT_IDENTITY_CAPABILITY && body.capability !== ACCOUNT_LEGACY_INTELLIGENCE_CAPABILITY) throw new HttpError(400, 'invalid_payload', 'Falta la capacidad de sincronización de Intelligence');
-        if (body.rows.some((r) => r.table === 'investmentRiskPolicies') && body.capability !== ACCOUNT_INTELLIGENCE_CAPABILITY && body.capability !== ACCOUNT_THESIS_CAPABILITY && body.capability !== ACCOUNT_PORTFOLIO_CAPABILITY) throw new HttpError(426, 'upgrade_required', 'Política portfolio requiere sync v3');
-        if(body.rows.some(r=>r.table==='savedOpportunities')&&body.capability!==ACCOUNT_INTELLIGENCE_CAPABILITY)throw new HttpError(426,'upgrade_required','SavedOpportunity requiere sync v5');
+        if (body.rows.some((r) => ACCOUNT_INTELLIGENCE_TABLES.includes(r.table)) && body.capability !== ACCOUNT_INTELLIGENCE_CAPABILITY && body.capability !== ACCOUNT_SCOUT_CAPABILITY && body.capability !== ACCOUNT_THESIS_CAPABILITY && body.capability !== ACCOUNT_PORTFOLIO_CAPABILITY && body.capability !== ACCOUNT_IDENTITY_CAPABILITY && body.capability !== ACCOUNT_LEGACY_INTELLIGENCE_CAPABILITY) throw new HttpError(400, 'invalid_payload', 'Falta la capacidad de sincronización de Intelligence');
+        if (body.rows.some((r) => r.table === 'investmentRiskPolicies') && body.capability !== ACCOUNT_INTELLIGENCE_CAPABILITY && body.capability !== ACCOUNT_SCOUT_CAPABILITY && body.capability !== ACCOUNT_THESIS_CAPABILITY && body.capability !== ACCOUNT_PORTFOLIO_CAPABILITY) throw new HttpError(426, 'upgrade_required', 'Política portfolio requiere sync v3');
+        if(body.rows.some(r=>r.table==='savedOpportunities')&&body.capability!==ACCOUNT_INTELLIGENCE_CAPABILITY&&body.capability!==ACCOUNT_SCOUT_CAPABILITY)throw new HttpError(426,'upgrade_required','SavedOpportunity requiere sync v5');
         const prepared = body.rows.map((r) => {
-          if (r.table === 'investmentThesisRevisions' || r.table === 'investmentTheses' && ((r.row as { thesisDetails?: unknown }).thesisDetails || (() => { const old = store.accountRow(userId, r.table, r.id); return old && (JSON.parse(openRow(old.body)) as { thesisDetails?: unknown }).thesisDetails; })())) throw new HttpError(409, 'thesis_conflict', 'Requiere confirmación atómica expectedHeadRevisionId');
-          if (r.table === 'investmentStrategies') { const old = store.accountRow(userId, r.table, r.id); const existing = old ? (JSON.parse(openRow(old.body)) as { effectiveThesisId?: string | null }).effectiveThesisId ?? null : null; const incoming = (r.row as { effectiveThesisId?: string | null }).effectiveThesisId ?? null; if (body.capability !== ACCOUNT_INTELLIGENCE_CAPABILITY && body.capability !== ACCOUNT_THESIS_CAPABILITY && existing) throw new HttpError(426,'upgrade_required','Asociación requiere sync v4'); if (!Object.hasOwn(r.row as object,'effectiveThesisId') && existing) (r.row as { effectiveThesisId?: string }).effectiveThesisId=existing; if(incoming){const stored=store.accountRow(userId,'investmentTheses',incoming);if(!stored||stored.deleted)throw new HttpError(400,'invalid','Tesis efectiva no encontrada');const t=JSON.parse(openRow(stored.body)) as { strategyId:string;thesisDetails?:{content:{lifecycleStatus:string}} };if(t.strategyId!==r.id||t.thesisDetails?.content.lifecycleStatus==='CLOSED')throw new HttpError(400,'invalid','Tesis incompatible/CLOSED');} }
+          if(r.table==='monitoringRules'){if(body.capability!==ACCOUNT_INTELLIGENCE_CAPABILITY)throw new HttpError(426,'upgrade_required','Monitoring requiere sync v6');const current=store.accountRow(userId,r.table,r.id);const rule=monitoringRuleSchema.safeParse(r.row);if(!rule.success||!current||JSON.stringify(JSON.parse(openRow(current.body)))!==JSON.stringify(rule.data))throw new HttpError(409,'rule_conflict','Monitoring requiere confirmación CAS; no editable operational state');}
 
-          if (r.table === 'investmentStrategies' && body.capability !== ACCOUNT_INTELLIGENCE_CAPABILITY && body.capability !== ACCOUNT_THESIS_CAPABILITY && body.capability !== ACCOUNT_PORTFOLIO_CAPABILITY) { const old = store.accountRow(userId, r.table, r.id); if (old && (JSON.parse(openRow(old.body)) as { targetAllocationBps?: number | null }).targetAllocationBps != null) throw new HttpError(426, 'upgrade_required', 'Asignación objetivo requiere sync v3'); }
-          if (r.table === 'exchangeRates' && body.capability !== ACCOUNT_INTELLIGENCE_CAPABILITY && body.capability !== ACCOUNT_THESIS_CAPABILITY && body.capability !== ACCOUNT_PORTFOLIO_CAPABILITY) { const old = store.accountRow(userId, r.table, r.id); if (old && (JSON.parse(openRow(old.body)) as { baseCurrency?: string | null }).baseCurrency) throw new HttpError(426, 'upgrade_required', 'Base FX verificada requiere sync v3'); }
+          if (r.table === 'investmentThesisRevisions' || r.table === 'investmentTheses' && ((r.row as { thesisDetails?: unknown }).thesisDetails || (() => { const old = store.accountRow(userId, r.table, r.id); return old && (JSON.parse(openRow(old.body)) as { thesisDetails?: unknown }).thesisDetails; })())) throw new HttpError(409, 'thesis_conflict', 'Requiere confirmación atómica expectedHeadRevisionId');
+          if (r.table === 'investmentStrategies') { const old = store.accountRow(userId, r.table, r.id); const existing = old ? (JSON.parse(openRow(old.body)) as { effectiveThesisId?: string | null }).effectiveThesisId ?? null : null; const incoming = (r.row as { effectiveThesisId?: string | null }).effectiveThesisId ?? null; if (body.capability !== ACCOUNT_INTELLIGENCE_CAPABILITY && body.capability !== ACCOUNT_SCOUT_CAPABILITY && body.capability !== ACCOUNT_THESIS_CAPABILITY && existing) throw new HttpError(426,'upgrade_required','Asociación requiere sync v4'); if (!Object.hasOwn(r.row as object,'effectiveThesisId') && existing) (r.row as { effectiveThesisId?: string }).effectiveThesisId=existing; if(incoming){const stored=store.accountRow(userId,'investmentTheses',incoming);if(!stored||stored.deleted)throw new HttpError(400,'invalid','Tesis efectiva no encontrada');const t=JSON.parse(openRow(stored.body)) as { strategyId:string;thesisDetails?:{content:{lifecycleStatus:string}} };if(t.strategyId!==r.id||t.thesisDetails?.content.lifecycleStatus==='CLOSED')throw new HttpError(400,'invalid','Tesis incompatible/CLOSED');} }
+
+          if (r.table === 'investmentStrategies' && body.capability !== ACCOUNT_INTELLIGENCE_CAPABILITY && body.capability !== ACCOUNT_SCOUT_CAPABILITY && body.capability !== ACCOUNT_THESIS_CAPABILITY && body.capability !== ACCOUNT_PORTFOLIO_CAPABILITY) { const old = store.accountRow(userId, r.table, r.id); if (old && (JSON.parse(openRow(old.body)) as { targetAllocationBps?: number | null }).targetAllocationBps != null) throw new HttpError(426, 'upgrade_required', 'Asignación objetivo requiere sync v3'); }
+          if (r.table === 'exchangeRates' && body.capability !== ACCOUNT_INTELLIGENCE_CAPABILITY && body.capability !== ACCOUNT_SCOUT_CAPABILITY && body.capability !== ACCOUNT_THESIS_CAPABILITY && body.capability !== ACCOUNT_PORTFOLIO_CAPABILITY) { const old = store.accountRow(userId, r.table, r.id); if (old && (JSON.parse(openRow(old.body)) as { baseCurrency?: string | null }).baseCurrency) throw new HttpError(426, 'upgrade_required', 'Base FX verificada requiere sync v3'); }
           const incomingIdentity = r.table === 'assets' && hasIdentity(r.row);
-          if (incomingIdentity && body.capability !== ACCOUNT_INTELLIGENCE_CAPABILITY && body.capability !== ACCOUNT_THESIS_CAPABILITY && body.capability !== ACCOUNT_PORTFOLIO_CAPABILITY && body.capability !== ACCOUNT_IDENTITY_CAPABILITY) throw new HttpError(426, 'upgrade_required', 'Identidad de activos requiere sync v2');
+          if (incomingIdentity && body.capability !== ACCOUNT_INTELLIGENCE_CAPABILITY && body.capability !== ACCOUNT_SCOUT_CAPABILITY && body.capability !== ACCOUNT_THESIS_CAPABILITY && body.capability !== ACCOUNT_PORTFOLIO_CAPABILITY && body.capability !== ACCOUNT_IDENTITY_CAPABILITY) throw new HttpError(426, 'upgrade_required', 'Identidad de activos requiere sync v2');
           if (r.table === 'assets' && !incomingIdentity) {
             const existing = store.accountRow(userId, 'assets', r.id);
             if (existing && hasIdentity(JSON.parse(openRow(existing.body)))) throw new HttpError(426, 'upgrade_required', 'No se puede eliminar identidad desde cliente legacy');

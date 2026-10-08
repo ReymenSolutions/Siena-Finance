@@ -1,3 +1,5 @@
+import { MonitoringScheduler } from './agent/monitoring-scheduler';
+import { sealSecret,openSecret } from './accounts';
 import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 import { createServer } from 'node:http';
@@ -7,7 +9,7 @@ import { parseSmtpUrl, smtpMailer } from './mailer';
 import { ClaudeAi } from './ai';
 import { monthKey } from './ai-quota';
 import { marketFromEnv } from './market';
-import { researchFromEnv, portfolioFromEnv, thesisFromEnv, thesisBudgetFromEnv, scoutFromEnv } from './agent/research-config';
+import { researchFromEnv, portfolioFromEnv, thesisFromEnv, thesisBudgetFromEnv, scoutFromEnv, monitoringFromEnv } from './agent/research-config';
 import { RelayStore } from './store';
 import { hashPassword, isPasswordHash } from './web-auth';
 
@@ -157,12 +159,14 @@ const port = Number(process.env.PORT ?? 8787);
 
 /** Expo push service. Only used when the phone registered a push token (development build or installed app). */
 async function sendPush(message: { to: string; title: string; body: string; data: Record<string, string> }): Promise<void> {
-  await fetch('https://exp.host/--/api/v2/push/send', {
+  const response=await fetch('https://exp.host/--/api/v2/push/send', {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json' },
     body: JSON.stringify({ ...message, sound: 'default' }),
     signal: AbortSignal.timeout(5000),
   });
+  if(!response.ok)throw new Error('Push unavailable');
+  const body=await response.json() as {data?:{status?:string}};if(body.data?.status!=='ok')throw new Error('Push rejected');
 }
 
 const market = process.env.SIENA_MARKET_ENABLED === '0' ? undefined : marketFromEnv(process.env);
@@ -171,6 +175,7 @@ const ai = process.env.ANTHROPIC_API_KEY ? new ClaudeAi(process.env.ANTHROPIC_AP
 const aiTimeZone = process.env.SIENA_TIMEZONE || 'America/Mexico_City';
 if (ai) ai.onUsage = (u) => store.addAiTokens(monthKey(new Date(), aiTimeZone), u.model, u.input, u.output);
 const research = researchFromEnv(process.env, store);
+const monitoring = monitoringFromEnv(process.env,store,research);
 const scout = scoutFromEnv(process.env,store,research);
 const thesis = thesisFromEnv(process.env, store, research);
 const portfolio = portfolioFromEnv(process.env, store, research);
@@ -179,6 +184,7 @@ const handle = createRelay({
   ...(research ? { research } : {}),
   ...(portfolio ? { portfolio } : {}),
   ...(scout ? {scout} : {}),
+  ...(monitoring ? {monitoring} : {}),
   ...(thesis ? { thesis, thesisBudget:thesisBudgetFromEnv(process.env) } : {}),
   store,
   pairingCode,
@@ -199,6 +205,8 @@ const handle = createRelay({
   allowHttp,
 });
 
+const stopMonitoring=monitoring&&process.env.SIENA_AGENT_ENABLED==='1'?new MonitoringScheduler(store,{seal:plain=>secretKey?sealSecret(plain,secretKey):`p.${plain}`,open:body=>body.startsWith('p.')?body.slice(2):secretKey?openSecret(body,secretKey):(()=>{throw new Error('Missing server key');})()},monitoring,()=>new Date(),aiTimeZone,sendPush).start():()=>undefined;
+
 const server = createServer((req, res) => {
   const started = Date.now();
   res.on('finish', () => {
@@ -216,6 +224,7 @@ server.listen(port, () => process.stdout.write(`Siena relay escuchando en :${por
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {
+    stopMonitoring();
     store.close();
     process.exit(0);
   });

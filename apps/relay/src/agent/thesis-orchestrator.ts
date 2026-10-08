@@ -21,8 +21,8 @@ export class ThesisOrchestrator {
     const revisions = this.store.accountRowsForTable(this.owner,'investmentThesisRevisions').filter((r) => !r.deleted).flatMap((r) => { const parsed = thesisRevisionSchema.parse(JSON.parse(this.cipher.open(r.body))); return parsed.thesisId === thesisId && parsed.workspaceId === thesis.workspaceId ? [parsed] : []; }).sort((a, b) => a.revisionNumber - b.revisionNumber);
     return { thesis, revisions };
   }
-  async review(raw: unknown, signal?: AbortSignal) {
-    const request = thesisReviewRequestSchema.parse(raw), { thesis, revisions } = this.read(request.selection, request.thesisId);
+  async review(raw: unknown, signal?: AbortSignal, persist = true) {
+    const request = thesisReviewRequestSchema.parse(raw); if(!persist&&request.useAI)throw new DomainError('FORBIDDEN','Background evaluation cannot invoke AI'); const { thesis, revisions } = this.read(request.selection, request.thesisId);
     if (!thesis.thesisDetails || thesis.thesisDetails.headRevisionId !== request.expectedHeadRevisionId) throw new DomainError('CONFLICT', 'Head cambió; refresca y compara');
     const at = this.now().toISOString(), content = thesis.thesisDetails.content, evidence: ThesisEvidence[] = [];
     const runs = this.store.agentRecentRuns(this.owner);
@@ -78,6 +78,6 @@ export class ThesisOrchestrator {
       } catch (e) { aiState = 'ERROR'; validation = e instanceof AgentProviderError ? e.code : 'INVALID_AI_OUTPUT'; } }
     }
     const run = thesisReviewRunSchema.parse({ schemaVersion: 4, kind: 'THESIS_REVIEW', id: randomUUID(), userId: this.owner, selection: request.selection, thesisId: thesis.id, headRevisionId: thesis.thesisDetails.headRevisionId, operation: 'thesisReview', requestOperation: request.operation, content, evidence, evidenceChanges, deterministic, ai, diff, promptVersion: THESIS_PROMPT_VERSION, provider: this.options.ai.id, model: usage?.model ?? this.options.model, budget: this.configuredBudget, usage,inputTokens:usage?.inputTokens??(attempted?null:0),outputTokens:usage?.outputTokens??(attempted?null:0),cachedTokens:usage?.cachedTokens??(attempted?null:0), aiState, validation, createdAt: at });
-    this.store.insertAgentRun(this.owner, run.id, at, this.cipher.seal(JSON.stringify(run))); return run;
+    if(persist)this.store.insertAgentRun(this.owner, run.id, at, this.cipher.seal(JSON.stringify(run))); return run;
   }
 }

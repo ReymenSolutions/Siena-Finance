@@ -42,6 +42,7 @@ export class AgentEvidenceRepository {
       return run;
     }
     this.store.insertAgentRun(this.ownerId, run.id, run.createdAt, this.cipher.seal(JSON.stringify(run)));
+    this.store.monitoring.wake(this.ownerId,run.createdAt);
     return run;
   }
   listResearch(assetId: string, selection: ResearchReport['selection']): ResearchReport[] {

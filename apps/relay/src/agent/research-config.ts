@@ -29,3 +29,5 @@ export function scoutFromEnv(env:NodeJS.ProcessEnv,store:RelayStore,shared?:Rese
  if(env.SIENA_AGENT_SCOUT_MODE!=='development'||env.NODE_ENV==='production')return null;
  return shared??{market:developmentMarketFromEnv(env,store),ai:agentAIFromEnv(env),model:env.SIENA_AGENT_AI_MODEL??null,dataOrigin:'LIVE_DATA'};
 }
+
+export function monitoringFromEnv(env:NodeJS.ProcessEnv,store:RelayStore,shared?:ResearchOptions|null):ResearchOptions|null{if(env.SIENA_AGENT_MONITORING_MODE!=='development'||env.NODE_ENV==='production')return null;return shared??{market:developmentMarketFromEnv(env,store),ai:agentAIFromEnv(env),model:env.SIENA_AGENT_AI_MODEL??null,dataOrigin:'LIVE_DATA'};}

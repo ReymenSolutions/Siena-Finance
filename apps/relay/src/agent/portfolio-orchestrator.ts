@@ -12,7 +12,7 @@ const budget = { inputTokenBudget: 9000, outputTokenBudget: 2500, contextBudget:
 /** No provider discovery, tools or automatic proposals. Preview is entirely deterministic. */
 export class PortfolioOrchestrator {
   constructor(private readonly store: RelayStore, private readonly ownerId: string, private readonly cipher: EvidenceCipher, private readonly options: ResearchOptions, private readonly now: () => Date = () => new Date()) {}
-  async portfolio(selection: PortfolioReport['selection'], analyze: boolean, signal?: AbortSignal): Promise<PortfolioReport> {
+  async portfolio(selection: PortfolioReport['selection'], analyze: boolean, signal?: AbortSignal, supplementalQuotes: NonNullable<PortfolioInput['quotes']> = []): Promise<PortfolioReport> {
     const at = this.now().toISOString(); selection = { ...selection, accountIds: [...selection.accountIds].sort() };
     const source = new PersonalAccountDataSource(this.store, this.ownerId, (s) => this.cipher.open(s));
     const input = source.portfolioInput(selection, randomUUID(), at);
@@ -36,6 +36,8 @@ export class PortfolioOrchestrator {
         quotes.push({ assetId: asset.id, currency: asset.currency, price: price.price, at: price.date, source: history.meta.source!, origin: 'CACHED_LIVE_DATA', executable: true });
       }
     }
+    // Internal Monitoring evidence only; HTTP clients cannot supply this argument.
+    for(const q of supplementalQuotes){const asset=input.assets.find(a=>a.id===q.assetId),identity=asset?.identity;if(q.origin==='MOCK_TEST_DATA'||Date.parse(q.at)>Date.parse(at)||!identity||q.currency!==asset?.currency||!identity.providerMappings.some(m=>m.provider===q.source&&m.representation==='ORIGINAL'&&m.currency===q.currency&&m.market===identity.originalMarket&&m.verifiedAt<=at))throw new DomainError('VALIDATION_FAILED','Incompatible supplemental quote');quotes.push(q);}
     const report = buildPortfolioReport({ ...input, quotes, liquidity });
     const reviews=this.store.agentRecentRuns(this.ownerId).flatMap((stored)=>{const parsed=thesisReviewRunSchema.safeParse(JSON.parse(this.cipher.open(stored.body)));return parsed.success&&parsed.data.userId===this.ownerId&&parsed.data.selection.workspaceId===selection.workspaceId?[parsed.data]:[];});
     for(const p of report.positions){const thesis=input.theses.find((t)=>t.id===p.thesisId);if(thesis?.thesisDetails)p.thesisInvalidationTriggered=thesisReviewBlocksIncrease(thesis.thesisDetails.content,reviews.filter((r)=>r.thesisId===thesis.id),at);}
