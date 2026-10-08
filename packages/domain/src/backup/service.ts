@@ -1,3 +1,5 @@
+import type { InvestmentThesis } from '../investments/intelligence/model';
+import type { InvestmentThesisRevision } from '../investments/intelligence/thesis-schemas';
 import type { Asset } from '../investments/model';
 import { newSyncMetadata } from '../shared/sync';
 import type { AccessContext } from '../access/access-context';
@@ -40,6 +42,7 @@ const TABLES = [
   'priceSnapshots',
   'investmentStrategies',
   'investmentTheses',
+  'investmentThesisRevisions',
   'investmentRiskPolicies',
   'notifications',
   'merchantRules',
@@ -76,6 +79,7 @@ export class BackupService {
       priceSnapshots: await repos.priceSnapshots.list(),
       investmentStrategies: await repos.investmentStrategies.list(),
       investmentTheses: await repos.investmentTheses.list(),
+      investmentThesisRevisions: await repos.investmentThesisRevisions.list(),
       investmentRiskPolicies: await repos.investmentRiskPolicies.list(),
       notifications: await repos.notifications.list(),
       merchantRules: await repos.merchantRules.list(),
@@ -152,6 +156,7 @@ export class BackupService {
       priceSnapshots: await rehome(backup.data.priceSnapshots),
       investmentStrategies: await rehome(backup.data.investmentStrategies ?? []),
       investmentTheses: await rehome(backup.data.investmentTheses ?? []),
+      investmentThesisRevisions: await rehome(backup.data.investmentThesisRevisions ?? []),
       investmentRiskPolicies: await rehome(backup.data.investmentRiskPolicies ?? []),
       notifications: await this.rehomeNotifications(ctx, repos, await rehome(backup.data.notifications)),
       merchantRules: await rehome(backup.data.merchantRules),
@@ -172,6 +177,7 @@ export class BackupService {
       priceSnapshots: await repos.priceSnapshots.list(),
       investmentStrategies: await repos.investmentStrategies.list(),
       investmentTheses: await repos.investmentTheses.list(),
+      investmentThesisRevisions: await repos.investmentThesisRevisions.list(),
       investmentRiskPolicies: await repos.investmentRiskPolicies.list(),
       notifications: await repos.notifications.list(),
       merchantRules: await repos.merchantRules.list(),
@@ -192,13 +198,25 @@ export class BackupService {
       let keptNewer = 0;
       for (const row of incoming[table] as Row[]) {
         const here = current.get(row.id);
+        if (here && table === 'investmentThesisRevisions' && JSON.stringify(here) !== JSON.stringify(row)) throw new DomainError('CONFLICT', 'El backup intenta reescribir revisión inmutable');
+        let confirmedHeadAdvance=false;
+        if (here && table === 'investmentTheses') {
+          const a=(here as unknown as {thesisDetails?:{headRevisionId:string}}).thesisDetails,b=(row as unknown as {thesisDetails?:{headRevisionId:string}}).thesisDetails;
+          if(a&&a.headRevisionId!==b?.headRevisionId){
+            const chain=new Map([...existing.investmentThesisRevisions,...incoming.investmentThesisRevisions].map((r)=>[r.id,r]));
+            const descends=(head:string,ancestor:string)=>{const seen=new Set<string>();let next:string|null=head;while(next&&!seen.has(next)){if(next===ancestor)return true;seen.add(next);next=chain.get(next)?.parentRevisionId??null;}return false;};
+            if(b&&descends(b.headRevisionId,a.headRevisionId))confirmedHeadAdvance=true;
+            else if(b&&descends(a.headRevisionId,b.headRevisionId)){keptNewer++;continue;}
+            else throw new DomainError('CONFLICT','Head divergente; conserva borrador y reconcilia');
+          }
+        }
         if (!here) {
           inserted++;
           write.push(row);
           result.set(row.id, row);
-        } else if (here.updatedAt > row.updatedAt) {
+        } else if (!confirmedHeadAdvance && here.updatedAt > row.updatedAt) {
           keptNewer++;
-        } else if (here.updatedAt === row.updatedAt) {
+        } else if (!confirmedHeadAdvance && here.updatedAt === row.updatedAt) {
           unchanged++;
         } else {
           updated++;
@@ -210,6 +228,21 @@ export class BackupService {
       merged[table] = result;
     }
     this.validateReferences(merged);
+    const revisions=merged.investmentThesisRevisions;
+    for(const raw of merged.investmentTheses.values()){
+      const thesis=raw as unknown as InvestmentThesis;
+      if(!thesis.thesisDetails)continue;
+      const head=revisions.get(thesis.thesisDetails.headRevisionId) as unknown as InvestmentThesisRevision|undefined;
+      if(!head||head.thesisId!==thesis.id||head.newVersion!==thesis.thesisDetails.contentVersion||JSON.stringify(head.newContent)!==JSON.stringify(thesis.thesisDetails.content))throw new DomainError('CONFLICT','Head/revisión de tesis inconsistente');
+      const seen=new Set<string>();let current=head;
+      while(current.parentRevisionId){
+        if(seen.has(current.id))throw new DomainError('CONFLICT','Ciclo en historial de tesis');seen.add(current.id);
+        const parent=revisions.get(current.parentRevisionId) as unknown as typeof head;
+        if(!parent||parent.thesisId!==thesis.id||parent.newVersion!==current.previousVersion||JSON.stringify(parent.newContent)!==JSON.stringify(current.previousContent))throw new DomainError('CONFLICT','Cadena de revisiones incompleta o incompatible');
+        current=parent;
+      }
+      if(JSON.stringify(current.newContent)!==JSON.stringify(thesis.thesisDetails.originalThesis))throw new DomainError('CONFLICT','Original de tesis incompatible');
+    }
     try {
       replayPositions([...merged.investmentTransactions.values()] as never);
     } catch {
@@ -287,14 +320,16 @@ export class BackupService {
     }
     for (const s of m.priceSnapshots.values()) need('assets', (s as unknown as { assetId: string }).assetId, 'activo de un precio');
     for (const s of m.investmentStrategies.values()) {
-      const r = s as unknown as { accountId: string | null; assetId: string };
-      need('accounts', r.accountId, 'cuenta de una estrategia'); need('assets', r.assetId, 'activo de una estrategia');
+      const r=s as unknown as {id:string;accountId:string|null;assetId:string;effectiveThesisId?:string|null};
+      need('accounts',r.accountId,'cuenta de una estrategia');need('assets',r.assetId,'activo de una estrategia');
+      if(r.effectiveThesisId){need('investmentTheses',r.effectiveThesisId,'tesis efectiva');const thesis=m.investmentTheses.get(r.effectiveThesisId) as unknown as InvestmentThesis;if(thesis.strategyId!==r.id||thesis.assetId!==r.assetId||thesis.accountId!==r.accountId)throw new DomainError('VALIDATION_FAILED','Asociación de tesis incompatible');}
     }
     for (const s of m.investmentTheses.values()) {
       const r = s as unknown as { strategyId: string; accountId: string | null; assetId: string };
       need('investmentStrategies', r.strategyId, 'estrategia de una tesis');
       need('accounts', r.accountId, 'cuenta de una tesis'); need('assets', r.assetId, 'activo de una tesis');
     }
+    for (const r of m.investmentThesisRevisions.values()) need('investmentTheses', (r as unknown as { thesisId: string }).thesisId, 'tesis de revisión');
     for (const p of m.investmentRiskPolicies.values()) for (const id of (p as unknown as { accountIds: string[] }).accountIds) need('accounts', id, 'cuenta de una política de riesgo');
     for (const r of m.transactionImports.values()) need('transactions', (r as unknown as { transactionId: string }).transactionId, 'movimiento de una compra importada');
     for (const r of m.shortcutIntegrations.values()) need('accounts', (r as unknown as { accountId: string }).accountId, 'cuenta de una integración de Atajos');

@@ -1,3 +1,4 @@
+import type { InvestmentThesisRevision } from '../investments/intelligence/thesis-schemas';
 import type { InvestmentRiskPolicy } from '../investments/intelligence/portfolio-schemas';
 import type { AccessContext } from '../access/access-context';
 import type { AuditEvent } from '../audit/model';
@@ -76,6 +77,7 @@ export interface WorkspaceRepositories {
   readonly priceSnapshots: ScopedRepository<PriceSnapshot, PriceSnapshotId>;
   readonly investmentStrategies: ScopedRepository<InvestmentPositionStrategy, string>;
   readonly investmentRiskPolicies: ScopedRepository<InvestmentRiskPolicy, string>;
+  readonly investmentThesisRevisions: ScopedRepository<InvestmentThesisRevision, string>;
   readonly investmentTheses: ScopedRepository<InvestmentThesis, string>;
   readonly settings: SettingsRepository;
   readonly audit: AuditRepository;

@@ -633,6 +633,21 @@ CREATE INDEX investment_risk_policies_scope ON investment_risk_policies(workspac
 `,
   },
 
+  { version: 17, name: 'investment_thesis_history', sql: `
+ALTER TABLE investment_theses ADD COLUMN thesis_details TEXT;
+ALTER TABLE investment_strategies ADD COLUMN effective_thesis_id TEXT;
+CREATE TABLE investment_thesis_revisions (
+ id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id), thesis_id TEXT NOT NULL,
+ revision_number INTEGER NOT NULL CHECK(revision_number > 0), body TEXT NOT NULL,
+ created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+ version INTEGER NOT NULL DEFAULT 1, deleted_at TEXT, origin_device_id TEXT,
+ UNIQUE(workspace_id, thesis_id, revision_number),
+ FOREIGN KEY(workspace_id, thesis_id) REFERENCES investment_theses(workspace_id, id)
+);
+CREATE INDEX investment_thesis_revisions_timeline ON investment_thesis_revisions(workspace_id, thesis_id, created_at);
+CREATE TRIGGER investment_thesis_revisions_no_update BEFORE UPDATE ON investment_thesis_revisions BEGIN SELECT RAISE(ABORT, 'immutable thesis revision'); END;
+` },
+
 ];
 
 export function migrate(db: SqlDriver, migrations: readonly Migration[] = MIGRATIONS): number[] {

@@ -1,3 +1,5 @@
+import { thesisRevisionSchema } from '../investments/intelligence/thesis-schemas';
+import type { InvestmentThesisRevision } from '../investments/intelligence/thesis-schemas';
 import { investmentRiskPolicySchema } from '../investments/intelligence/portfolio-schemas';
 import type { InvestmentRiskPolicy } from '../investments/intelligence/portfolio-schemas';
 import { z } from 'zod';
@@ -41,6 +43,7 @@ export interface BackupData {
   readonly priceSnapshots: PriceSnapshot[];
   readonly investmentStrategies: InvestmentPositionStrategy[];
   readonly investmentRiskPolicies: InvestmentRiskPolicy[];
+  readonly investmentThesisRevisions: InvestmentThesisRevision[];
   readonly investmentTheses: InvestmentThesis[];
   /** Notification history (added after v1 shipped; optional in older files). */
   readonly notifications: Notification[];
@@ -328,6 +331,7 @@ const backupSchema = z.object({
     priceSnapshots: z.array(snapshotSchema),
     investmentStrategies: z.array(investmentStrategyRowSchema).default([]),
     investmentRiskPolicies: z.array(investmentRiskPolicySchema).default([]),
+    investmentThesisRevisions: z.array(thesisRevisionSchema).default([]),
     investmentTheses: z.array(investmentThesisRowSchema).default([]),
     notifications: z.array(notificationSchema).default([]),
     merchantRules: z.array(merchantRuleSchema).default([]),
@@ -390,6 +394,7 @@ export const BACKUP_ROW_SCHEMAS = {
   priceSnapshots: snapshotSchema,
   investmentStrategies: investmentStrategyRowSchema,
   investmentRiskPolicies: investmentRiskPolicySchema,
+  investmentThesisRevisions: thesisRevisionSchema,
   investmentTheses: investmentThesisRowSchema,
   notifications: notificationSchema,
   merchantRules: merchantRuleSchema,

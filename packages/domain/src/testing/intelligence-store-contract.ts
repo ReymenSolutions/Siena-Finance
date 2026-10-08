@@ -1,3 +1,4 @@
+import { thesisContentSchema } from '../investments/intelligence/thesis-schemas';
 import { describe, expect, it } from 'vitest';
 import { authorize } from '../access/authorize';
 import type { IdentityRepository } from '../identity/model';
@@ -144,6 +145,44 @@ export function runIntelligenceStoreContract(label: string, harness: () => Promi
       const target = await createTestEnv({ baseCurrency: 'USD', harness: await harness() });
       await expect(target.services.backup.restoreBackup(target.ctx, { ...backup, data: { ...backup.data, investmentStrategies: [] } })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
       expect((await target.services.finance.snapshot(target.ctx)).accounts).toHaveLength(0);
+    });
+
+    it('imports legacy baseline without inventing history and commits immutable revisions',async()=>{
+      const {e,input,thesis,service}=await setup();const strategy=await service.saveStrategy(e.ctx,input);const legacy=await service.saveThesis(e.ctx,thesis(strategy.id));
+      const fabricated=thesisContentSchema.parse({summary:'Invented prior thesis',strategy:strategy.strategy,timeHorizon:strategy.timeHorizon,bullCase:legacy.bullCase,baseCase:legacy.baseCase,bearCase:legacy.bearCase,risks:[],catalysts:[],conditions:[],targets:[],lifecycleStatus:'ACTIVE',lastAcceptedAssessment:null,nextReviewAt:null});
+      await expect(service.commitThesis(e.ctx,{thesisId:legacy.id,expectedHeadRevisionId:null,content:fabricated,reason:'Fake baseline'})).rejects.toMatchObject({code:'CONFLICT'});
+      const first=await service.importLegacyThesis(e.ctx,legacy.id);expect(first.thesisDetails!.originalKind).toBe('LEGACY_IMPORT');expect(first.thesisDetails!.contentVersion).toBe(1);expect(first.version).not.toBe(1);
+      const head=first.thesisDetails!.headRevisionId;const next=await service.commitThesis(e.ctx,{thesisId:first.id,expectedHeadRevisionId:head,content:{...first.thesisDetails!.content,summary:'Changed'},reason:'User edit'});
+      const history=await service.thesisHistory(e.ctx,first.id);expect(history.map((r)=>r.revisionNumber)).toEqual([1,2]);expect(history[0]!.newContent.summary).toBe('Momentum');expect(next.thesisDetails!.originalThesis.summary).toBe('Momentum');
+      await expect(service.commitThesis(e.ctx,{thesisId:first.id,expectedHeadRevisionId:head,content:next.thesisDetails!.content,reason:'Stale'})).rejects.toMatchObject({code:'CONFLICT'});
+      await expect(e.store.forWorkspace(e.ctx).investmentThesisRevisions.save({...history[0]!,reason:'Overwrite'})).rejects.toMatchObject({code:'CONFLICT'});
+    });
+    it('allows only one concurrent edit of the same head',async()=>{
+      const {e,input,thesis,service}=await setup();const strategy=await service.saveStrategy(e.ctx,input);const row=await service.importLegacyThesis(e.ctx,(await service.saveThesis(e.ctx,thesis(strategy.id))).id);
+      const request={thesisId:row.id,expectedHeadRevisionId:row.thesisDetails!.headRevisionId,content:{...row.thesisDetails!.content,summary:'Concurrent'},reason:'Edit'};
+      const outcomes=await Promise.allSettled([service.commitThesis(e.ctx,request),service.commitThesis(e.ctx,request)]);expect(outcomes.filter((r)=>r.status==='fulfilled')).toHaveLength(1);expect((await service.thesisHistory(e.ctx,row.id))).toHaveLength(2);
+    });
+    it('requires special explicit reactivation and preserves history through backup/sync',async()=>{
+      const {e,input,thesis,service}=await setup();const strategy=await service.saveStrategy(e.ctx,input);const first=await service.importLegacyThesis(e.ctx,(await service.saveThesis(e.ctx,thesis(strategy.id))).id);
+      const closed=await service.commitThesis(e.ctx,{thesisId:first.id,expectedHeadRevisionId:first.thesisDetails!.headRevisionId,content:{...first.thesisDetails!.content,lifecycleStatus:'CLOSED'},reason:'Close'});
+      const raw={thesisId:first.id,expectedHeadRevisionId:closed.thesisDetails!.headRevisionId,content:{...closed.thesisDetails!.content,lifecycleStatus:'ACTIVE'},reason:'Reopen'};
+      await expect(service.commitThesis(e.ctx,raw)).rejects.toMatchObject({code:'CONFLICT'});await expect(service.associateThesis(e.ctx,strategy.id,closed.id)).rejects.toMatchObject({code:'VALIDATION_FAILED'});
+      const active=await service.commitThesis(e.ctx,{...raw,reactivate:true});await service.associateThesis(e.ctx,strategy.id,active.id);
+      const backup=parseBackup(serializeBackup(await e.services.backup.createBackup(e.ctx)));expect(backup.data.investmentThesisRevisions).toHaveLength(3);expect(rowsFromBackup(backup,null).filter((r)=>r.table==='investmentThesisRevisions').map(checkAccountRow)).toEqual([null,null,null]);
+      const target=await createTestEnv({baseCurrency:'USD',harness:await harness()});await target.services.backup.restoreBackup(target.ctx,backup);expect(await target.services.investmentIntelligence.thesisHistory(target.ctx,active.id)).toHaveLength(3);expect((await target.services.backup.restoreBackup(target.ctx,backup)).totalWritten).toBe(0);
+    });
+    it('creates a manual active thesis with independent content version',async()=>{
+      const {e,input,thesis,service}=await setup();const strategy=await service.saveStrategy(e.ctx,input);const content=thesisContentSchema.parse({summary:'Manual',strategy:'SWING',timeHorizon:{value:8,unit:'WEEKS'},bullCase:'',baseCase:'',bearCase:'',catalysts:[],risks:[],conditions:[],targets:[],lifecycleStatus:'ACTIVE',lastAcceptedAssessment:null,nextReviewAt:null});
+      const row=await service.createThesis(e.ctx,thesis(strategy.id),content);expect(row.thesisDetails!.originalKind).toBe('USER_CREATED');expect(row.thesisDetails!.contentVersion).toBe(1);expect(row.thesisDetails!.content.lastAcceptedAssessment).toBeNull();expect((await service.listStrategies(e.ctx))[0]!.effectiveThesisId).toBeNull();
+    });
+
+    it('restores head ancestry rather than timestamps and rejects incomplete immutable history',async()=>{
+      const {e,input,thesis,service}=await setup();const strategy=await service.saveStrategy(e.ctx,input),first=await service.importLegacyThesis(e.ctx,(await service.saveThesis(e.ctx,thesis(strategy.id))).id);
+      const initial=await e.services.backup.createBackup(e.ctx),target=await createTestEnv({baseCurrency:'USD',harness:await harness()});await target.services.backup.restoreBackup(target.ctx,initial);
+      await service.commitThesis(e.ctx,{thesisId:first.id,expectedHeadRevisionId:first.thesisDetails!.headRevisionId,content:{...first.thesisDetails!.content,summary:'Same timestamp next head'},reason:'Evidence updated'});
+      const next=await e.services.backup.createBackup(e.ctx);await target.services.backup.restoreBackup(target.ctx,next);expect((await target.services.investmentIntelligence.listTheses(target.ctx))[0]!.thesisDetails!.contentVersion).toBe(2);
+      await target.services.backup.restoreBackup(target.ctx,initial);expect((await target.services.investmentIntelligence.listTheses(target.ctx))[0]!.thesisDetails!.contentVersion).toBe(2);
+      const blank=await createTestEnv({baseCurrency:'USD',harness:await harness()});await expect(blank.services.backup.restoreBackup(blank.ctx,{...next,data:{...next.data,investmentThesisRevisions:next.data.investmentThesisRevisions.slice(1)}})).rejects.toMatchObject({code:'CONFLICT'});expect((await blank.services.finance.snapshot(blank.ctx)).accounts).toHaveLength(0);
     });
     it('rejects cross-workspace writes and rolls back new tables', async () => {
       const { e, input, service } = await setup();

@@ -1,3 +1,5 @@
+import { thesisRevisionSchema } from '@siena/domain';
+import type { InvestmentThesisRevision } from '@siena/domain';
 import { investmentRiskPolicySchema } from '@siena/domain';
 import type { InvestmentRiskPolicy } from '@siena/domain';
 import type {
@@ -77,7 +79,7 @@ const OWNED = [
 const STRATEGIES = spec<InvestmentPositionStrategy>('investment_strategies', [
   ...OWNED, ['accountId', 'account_id', 'text'], ['assetId', 'asset_id', 'text'],
   ['strategy', 'strategy', 'text'], ['timeHorizon', 'time_horizon', 'object'],
-  ['targetReturn', 'target_return', 'nullable-object'], ['maxPositionSizeBps', 'max_position_size_bps', 'int'], ['riskLevel', 'risk_level', 'text'], ['targetAllocationBps', 'target_allocation_bps', 'int'],
+  ['targetReturn', 'target_return', 'nullable-object'], ['maxPositionSizeBps', 'max_position_size_bps', 'int'], ['riskLevel', 'risk_level', 'text'], ['targetAllocationBps', 'target_allocation_bps', 'int'], ['effectiveThesisId', 'effective_thesis_id', 'text'],
 ]);
 const RISK_POLICIES = spec<InvestmentRiskPolicy>('investment_risk_policies', [
   ...OWNED, ['accountIds', 'account_ids', 'json'], ['baseCurrency', 'base_currency', 'text'], ['maxSinglePositionBps', 'max_single_position_bps', 'int'], ['maxSectorExposureBps', 'max_sector_exposure_bps', 'int'], ['maxHighRiskExposureBps', 'max_high_risk_exposure_bps', 'int'], ['reserve', 'reserve', 'object'], ['riskTolerance', 'risk_tolerance', 'text'], ['origin', 'origin', 'text'],
@@ -87,7 +89,7 @@ const THESES = spec<InvestmentThesis>('investment_theses', [
   ['entryPrice', 'entry_price', 'text'], ['initialPositionSizeMinor', 'initial_position_size_minor', 'text'], ['currency', 'currency', 'text'],
   ['investmentReasons', 'investment_reasons', 'json'], ['bullCase', 'bull_case', 'text'], ['baseCase', 'base_case', 'text'], ['bearCase', 'bear_case', 'text'],
   ['risks', 'risks', 'json'], ['invalidationConditions', 'invalidation_conditions', 'json'], ['targetPrices', 'target_prices', 'json'],
-  ['reviewEvents', 'review_events', 'json'], ['notes', 'notes', 'text'], ['status', 'status', 'text'],
+  ['reviewEvents', 'review_events', 'json'], ['notes', 'notes', 'text'], ['status', 'status', 'text'], ['thesisDetails', 'thesis_details', 'nullable-object'],
 ]);
 
 const USERS = spec<User>('users', [
@@ -526,6 +528,17 @@ export class SqliteStore implements IdentityRepository, LedgerStore {
           if (!investmentRiskPolicySchema.safeParse(r).success || this.db.get('SELECT kind FROM workspaces WHERE id = ?', [ws])?.kind !== 'PERSONAL') throw new DomainError('FORBIDDEN', 'Política personal inválida');
           for (const id of r.accountIds) { const a = this.one(ACCOUNTS, `${select(ACCOUNTS)} WHERE workspace_id = ? AND id = ?`, [ws, id]); if (!a || a.type !== 'BROKERAGE') throw new DomainError('FORBIDDEN', 'Cuenta no brokerage'); }
           this.write(RISK_POLICIES, ws, r);
+        },
+      },
+      investmentThesisRevisions: {
+        get: async (id) => { const r = this.db.get('SELECT body FROM investment_thesis_revisions WHERE workspace_id = ? AND id = ?', [ws, id]); return r ? thesisRevisionSchema.parse(JSON.parse(String(r.body))) as InvestmentThesisRevision : null; },
+        list: async () => this.db.all('SELECT body FROM investment_thesis_revisions WHERE workspace_id = ? ORDER BY revision_number', [ws]).map((r) => thesisRevisionSchema.parse(JSON.parse(String(r.body))) as InvestmentThesisRevision),
+        save: async (r) => {
+          assertOwnedBy(r, ws); thesisRevisionSchema.parse(r);
+          if (this.db.get('SELECT kind FROM workspaces WHERE id = ?', [ws])?.kind !== 'PERSONAL') throw new DomainError('FORBIDDEN', 'Solo espacios personales');
+          const body = JSON.stringify(r), old = this.db.get('SELECT body FROM investment_thesis_revisions WHERE id = ?', [r.id]);
+          if (old) { if (old.body !== body) throw new DomainError('CONFLICT', 'Revisión inmutable'); return; }
+          try { this.db.run('INSERT INTO investment_thesis_revisions(id,workspace_id,thesis_id,revision_number,body,created_by,created_at,updated_at,version,deleted_at,origin_device_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)', [r.id,ws,r.thesisId,r.revisionNumber,body,r.createdBy,r.createdAt,r.updatedAt,1,null,r.originDeviceId]); } catch { throw new DomainError('CONFLICT', 'Revisión duplicada o referencia inválida'); }
         },
       },
       investmentTheses: {

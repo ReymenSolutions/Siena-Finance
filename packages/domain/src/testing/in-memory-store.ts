@@ -1,3 +1,5 @@
+import { thesisRevisionSchema } from '../investments/intelligence/thesis-schemas';
+import type { InvestmentThesisRevision } from '../investments/intelligence/thesis-schemas';
 import { investmentRiskPolicySchema } from '../investments/intelligence/portfolio-schemas';
 import type { InvestmentRiskPolicy } from '../investments/intelligence/portfolio-schemas';
 import type { AccessContext } from '../access/access-context';
@@ -44,6 +46,7 @@ export class InMemoryStore implements IdentityRepository, LedgerStore {
   private readonly prices = new Map<string, PriceSnapshot>();
   private readonly strategies = new Map<string, InvestmentPositionStrategy>();
   private readonly riskPolicies = new Map<string, InvestmentRiskPolicy>();
+  private readonly thesisRevisions = new Map<string, InvestmentThesisRevision>();
   private readonly theses = new Map<string, InvestmentThesis>();
   private readonly settings = new Map<string, WorkspaceSettings>();
   private readonly audit: AuditEvent[] = [];
@@ -83,7 +86,7 @@ export class InMemoryStore implements IdentityRepository, LedgerStore {
   }
 
   async atomically<T>(work: () => Promise<T>): Promise<T> {
-    const tables = [this.accounts, this.categories, this.tags, this.transactions, this.budgets, this.rules, this.rates, this.assets, this.investmentTxs, this.prices, this.settings, this.notifications, this.imports, this.merchantRules, this.integrations, this.strategies, this.theses, this.riskPolicies] as Map<string, unknown>[];
+    const tables = [this.accounts, this.categories, this.tags, this.transactions, this.budgets, this.rules, this.rates, this.assets, this.investmentTxs, this.prices, this.settings, this.notifications, this.imports, this.merchantRules, this.integrations, this.strategies, this.theses, this.riskPolicies, this.thesisRevisions] as Map<string, unknown>[];
     const saved = tables.map((t) => new Map(t));
     const auditLength = this.audit.length;
     try {
@@ -157,6 +160,13 @@ export class InMemoryStore implements IdentityRepository, LedgerStore {
         parseInput(investmentRiskPolicySchema, r);
         if (this.workspaces.get(ws)?.kind !== 'PERSONAL') throw new DomainError('FORBIDDEN', 'Solo espacios personales');
         for (const id of r.accountIds) { ref(this.accounts, id); if (this.accounts.get(id)?.type !== 'BROKERAGE') throw new DomainError('FORBIDDEN', 'Cuenta no brokerage'); }
+      }),
+      investmentThesisRevisions: this.scoped(this.thesisRevisions, ws, (r) => {
+        parseInput(thesisRevisionSchema, r); ref(this.theses, r.thesisId);
+        if (this.workspaces.get(ws)?.kind !== 'PERSONAL') throw new DomainError('FORBIDDEN', 'Solo espacios personales');
+        const old = this.thesisRevisions.get(r.id);
+        if (old && JSON.stringify(old) !== JSON.stringify(r)) throw new DomainError('CONFLICT', 'Revisión inmutable');
+        for (const other of this.thesisRevisions.values()) if (other.id !== r.id && other.thesisId === r.thesisId && other.revisionNumber === r.revisionNumber) throw new DomainError('CONFLICT', 'Revision number duplicado');
       }),
       investmentTheses: this.scoped(this.theses, ws, (r) => {
         parseInput(investmentThesisRowSchema, r);
