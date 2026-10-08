@@ -105,3 +105,6 @@ export * from './sync/workspace-mapping';
 
 export * from './investments/intelligence/scout-schemas';
 export * from './investments/intelligence/scout-engine';
+
+export * from './investments/intelligence/monitoring-schemas';
+export * from './investments/intelligence/monitoring-engine';
