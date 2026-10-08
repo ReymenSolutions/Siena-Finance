@@ -1,3 +1,4 @@
+import { monitoringRuleSchema,type MonitoringRule } from '@siena/domain';
 import { savedOpportunitySchema,type SavedOpportunity } from '@siena/domain';
 import { thesisRevisionSchema } from '@siena/domain';
 import type { InvestmentThesisRevision } from '@siena/domain';
@@ -521,6 +522,11 @@ export class SqliteStore implements IdentityRepository, LedgerStore {
           this.requireIntelligencePosition(ws, r.accountId, r.assetId);
           this.write(STRATEGIES, ws, r);
         },
+      },
+      monitoringRules: {
+        get:async(id)=>{const row=this.db.get('SELECT body FROM monitoring_rules WHERE workspace_id=? AND id=?',[ws,id]);return row?monitoringRuleSchema.parse(JSON.parse(String(row.body))):null;},
+        list:async()=>this.db.all('SELECT body FROM monitoring_rules WHERE workspace_id=?',[ws]).map(r=>monitoringRuleSchema.parse(JSON.parse(String(r.body)))),
+        save:async(r:MonitoringRule)=>{if(r.workspaceId!==ws)throw new DomainError('FORBIDDEN','Workspace mismatch');monitoringRuleSchema.parse(r);if(this.db.get('SELECT kind FROM workspaces WHERE id=?',[ws])?.kind!=='PERSONAL')throw new DomainError('FORBIDDEN','Personal monitoring only');for(const a of r.selection.accountIds){const account=this.db.get('SELECT type FROM accounts WHERE workspace_id=? AND id=?',[ws,a]);if(account?.type!=='BROKERAGE')throw new DomainError('FORBIDDEN','BROKERAGE required');}if(r.assetId&&!this.db.get('SELECT id FROM assets WHERE workspace_id=? AND id=?',[ws,r.assetId]))throw new DomainError('NOT_FOUND','Asset missing');if(r.thesisId&&!this.db.get('SELECT id FROM investment_theses WHERE workspace_id=? AND id=?',[ws,r.thesisId]))throw new DomainError('NOT_FOUND','Thesis missing');const old=this.db.get('SELECT workspace_id,version,body FROM monitoring_rules WHERE id=?',[r.id]);if(old&&(old.workspace_id!==ws||Number(old.version)>r.version||Number(old.version)===r.version&&old.body!==JSON.stringify(r)))throw new DomainError('CONFLICT','Rule version conflict');this.db.run('INSERT INTO monitoring_rules(id,workspace_id,version,body,updated_at,deleted_at) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET version=excluded.version,body=excluded.body,updated_at=excluded.updated_at,deleted_at=excluded.deleted_at',[r.id,ws,r.version,JSON.stringify(r),r.updatedAt,r.deletedAt]);}
       },
       savedOpportunities: {
         get:async(id)=>{const r=this.db.get('SELECT body FROM saved_opportunities WHERE workspace_id=? AND id=?',[ws,id]);return r?savedOpportunitySchema.parse(JSON.parse(String(r.body))) as SavedOpportunity:null;},

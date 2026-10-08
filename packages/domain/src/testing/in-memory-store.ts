@@ -1,3 +1,4 @@
+import { monitoringRuleSchema,type MonitoringRule } from '../investments/intelligence/monitoring-schemas';
 import { savedOpportunitySchema, type SavedOpportunity } from '../investments/intelligence/scout-schemas';
 import { thesisRevisionSchema } from '../investments/intelligence/thesis-schemas';
 import type { InvestmentThesisRevision } from '../investments/intelligence/thesis-schemas';
@@ -46,6 +47,7 @@ export class InMemoryStore implements IdentityRepository, LedgerStore {
   private readonly investmentTxs = new Map<string, InvestmentTransaction>();
   private readonly prices = new Map<string, PriceSnapshot>();
   private readonly strategies = new Map<string, InvestmentPositionStrategy>();
+  private readonly monitoringRules = new Map<string,MonitoringRule>();
   private readonly savedOpportunities = new Map<string,SavedOpportunity>();
   private readonly riskPolicies = new Map<string, InvestmentRiskPolicy>();
   private readonly thesisRevisions = new Map<string, InvestmentThesisRevision>();
@@ -88,7 +90,7 @@ export class InMemoryStore implements IdentityRepository, LedgerStore {
   }
 
   async atomically<T>(work: () => Promise<T>): Promise<T> {
-    const tables = [this.accounts, this.categories, this.tags, this.transactions, this.budgets, this.rules, this.rates, this.assets, this.investmentTxs, this.prices, this.settings, this.notifications, this.imports, this.merchantRules, this.integrations, this.strategies, this.theses, this.riskPolicies, this.thesisRevisions, this.savedOpportunities] as Map<string, unknown>[];
+    const tables = [this.accounts, this.categories, this.tags, this.transactions, this.budgets, this.rules, this.rates, this.assets, this.investmentTxs, this.prices, this.settings, this.notifications, this.imports, this.merchantRules, this.integrations, this.strategies, this.theses, this.riskPolicies, this.thesisRevisions, this.savedOpportunities,this.monitoringRules] as Map<string, unknown>[];
     const saved = tables.map((t) => new Map(t));
     const auditLength = this.audit.length;
     try {
@@ -158,6 +160,7 @@ export class InMemoryStore implements IdentityRepository, LedgerStore {
           if (r.deletedAt === null && other.deletedAt === null && other.id !== r.id && other.workspaceId === ws && other.accountId === r.accountId && other.assetId === r.assetId) throw new DomainError('CONFLICT', 'Estrategia ya existe');
         }
       }),
+      monitoringRules:{get:async(id)=>{const r=this.monitoringRules.get(id);return r?.workspaceId===ws?r:null;},list:async()=>[...this.monitoringRules.values()].filter(r=>r.workspaceId===ws),save:async(r)=>{monitoringRuleSchema.parse(r);if(r.workspaceId!==ws||this.workspaces.get(ws)?.kind!=='PERSONAL')throw new DomainError('FORBIDDEN','Personal monitoring only');if(r.assetId)ref(this.assets,r.assetId);if(r.thesisId)ref(this.theses,r.thesisId);for(const a of r.selection.accountIds){ref(this.accounts,a);if(this.accounts.get(a)?.type!=='BROKERAGE')throw new DomainError('FORBIDDEN','BROKERAGE required');}const old=this.monitoringRules.get(r.id);if(old&&(old.workspaceId!==ws||r.version<old.version||r.version===old.version&&JSON.stringify(old)!==JSON.stringify(r)))throw new DomainError('CONFLICT','Rule version conflict');this.monitoringRules.set(r.id,r);}},
       savedOpportunities: this.scoped(this.savedOpportunities,ws,(r)=>{parseInput(savedOpportunitySchema,r);const old=this.savedOpportunities.get(r.id);if(old&&(old.assetId!==r.assetId||old.category!==r.category))throw new DomainError('CONFLICT','Identidad de oportunidad inmutable');ref(this.assets,r.assetId);if(this.workspaces.get(ws)?.kind!=='PERSONAL')throw new DomainError('FORBIDDEN','Solo espacios personales');for(const other of this.savedOpportunities.values())if(other.id!==r.id&&other.workspaceId===ws&&other.assetId===r.assetId&&other.category===r.category&&other.deletedAt===null&&r.deletedAt===null)throw new DomainError('CONFLICT','Oportunidad guardada duplicada');}),
       investmentRiskPolicies: this.scoped(this.riskPolicies, ws, (r) => {
         parseInput(investmentRiskPolicySchema, r);

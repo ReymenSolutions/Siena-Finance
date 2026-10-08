@@ -658,6 +658,10 @@ CREATE TABLE saved_opportunities (
 CREATE UNIQUE INDEX saved_opportunities_active ON saved_opportunities(workspace_id,asset_id,category) WHERE deleted_at IS NULL;
 CREATE INDEX saved_opportunities_visibility ON saved_opportunities(workspace_id,state,updated_at);
 ` },
+  {version:19,name:'monitoring',sql:`
+CREATE TABLE monitoring_rules(id TEXT PRIMARY KEY,workspace_id TEXT NOT NULL REFERENCES workspaces(id),version INTEGER NOT NULL,body TEXT NOT NULL,updated_at TEXT NOT NULL,deleted_at TEXT);
+CREATE INDEX monitoring_rules_workspace ON monitoring_rules(workspace_id,deleted_at,updated_at);
+`},
 ];
 
 export function migrate(db: SqlDriver, migrations: readonly Migration[] = MIGRATIONS): number[] {

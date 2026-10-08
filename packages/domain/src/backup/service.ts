@@ -1,3 +1,4 @@
+import type { MonitoringRule } from '../investments/intelligence/monitoring-schemas';
 import type { InvestmentThesis } from '../investments/intelligence/model';
 import type { InvestmentThesisRevision } from '../investments/intelligence/thesis-schemas';
 import type { Asset } from '../investments/model';
@@ -44,6 +45,7 @@ const TABLES = [
   'investmentTheses',
   'investmentThesisRevisions',
   'investmentRiskPolicies',
+  'monitoringRules',
   'savedOpportunities',
   'notifications',
   'merchantRules',
@@ -81,6 +83,7 @@ export class BackupService {
       investmentStrategies: await repos.investmentStrategies.list(),
       investmentTheses: await repos.investmentTheses.list(),
       investmentThesisRevisions: await repos.investmentThesisRevisions.list(),
+      monitoringRules: await repos.monitoringRules.list(),
       savedOpportunities: await repos.savedOpportunities.list(),
       investmentRiskPolicies: await repos.investmentRiskPolicies.list(),
       notifications: await repos.notifications.list(),
@@ -160,6 +163,7 @@ export class BackupService {
       investmentTheses:await Promise.all((backup.data.investmentTheses??[]).map(async(r)=>r.thesisDetails?{...r,workspaceId:ctx.workspaceId}:{...r,workspaceId:ctx.workspaceId,createdBy:await authorFor(r.createdBy)})),
       // Revision authors are historical evidence, even when unknown on the restoring device.
       investmentThesisRevisions:(backup.data.investmentThesisRevisions??[]).map((r)=>({...r,workspaceId:ctx.workspaceId})),
+      monitoringRules: (await rehome(backup.data.monitoringRules ?? [])).map(r=>({...r,selection:{...r.selection,workspaceId:ctx.workspaceId}})),
       savedOpportunities: await rehome(backup.data.savedOpportunities ?? []),
       investmentRiskPolicies: await rehome(backup.data.investmentRiskPolicies ?? []),
       notifications: await this.rehomeNotifications(ctx, repos, await rehome(backup.data.notifications)),
@@ -182,6 +186,7 @@ export class BackupService {
       investmentStrategies: await repos.investmentStrategies.list(),
       investmentTheses: await repos.investmentTheses.list(),
       investmentThesisRevisions: await repos.investmentThesisRevisions.list(),
+      monitoringRules: await repos.monitoringRules.list(),
       savedOpportunities: await repos.savedOpportunities.list(),
       investmentRiskPolicies: await repos.investmentRiskPolicies.list(),
       notifications: await repos.notifications.list(),
@@ -203,6 +208,7 @@ export class BackupService {
       let keptNewer = 0;
       for (const row of incoming[table] as Row[]) {
         const here = current.get(row.id);
+        if(here && table==='monitoringRules' && JSON.stringify(here)!==JSON.stringify(row) && (row as unknown as {version:number}).version<=(here as unknown as {version:number}).version) throw new DomainError('CONFLICT','Monitoring rule version conflict; preserve draft');
         if (here && table === 'investmentThesisRevisions' && JSON.stringify(here) !== JSON.stringify(row)) throw new DomainError('CONFLICT', 'El backup intenta reescribir revisión inmutable');
         let confirmedHeadAdvance=false;
         if (here && table === 'investmentTheses') {
@@ -335,6 +341,7 @@ export class BackupService {
       need('accounts', r.accountId, 'cuenta de una tesis'); need('assets', r.assetId, 'activo de una tesis');
     }
     for (const r of m.investmentThesisRevisions.values()) need('investmentTheses', (r as unknown as { thesisId: string }).thesisId, 'tesis de revisión');
+    for(const raw of m.monitoringRules.values()){const r=raw as unknown as MonitoringRule;if(r.assetId)need('assets',r.assetId,'activo de alerta');if(r.thesisId)need('investmentTheses',r.thesisId,'tesis de alerta');for(const a of r.selection.accountIds)need('accounts',a,'cuenta de alerta');}
     for (const r of m.savedOpportunities.values()) need('assets', (r as unknown as {assetId:string}).assetId, 'activo de oportunidad');
     for (const p of m.investmentRiskPolicies.values()) for (const id of (p as unknown as { accountIds: string[] }).accountIds) need('accounts', id, 'cuenta de una política de riesgo');
     for (const r of m.transactionImports.values()) need('transactions', (r as unknown as { transactionId: string }).transactionId, 'movimiento de una compra importada');

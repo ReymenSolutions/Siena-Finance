@@ -36,6 +36,7 @@ export const ACCOUNT_LEDGER_TABLES = [
   'investmentTheses',
   'investmentThesisRevisions',
   'investmentRiskPolicies',
+  'monitoringRules',
   'savedOpportunities',
   'notifications',
   'merchantRules',
@@ -44,12 +45,13 @@ export const ACCOUNT_LEDGER_TABLES = [
 ] as const;
 
 export const ACCOUNT_TABLES = [...ACCOUNT_LEDGER_TABLES, 'settings', 'profile', 'frequents'] as const;
-export const ACCOUNT_INTELLIGENCE_TABLES: readonly string[] = ['savedOpportunities', 'investmentStrategies', 'investmentTheses', 'investmentThesisRevisions', 'investmentRiskPolicies'];
+export const ACCOUNT_INTELLIGENCE_TABLES: readonly string[] = ['monitoringRules', 'savedOpportunities', 'investmentStrategies', 'investmentTheses', 'investmentThesisRevisions', 'investmentRiskPolicies'];
 export const ACCOUNT_LEGACY_INTELLIGENCE_CAPABILITY = 'investment-intelligence-v1';
 export const ACCOUNT_IDENTITY_CAPABILITY = 'investment-intelligence-v2';
 export const ACCOUNT_PORTFOLIO_CAPABILITY = 'investment-intelligence-v3';
 export const ACCOUNT_THESIS_CAPABILITY = 'investment-intelligence-v4';
-export const ACCOUNT_INTELLIGENCE_CAPABILITY = 'investment-intelligence-v5';
+export const ACCOUNT_SCOUT_CAPABILITY = 'investment-intelligence-v5';
+export const ACCOUNT_INTELLIGENCE_CAPABILITY = 'investment-intelligence-v6';
 export type AccountTable = (typeof ACCOUNT_TABLES)[number];
 
 /** Single-row tables use a fixed id. */

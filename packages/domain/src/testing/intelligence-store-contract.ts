@@ -1,3 +1,4 @@
+import { monitoringRuleSchema } from '../investments/intelligence/monitoring-schemas';
 import { thesisContentSchema } from '../investments/intelligence/thesis-schemas';
 import { describe, expect, it } from 'vitest';
 import { authorize } from '../access/authorize';
@@ -20,6 +21,12 @@ export function runIntelligenceStoreContract(label: string, harness: () => Promi
       return { e, broker, input, thesis, service: e.services.investmentIntelligence };
     };
     const explicitIdentity = (accountId: string, quoteCurrency = 'USD') => ({ originalMarket: 'NASDAQ', originalTicker: 'NBIS', underlyingCurrency: 'USD', isin: null, providerMappings: [{ provider: 'fmp-basic-development', symbol: 'NBIS', representation: 'ORIGINAL' as const, market: 'NASDAQ', currency: 'USD', verifiedAt: '2026-09-15T18:00:00Z', evidence: 'Explicit test fixture, not live verification' }], holdings: [{ accountId, venue: quoteCurrency === 'MXN' ? 'SIC' as const : 'DIRECT' as const, localSymbol: null, quoteCurrency }] });
+    it('Monitoring rules persist/backup/restore with CAS and reject operational fields',async()=>{
+      const {e,broker,input,service}=await setup();const at=e.clock.now().toISOString();const rule=monitoringRuleSchema.parse({schemaVersion:1,id:'monitoring-rule',ruleId:'monitoring-rule',workspaceId:e.ctx.workspaceId,selection:{workspaceId:e.ctx.workspaceId,accountIds:[broker.id],baseCurrency:'USD'},assetId:input.assetId,thesisId:null,accountId:broker.id,ruleType:'PRICE_BELOW',config:{threshold:90,currency:'USD',listing:'NASDAQ',referenceId:null,dueAt:null},severity:'WATCH',enabled:true,freshnessRequirements:{maxAgeSeconds:345600},sourceProvenance:'USER_CONFIGURED',createdBy:e.ctx.userId,createdAt:at,updatedAt:at,version:1,deletedAt:null,originDeviceId:null});
+      const saved=await service.saveMonitoringRule(e.ctx,rule,0);expect((await service.listMonitoringRules(e.ctx))[0]).toEqual(saved);await expect(service.saveMonitoringRule(e.ctx,{...saved,version:2},0)).rejects.toMatchObject({code:'CONFLICT'});expect(()=>monitoringRuleSchema.parse({...saved,episode:99})).toThrow();
+      const backup=await e.services.backup.createBackup(e.ctx),target=await createTestEnv({baseCurrency:'USD',harness:await harness()});await target.services.backup.restoreBackup(target.ctx,parseBackup(serializeBackup(backup)));const restored=(await target.services.investmentIntelligence.listMonitoringRules(target.ctx))[0]!;expect(restored.id).toBe(saved.id);expect(restored.selection.workspaceId).toBe(target.ctx.workspaceId);expect((await target.services.backup.restoreBackup(target.ctx,backup)).totalWritten).toBe(0);
+      const wire=rowsFromBackup(backup,null).find(r=>r.table==='monitoringRules')!;expect(checkAccountRow(wire)).toBeNull();expect(backupFromRows([wire],{baseCurrency:'USD',workspaceId:e.ctx.workspaceId,workspaceName:'Test',displayName:'Test',exportedAt:at}).backup.data.monitoringRules).toHaveLength(1);
+    });
     it('preserves legacy IDs, separates duplicate tickers and resolves trades by assetId', async () => {
       const { e, broker, input } = await setup();
       const upgraded = await e.services.investments.upsertAsset(e.ctx, { symbol: 'NBIS', currency: 'USD', identity: explicitIdentity(broker.id) });

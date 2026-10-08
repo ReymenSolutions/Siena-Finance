@@ -1,3 +1,4 @@
+import { monitoringRuleSchema,type MonitoringRule } from './monitoring-schemas';
 import { savedOpportunityInputSchema } from './scout-schemas';
 import type { SavedOpportunity } from './scout-schemas';
 import { thesisThematicEvidence } from './thesis-schemas';
@@ -30,6 +31,12 @@ export class InvestmentIntelligenceService {
     if (workspace.kind !== 'PERSONAL') throw new DomainError('FORBIDDEN', 'Intelligence solo está disponible en espacios personales');
   }
 
+  async listMonitoringRules(ctx:AccessContext){await this.personal(ctx);return (await this.deps.store.forWorkspace(ctx).monitoringRules.list()).filter(r=>!r.deletedAt);}
+  async saveMonitoringRule(ctx:AccessContext,raw:unknown,expectedVersion:number):Promise<MonitoringRule>{
+    await this.personal(ctx,true);const r=monitoringRuleSchema.parse(raw),repos=this.deps.store.forWorkspace(ctx);if(r.workspaceId!==ctx.workspaceId)throw new DomainError('FORBIDDEN','Rule outside workspace');
+    await this.selectPortfolio(ctx,r.selection);if(r.assetId&&!await repos.assets.get(r.assetId as AssetId))throw new DomainError('NOT_FOUND','Asset missing');if(r.thesisId){const t=await repos.investmentTheses.get(r.thesisId);if(!t||t.deletedAt||r.assetId&&t.assetId!==r.assetId)throw new DomainError('NOT_FOUND','Thesis missing');}
+    return this.deps.store.atomically(async()=>{const old=await repos.monitoringRules.get(r.id);if((old?.version??0)!==expectedVersion||r.version!==expectedVersion+1)throw new DomainError('CONFLICT','Rule changed; retain draft');const at=this.deps.clock.now().toISOString();const row=monitoringRuleSchema.parse({...r,createdBy:old?.createdBy??ctx.userId,createdAt:old?.createdAt??at,updatedAt:at});await repos.monitoringRules.save(row);return row;});
+  }
   async selectPortfolio(ctx: AccessContext, raw: unknown) {
     await this.personal(ctx);
     const selection = validate(brokerageSelectionSchema, raw);
