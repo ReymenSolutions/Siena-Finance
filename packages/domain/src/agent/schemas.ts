@@ -1,3 +1,4 @@
+import { monitoringEventBodySchema,monitoringInterpretationSchema } from '../investments/intelligence/monitoring-schemas';
 import { opportunityRunSchema } from '../investments/intelligence/scout-schemas';
 import { thematicRunSchema } from '../investments/intelligence/thematic-run';
 import { thesisReviewRunSchema } from '../investments/intelligence/thesis-engine';
@@ -35,7 +36,8 @@ export const agentRunSchema = z.object({
 export type AgentRun = z.infer<typeof agentRunSchema>;
 
 /** Additive decoder; legacy AgentRun remains unchanged. Research cannot become a proposal. */
-export const versionedAgentRunSchema = z.union([opportunityRunSchema,agentRunSchema, researchRunSchema, portfolioRunSchema, thesisReviewRunSchema, thematicRunSchema]);
+export const monitoringInterpretationRunSchema=z.object({schemaVersion:z.literal(6),kind:z.literal('MONITORING_INTERPRETATION'),id:z.string(),userId:z.string(),eventId:z.string(),selection:brokerageSelectionSchema,inputSnapshot:monitoringEventBodySchema,validatedOutput:monitoringInterpretationSchema.nullable(),usage:z.object({provider:z.string(),model:z.string(),inputTokens:z.number().int().nonnegative(),outputTokens:z.number().int().nonnegative(),cachedTokens:z.number().int().nonnegative(),estimatedCostUsd:z.number().nullable(),latencyMs:z.number().nonnegative()}).nullable(),validation:z.string(),promptVersion:z.string(),model:z.string().nullable(),createdAt:marketInstantSchema}).strict();
+export const versionedAgentRunSchema = z.union([monitoringInterpretationRunSchema,opportunityRunSchema,agentRunSchema, researchRunSchema, portfolioRunSchema, thesisReviewRunSchema, thematicRunSchema]);
 
 export const versionedInvestmentProposalSchema = z.union([investmentProposalSchema, portfolioProposalSchema]);
 export type VersionedInvestmentProposal = z.infer<typeof versionedInvestmentProposalSchema>;

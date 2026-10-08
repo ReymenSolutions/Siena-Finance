@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { AgentProviderError } from '../market/intelligence-provider';
 
-export const AGENT_OPERATIONS = ['stockAnalysis', 'positionAnalysis', 'portfolioAnalysis', 'thesisReview', 'opportunityScout', 'quickQuestion', 'deepResearch'] as const;
+export const AGENT_OPERATIONS = ['stockAnalysis', 'positionAnalysis', 'portfolioAnalysis', 'thesisReview', 'opportunityScout', 'quickQuestion', 'deepResearch', 'monitoringInterpretation'] as const;
 export type AgentOperation = (typeof AGENT_OPERATIONS)[number];
 export const agentBudgetSchema = z.object({
   inputTokenBudget: z.number().int().min(1).max(100000),
