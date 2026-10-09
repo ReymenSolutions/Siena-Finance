@@ -2,6 +2,7 @@ import type { MerchantRule } from '../imports/model';
 import type { AccessContext } from '../access/access-context';
 import { requireScope } from '../access/access-context';
 import type { BudgetUsage } from '../budgets/engine';
+import { adjustedBudget } from '../budgets/contingency';
 import { calculateBudgetUsage } from '../budgets/engine';
 import type { Budget } from '../budgets/model';
 import type { PortfolioSummary, PositionState } from '../investments/engine';
@@ -160,7 +161,8 @@ export class FinanceService {
   }
 
   budgetUsages(s: WorkspaceSnapshot, today: LocalDate): BudgetUsage[] {
-    return s.budgets.map((b) => calculateBudgetUsage(b, s.transactions, s.categories, today, s.fx));
+    // Active «plan de imprevistos» trim the budget for the periods they cover.
+    return s.budgets.map((b) => calculateBudgetUsage(adjustedBudget(b, s.settings?.contingencyPlans, today), s.transactions, s.categories, today, s.fx));
   }
 
   async overview(ctx: AccessContext, today: LocalDate): Promise<Overview> {

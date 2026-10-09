@@ -115,6 +115,7 @@ function Gate() {
               "transfer/new",
               "quick",
               "gasto-rapido",
+              "ingreso-rapido",
               "investment/buy",
               "investment/sell",
               "investment/dividend",

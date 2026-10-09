@@ -27,6 +27,7 @@ export function MoveMoneySheet({
   currency,
   accounts,
   accountLabel,
+  preferredAccountId,
   defaultAmount = '',
   confirmLabel,
   onSubmit,
@@ -39,6 +40,8 @@ export function MoveMoneySheet({
   /** Your everyday accounts to pick from; omit for changes that move no money. */
   accounts?: readonly Account[];
   accountLabel?: string;
+  /** The account to preselect (e.g. where this person paid last time). */
+  preferredAccountId?: string | null;
   defaultAmount?: string;
   confirmLabel: string;
   onSubmit: (values: MoveMoneyValues) => Promise<void>;
@@ -58,7 +61,7 @@ export function MoveMoneySheet({
   }
 
   const options = (accounts ?? []).filter((a) => a.currency === currency && a.purpose === null && a.archivedAt === null && a.type !== 'BROKERAGE' && a.type !== 'INVESTMENT');
-  const accountId = picked ?? options.find((a) => a.includeInLiquidity)?.id ?? options[0]?.id ?? null;
+  const accountId = picked ?? options.find((a) => a.id === preferredAccountId)?.id ?? options.find((a) => a.includeInLiquidity)?.id ?? options[0]?.id ?? null;
   const needsAccount = accounts !== undefined;
 
   const submit = async () => {

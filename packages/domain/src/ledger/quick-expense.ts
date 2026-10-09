@@ -99,7 +99,7 @@ export class QuickExpenseService {
     const repos = this.deps.store.forWorkspace(ctx);
     const [accounts, settings] = await Promise.all([repos.accounts.list(), repos.settings.get()]);
     const usable = accounts.filter((a) => a.deletedAt === null && a.archivedAt === null && a.type !== 'BROKERAGE' && a.type !== 'INVESTMENT');
-    return usable.find((a) => a.id === settings?.defaultAccountId) ?? usable.find((a) => a.includeInLiquidity) ?? usable[0] ?? null;
+    return usable.find((a) => a.id === settings?.quickAccounts?.expenseAccountId) ?? usable.find((a) => a.id === settings?.defaultAccountId) ?? usable.find((a) => a.includeInLiquidity) ?? usable[0] ?? null;
   }
 
   async record(ctx: AccessContext, input: QuickExpenseInput): Promise<QuickExpenseResult> {

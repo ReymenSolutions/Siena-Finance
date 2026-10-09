@@ -6,6 +6,7 @@ import { View } from 'react-native';
 import { errorMessage } from '../data/errors';
 import { useData, useReady } from '../data/session';
 import { today } from '../features/lookups';
+import { QuickAccountChooser } from '../features/quick-account';
 import { deleteWithUndo } from '../features/transaction-actions';
 import { hapticSuccess, useToast } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
@@ -46,6 +47,8 @@ export default function GastoRapido() {
   const [busy, setBusy] = useState(fromLink);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<QuickExpenseResult | null>(null);
+  const [pickedAccount, setPickedAccount] = useState<string | null>(null);
+  const [always, setAlways] = useState(false);
   const linkHandled = useRef(false);
 
   const { data } = useData(async (s) => {
@@ -60,7 +63,7 @@ export default function GastoRapido() {
       const result = await session.services.quickExpense.record(session.ctx, {
         amount: input.amount,
         concept: input.concept,
-        account: input.account || undefined,
+        account: input.account || pickedAccount || undefined,
         category: input.category || undefined,
         currency: input.currency || undefined,
         date: input.date || undefined,
@@ -68,6 +71,8 @@ export default function GastoRapido() {
         // Typed by hand (even when a Shortcut opened this screen): «Compra auto-detectada» is only what arrives by itself.
         source: 'QUICK_ENTRY',
       });
+      // «Usar siempre esta cuenta»: the picked account becomes the quick expense account.
+      if (always && pickedAccount && !input.account) await session.services.settings.updateSettings(session.ctx, { quickAccounts: { expenseAccountId: pickedAccount } });
       hapticSuccess();
       session.refresh();
       setDone(result);
@@ -123,9 +128,20 @@ export default function GastoRapido() {
         footer={<Button label="Continuar" disabled={!validAmount(amount)} onPress={() => setStep('concept')} />}
       >
         <Text variant="display" accessibilityRole="header">¿Cuánto gastaste?</Text>
-        <MoneyInput value={amount} onChange={setAmount} autoFocus currency={data?.account?.currency} accessibilityLabel="¿Cuánto gastaste?" />
+        <MoneyInput value={amount} onChange={setAmount} autoFocus currency={(data?.snapshot.accounts.find((a) => a.id === (pickedAccount ?? data.account?.id)) ?? data?.account)?.currency} accessibilityLabel="¿Cuánto gastaste?" />
         {data && !data.account ? <Banner tone="warning">Primero agrega una cuenta para registrar gastos.</Banner> : null}
-        {data?.account ? <Text variant="caption" tone="muted">Se registrará en {data.account.name} ({data.account.currency}), con fecha y hora de ahora.</Text> : null}
+        {data?.account ? (
+          <QuickAccountChooser
+            label="¿Con qué cuenta?"
+            accounts={data.snapshot.accounts.filter((a) => a.type !== 'BROKERAGE' && a.type !== 'INVESTMENT')}
+            savedId={data.account.id}
+            value={pickedAccount}
+            onChange={setPickedAccount}
+            always={always}
+            onAlways={setAlways}
+          />
+        ) : null}
+        {data?.account ? <Text variant="caption" tone="muted">Se registrará con fecha y hora de ahora.</Text> : null}
       </Screen>
     );
   }
@@ -162,6 +178,7 @@ export default function GastoRapido() {
             ? `Categoría: ${suggestedCategory.icon} ${suggestedCategory.name} (puedes cambiarla después)`
             : 'Sin categoría por ahora; podrás asignarla después.'}
       </Text>
+      <Text variant="caption" tone="muted">Cuenta: {(data?.snapshot.accounts.find((a) => a.id === (pickedAccount ?? data.account?.id)) ?? data?.account)?.name ?? '—'}</Text>
       <Button kind="ghost" label={`Cambiar monto (${amount || '0'})`} onPress={() => setStep('amount')} />
       {error ? <Banner tone="negative">{error}</Banner> : null}
     </Screen>

@@ -1,3 +1,4 @@
+import type { ContingencyPlan } from '../budgets/contingency';
 import type { BudgetPlanPrefs } from '../budgets/recommend';
 import type { LocalDate } from '../shared/dates';
 import type { AccountId, ExchangeRateId, WorkspaceId } from '../shared/ids';
@@ -12,7 +13,18 @@ export interface WorkspaceSettings extends SyncMetadata {
   readonly defaultAccountId: AccountId | null;
   /** «Recomendar presupuesto»: mode, savings share and commitments left out (synced with the account). */
   readonly budgetPlan: BudgetPlanPrefs;
+  /** Where «Gasto rápido» and «Ingreso rápido» go when no account is chosen. Null: the default account. */
+  readonly quickAccounts: QuickAccounts;
+  /** «Plan de imprevistos»: active plans that trim budgets over the next periods. */
+  readonly contingencyPlans: readonly ContingencyPlan[];
 }
+
+export interface QuickAccounts {
+  readonly expenseAccountId: AccountId | null;
+  readonly incomeAccountId: AccountId | null;
+}
+
+export const DEFAULT_QUICK_ACCOUNTS: QuickAccounts = { expenseAccountId: null, incomeAccountId: null };
 
 /**
  * Manually entered exchange rate: 1 unit of `currency` = `rate` units of the

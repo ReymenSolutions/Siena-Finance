@@ -8,6 +8,7 @@ import type { DateRange, LocalDate } from '../shared/dates';
 import { inRange, toLocalDate } from '../shared/dates';
 import { DomainError } from '../shared/errors';
 import { formatMoneyLabel } from '../shared/money';
+import { adjustedBudget } from './contingency';
 import { budgetRange, calculateBudgetUsage } from './engine';
 import type { Budget } from './model';
 
@@ -78,6 +79,7 @@ export async function evaluateBudgetAlerts(
   repos: WorkspaceRepositories,
   dates: readonly LocalDate[],
 ): Promise<Notification[]> {
+  const plans = (await repos.settings.get())?.contingencyPlans;
   const budgets = (await repos.budgets.list()).filter((b) => b.deletedAt === null && b.alertThresholds.length > 0);
   if (budgets.length === 0 || dates.length === 0) return [];
   const workspace = await deps.identity.getWorkspace(ctx.workspaceId);
@@ -92,8 +94,10 @@ export async function evaluateBudgetAlerts(
       if (inRange(date, range)) periods.set(range.start, date);
     }
     for (const date of periods.values()) {
-      const usage = calculateBudgetUsage(budget, transactions, categories, date, fx);
-      for (const event of reachedBudgetAlerts(budget, usage.range, usage.spentMinor)) {
+      // The budget as it stands that period (trimmed by an active plan de imprevistos, if any).
+      const effective = adjustedBudget(budget, plans, date);
+      const usage = calculateBudgetUsage(effective, transactions, categories, date, fx);
+      for (const event of reachedBudgetAlerts(effective, usage.range, usage.spentMinor)) {
         const { title, message } = describeBudgetAlert(event, workspace.baseCurrency);
         created.push(
           ...(await publishNotification(deps, ctx, repos, {
@@ -110,7 +114,7 @@ export async function evaluateBudgetAlerts(
               periodStart: usage.range.start,
               periodEnd: usage.range.end,
               spentMinor: usage.spentMinor.toString(),
-              amountMinor: budget.amountMinor.toString(),
+              amountMinor: effective.amountMinor.toString(),
               currency: workspace.baseCurrency,
             },
           })),
