@@ -1,0 +1,49 @@
+# Siena Finance — notas para agentes (Codex, Claude, etc.)
+
+Monorepo pnpm: `apps/mobile` (Expo / PWA), `apps/relay` (servidor), `packages/domain`,
+`packages/storage-sqlite`. Las reglas de la app móvil están en `apps/mobile/AGENTS.md`;
+la documentación de Siena Agent, en `docs/siena-agent/`.
+
+Antes de dar por terminado un cambio: `pnpm lint`, `pnpm typecheck` y las pruebas del
+paquete que tocaste (`pnpm --filter @siena/relay test`, etc.). Si tocas pantallas,
+navegación o sincronización, prueba la PWA real (`apps/mobile`: `pnpm web:export`,
+`pnpm web:serve`, `node e2e/run.mjs <flujo>`).
+
+## Errores que ya pasaron en producción — no repetirlos
+
+### 1. Nunca rechazar ni filtrar datos personales por `workspaceId` (2026-10-09)
+
+**Qué pasó:** Siena Agent agregó en `applyRows` (`apps/mobile/src/features/account-sync.ts`)
+un `throw` cuando las filas del servidor traían más de un `workspaceId`. Pero en una cuenta
+usada en varios dispositivos eso es lo normal: cada dispositivo crea su espacio local con
+su propio id, y las filas que sincronizaba antes del agente llevan ese id. Además, el
+cambio de capacidad de sync (v6) fuerza una descarga completa, así que el error salía en
+**cada** sincronización: la app mostraba «No se pudo sincronizar» y nunca terminaba.
+
+**Regla:**
+- En la sincronización de cuenta, el `workspaceId` de una fila es un identificador local
+  del dispositivo que la creó, **no** autorización ni un dato que deba coincidir. La
+  pertenencia la da el usuario autenticado del relay. Cada dispositivo re-ubica en su
+  espacio las filas que recibe (`BackupService.restoreBackup`).
+- Nunca lances un error que bloquee toda la sincronización por una inconsistencia que no
+  pone en riesgo los datos; un fallo así deja al usuario sin sincronizar para siempre.
+- El id que usa Siena Agent se elige en `accountScope()` y se guarda como alias en
+  `apps/mobile/src/features/agent-workspace.ts` (`agentWorkspaceBody` traduce local → servidor).
+- Pendiente conocido: el relay del agente todavía filtra por `workspaceId` (ver
+  `docs/siena-agent/KNOWN_ISSUES.md`, «Datos personales con varios workspaceId»).
+
+### 2. El stack JS de expo-router en web necesita `flex: 1` + `overflow: 'hidden'` (2026-10-09)
+
+**Qué pasó:** al cambiar `Stack` de `expo-router` por `expo-router/js-stack` (para las
+transiciones), en la PWA del iPhone ninguna pantalla se podía desplazar hacia abajo; solo
+funcionaba «desliza para actualizar». En web, el stack JS entra en «modo página» cuando
+ocupa todo el `<body>`: cada pantalla crece al alto de su contenido y deja el scroll al
+`<body>`, pero `body` tiene `overflow: hidden`, así que nada se movía. En Chromium de
+escritorio no se nota porque normalmente no entra en ese modo.
+
+**Regla:**
+- Mantén `cardStyle: { flex: 1, overflow: 'hidden', ... }` en el `Stack` de
+  `apps/mobile/src/app/_layout.tsx`. Cada pantalla desplaza su propio `ScrollView`.
+- Si cambias el navegador, las transiciones o el layout raíz, verifica el scroll con
+  **toques** (no con la rueda del mouse) en una ventana móvil (`hasTouch`, `isMobile`),
+  incluido el caso en que el stack llena la página.

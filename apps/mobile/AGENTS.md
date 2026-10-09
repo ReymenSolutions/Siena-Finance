@@ -39,3 +39,8 @@ Docs: https://docs.expo.dev/eas/index.md
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
 - Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
+
+## Errores ya corregidos (ver también `/AGENTS.md`)
+
+- **Scroll en la PWA:** el `Stack` de `expo-router/js-stack` en `src/app/_layout.tsx` debe llevar `cardStyle` con `flex: 1` y `overflow: 'hidden'`. Sin eso, en el iPhone las pantallas no se desplazan (solo funciona «desliza para actualizar»). Prueba el scroll con toques, no con la rueda.
+- **Sincronización:** el `workspaceId` de las filas sincronizadas es local de cada dispositivo; nunca lances un error ni filtres por él en `features/account-sync.ts`.
