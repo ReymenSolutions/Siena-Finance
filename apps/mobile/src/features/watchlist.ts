@@ -2,9 +2,13 @@ import type { AccessContext, MarketQuote, SienaServices, WatchItem } from '@sien
 import { isPaired, marketCall } from './shortcuts-relay';
 
 /** Current prices of the followed stocks (symbol → price); empty when the server is not paired or unreachable. */
-export async function watchPrices(items: readonly WatchItem[]): Promise<Map<string, { price: number; changePercent: number | null }>> {
+export async function watchPrices(items: readonly WatchItem[], onError?: (message: string) => void): Promise<Map<string, { price: number; changePercent: number | null }>> {
   const out = new Map<string, { price: number; changePercent: number | null }>();
-  if (items.length === 0 || !(await isPaired())) return out;
+  if (items.length === 0) return out;
+  if (!(await isPaired())) {
+    onError?.('Tu dispositivo no está conectado a tu servidor Siena (Más → Servidor).');
+    return out;
+  }
   try {
     const symbols = [...new Set(items.map((i) => i.symbol))];
     const quotes: MarketQuote[] = [];
@@ -13,8 +17,9 @@ export async function watchPrices(items: readonly WatchItem[]): Promise<Map<stri
       const price = Number(q.price);
       if (Number.isFinite(price) && price > 0) out.set(q.symbol.toUpperCase(), { price, changePercent: q.changePercent ?? null });
     }
-  } catch {
+  } catch (e) {
     // Offline or the provider failed: the list keeps its last view and no alert fires on missing data.
+    onError?.(e instanceof Error ? e.message : 'No se pudieron traer los precios.');
   }
   return out;
 }

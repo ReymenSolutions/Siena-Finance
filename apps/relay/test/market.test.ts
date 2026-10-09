@@ -187,6 +187,15 @@ describe('relay market endpoints', () => {
     getExchangeRates: async (base, cs) => cs.map((c) => ({ currency: c, base, rate: '18', asOf: '2026-09-15', source: 't' })),
   };
 
+  it('serves a stock chart wrapped as { chart }, 404 without one, 400 for bad input', async () => {
+    const chart = { symbol: 'VST', currency: 'USD', range: '1D', points: [{ t: 1, c: 1 }, { t: 2, c: 2 }], price: 2, previousClose: 1, stats: {}, asOf: '2026-09-15T00:00:00Z', source: 'yahoo' };
+    const { call, device } = await start({ ...provider, getChart: async (symbol) => (symbol === 'VST' ? (chart as never) : null) });
+    expect((await call('/api/market/v1/chart?symbol=VST&range=1D', device)).body).toEqual({ chart });
+    expect((await call('/api/market/v1/chart?symbol=ZZZ&range=1D', device)).status).toBe(404);
+    expect((await call('/api/market/v1/chart?symbol=VST&range=9Y', device)).status).toBe(400);
+    expect((await call('/api/market/v1/chart?symbol=VST')).status).toBe(401);
+  });
+
   it('serves quotes, search and fx to a paired phone only', async () => {
     const { call, device } = await start(provider);
     expect((await call('/api/market/v1/quotes?symbols=META,MSFT', device)).body.quotes).toHaveLength(2);

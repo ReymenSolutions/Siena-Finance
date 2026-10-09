@@ -45,7 +45,7 @@ export function StockStudy({ item, session }: { item: WatchItem; session: Return
               {CAP_TIERS.map((t) => <Chip key={t} label={CAP_TIER_LABELS[t]} selected={study.capTier === t} onPress={() => set('capTier', study.capTier === t ? '' : t)} />)}
             </ChipGroup>
           ) : (
-            <Input value={study[c.key]} onChangeText={(t) => set(c.key, t)} accessibilityLabel={c.label} maxLength={c.key === 'country' || c.key === 'sector' ? 60 : 300} multiline={c.key !== 'country' && c.key !== 'sector'} />
+            <Input value={study[c.key]} onChangeText={(t) => set(c.key, t)} accessibilityLabel={c.label} maxLength={c.key === 'country' || c.key === 'sector' ? 60 : 300} />
           )}
           <Pressable accessibilityRole="button" accessibilityLabel={`¿Por qué importa ${c.label}?`} onPress={() => setWhy(why === c.key ? null : c.key)}>
             <Text variant="caption" tone="accent">{why === c.key ? 'Ocultar' : '¿Por qué importa?'}</Text>

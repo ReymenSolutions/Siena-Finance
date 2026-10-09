@@ -19,13 +19,14 @@ export default function Watchlist() {
   const { data: items } = useData((s) => s.services.watchlist.list(s.ctx));
   const [prices, setPrices] = useState<Prices>(new Map());
   const [symbol, setSymbol] = useState('');
+  const [priceError, setPriceError] = useState<string | null>(null);
   const lookup = useTickerLookup(symbol, { search: true });
 
   const key = items?.map((i) => i.symbol).join(',') ?? '';
   useEffect(() => {
     if (!items || items.length === 0) return;
     let live = true;
-    void watchPrices(items).then(async (p) => {
+    void watchPrices(items, setPriceError).then(async (p) => {
       if (!live) return;
       setPrices(p);
       // Opening the list is also a check: a target reached while the app was closed is announced now.
@@ -55,7 +56,7 @@ export default function Watchlist() {
         {symbol.length > 0 ? <Button label={`Abrir ${symbol}`} onPress={() => open(symbol)} /> : null}
       </Card>
       {items.length === 0 ? <EmptyState title="Tu lista está vacía." message="Busca una acción arriba para ver su gráfica, su lectura guiada y fijar tus precios de compra y venta." /> : null}
-      {prices.size === 0 && items.length > 0 ? <Banner tone="warning">Sin precios por ahora. Revisa que tu servidor esté conectado.</Banner> : null}
+      {prices.size === 0 && items.length > 0 ? <Banner tone="warning">Sin precios por ahora{priceError ? `: ${priceError}` : '.'}</Banner> : null}
       {(() => {
         const mix = followedMix(items);
         const line = (label: string, rows: [string, number][]) => (rows.length ? `${label}: ${rows.map(([k, n]) => `${k} (${n})`).join(', ')}` : null);

@@ -120,7 +120,7 @@ export function StockChart({ symbol }: { symbol: string }) {
   useEffect(() => {
     if (!paired) return;
     let live = true;
-    const get = (r: ChartRange) => marketCall<PriceChart>(`/chart?symbol=${encodeURIComponent(symbol)}&range=${r}`).then((c) => (valid(c) ? c : null), () => null);
+    const get = (r: ChartRange) => marketCall<{ chart?: PriceChart }>(`/chart?symbol=${encodeURIComponent(symbol)}&range=${r}`).then((res) => (valid(res.chart) ? res.chart : null), () => null);
     void get(range).then((chart) => live && setLoaded({ key, chart }));
     return () => {
       live = false;
@@ -130,7 +130,7 @@ export function StockChart({ symbol }: { symbol: string }) {
   useEffect(() => {
     if (!paired || tab === 'summary' || year) return;
     let live = true;
-    void marketCall<PriceChart>(`/chart?symbol=${encodeURIComponent(symbol)}&range=1Y`).then((c) => live && setYear(valid(c) ? c : null), () => undefined);
+    void marketCall<{ chart?: PriceChart }>(`/chart?symbol=${encodeURIComponent(symbol)}&range=1Y`).then((res) => live && setYear(valid(res.chart) ? res.chart : null), () => undefined);
     return () => {
       live = false;
     };
@@ -138,7 +138,7 @@ export function StockChart({ symbol }: { symbol: string }) {
 
   if (!paired) return null;
   const chart = loaded?.key === key ? loaded.chart : null;
-  if (loaded && loaded.key === key && !chart) return null;
+  if (loaded && loaded.key === key && !chart) return <Card><Text variant="label">Gráfica no disponible</Text><Text variant="caption" tone="muted">El servidor no pudo traer el historial de {symbol} ahora mismo. Se reintenta al volver a entrar.</Text></Card>;
   const closes = chart?.points.map((x) => x.c) ?? [];
   const change = chart && chart.previousClose ? chart.price - chart.previousClose : chart && closes.length ? chart.price - closes[0]! : null;
   const base = chart ? (chart.previousClose ?? closes[0] ?? 0) : 0;
