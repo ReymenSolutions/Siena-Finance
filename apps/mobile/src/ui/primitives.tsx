@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useRef, useState } from 'react';
 import type { StyleProp, TextInputProps, TextStyle, ViewStyle } from 'react-native';
 import { ActivityIndicator, Pressable, ScrollView, Switch, Text as RNText, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -88,10 +88,12 @@ export function Screen({
       </View>
     ) : null;
   const [locked, setLocked] = useState(false);
-  const pull = usePullToRefresh();
+  const scrollRef = useRef<ScrollView>(null);
+  const pull = usePullToRefresh(scrollRef);
   const body = scroll ? (
     pull.wrap(
       <ScrollView
+        ref={scrollRef}
         {...(locked ? {} : pull.scrollProps)}
         scrollEnabled={!locked}
         contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: 120, gap: space.lg }}

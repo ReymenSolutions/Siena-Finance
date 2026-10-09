@@ -1,9 +1,8 @@
-import type { ReactNode } from 'react';
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import type { NativeScrollEvent, NativeSyntheticEvent, ScrollViewProps, ViewStyle } from 'react-native';
+import { useFocusEffect } from 'expo-router';
+import type { ReactNode, RefObject } from 'react';
+import { createContext, useCallback, useContext, useRef, useState } from 'react';
+import type { NativeScrollEvent, NativeSyntheticEvent, ScrollView, ScrollViewProps, ViewStyle } from 'react-native';
 import { ActivityIndicator, Animated, Platform, RefreshControl, View } from 'react-native';
-import { Icon } from './Icon';
-import { Text } from './primitives';
 import { usePalette } from './theme';
 
 /**
@@ -12,6 +11,32 @@ import { usePalette } from './theme';
  * once for the whole app (features/app-refresh.tsx).
  */
 export const PullRefreshContext = createContext<(() => Promise<void>) | null>(null);
+
+/** The screen on top tells the tab bar how to scroll it and refresh it (tapping «Inicio» again). */
+interface ScrollHandle {
+  atTop: () => boolean;
+  toTop: () => void;
+  refresh: () => void;
+}
+let activeHandle: ScrollHandle | null = null;
+const register = (handle: ScrollHandle): (() => void) => {
+  activeHandle = handle;
+  return () => {
+    if (activeHandle === handle) activeHandle = null;
+  };
+};
+
+/**
+ * Tapping the tab you are already on, as in Instagram: scrolled down → back to the top; already at the top → refresh
+ * (the same spinner as pulling down). Returns false when there is nothing to scroll or refresh.
+ */
+export function tapActiveTab(): boolean {
+  const handle = activeHandle;
+  if (!handle) return false;
+  if (handle.atTop()) handle.refresh();
+  else handle.toTop();
+  return true;
+}
 
 const THRESHOLD = 64;
 /** Where the content rests while refreshing. */
@@ -31,7 +56,7 @@ const rubber = (dy: number) => {
  * Props for a ScrollView plus how to wrap it. On the web the content slides with
  * a transform (no layout on every frame) and only the indicator re-renders.
  */
-export function usePullToRefresh(): { wrap: (scroll: ReactNode) => ReactNode; scrollProps: Partial<ScrollViewProps> } {
+export function usePullToRefresh(scrollRef?: RefObject<ScrollView | null>): { wrap: (scroll: ReactNode) => ReactNode; scrollProps: Partial<ScrollViewProps> } {
   const refresh = useContext(PullRefreshContext);
   const p = usePalette();
   const [refreshing, setRefreshing] = useState(false);
@@ -64,13 +89,26 @@ export function usePullToRefresh(): { wrap: (scroll: ReactNode) => ReactNode; sc
     }
   }, [refresh, settle]);
 
+  // While this screen is the one on top, the tab bar can scroll it to the top or refresh it.
+  useFocusEffect(
+    useCallback(
+      () =>
+        register({
+          atTop: () => top.current <= 4,
+          toTop: () => scrollRef?.current?.scrollTo({ y: 0, animated: true }),
+          refresh: () => void run(),
+        }),
+      [run, scrollRef],
+    ),
+  );
+
   if (!refresh) return { wrap: (scroll) => scroll, scrollProps: {} };
 
   // iOS and Android apps: the system control, in the accent colour.
   if (Platform.OS !== 'web') {
     return {
       wrap: (scroll) => scroll,
-      scrollProps: { refreshControl: <RefreshControl refreshing={refreshing} onRefresh={() => void run()} tintColor={p.accentInk} colors={[p.accentInk]} /> },
+      scrollProps: { scrollEventThrottle: 16, onScroll: (e: NativeSyntheticEvent<NativeScrollEvent>) => void (top.current = e.nativeEvent.contentOffset.y), refreshControl: <RefreshControl refreshing={refreshing} onRefresh={() => void run()} tintColor={p.accentInk} colors={[p.accentInk]} /> },
     };
   }
 
@@ -121,14 +159,8 @@ export function usePullToRefresh(): { wrap: (scroll: ReactNode) => ReactNode; sc
   return { wrap, scrollProps };
 }
 
-/** The arrow (turning as you reach the point) or spinner, and its message. Re-renders on its own. */
-function PullIndicator({ offset, refreshing, color }: { offset: Animated.Value; refreshing: boolean; color: string }) {
-  const [armed, setArmed] = useState(false);
-  useEffect(() => {
-    const id = offset.addListener(({ value }) => setArmed((was) => (was === value >= THRESHOLD ? was : value >= THRESHOLD)));
-    return () => offset.removeListener(id);
-  }, [offset]);
-  const rotate = offset.interpolate({ inputRange: [THRESHOLD - 20, THRESHOLD], outputRange: ['0deg', '180deg'], extrapolate: 'clamp' });
+/** Just the spinner, riding down with the content as you pull and while it refreshes. */
+function PullIndicator({ offset, color }: { offset: Animated.Value; refreshing: boolean; color: string }) {
   const opacity = offset.interpolate({ inputRange: [8, 40], outputRange: [0, 1], extrapolate: 'clamp' });
   // Rides just above the content's top edge.
   const translateY = Animated.subtract(offset, HOLD);
@@ -136,20 +168,10 @@ function PullIndicator({ offset, refreshing, color }: { offset: Animated.Value; 
     <Animated.View
       pointerEvents="none"
       accessibilityLiveRegion="polite"
+      accessibilityLabel="Actualizando"
       style={{ position: 'absolute', top: 0, left: 0, right: 0, height: HOLD, alignItems: 'center', justifyContent: 'center', opacity, transform: [{ translateY }] }}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        {refreshing ? (
-          <ActivityIndicator color={color} />
-        ) : (
-          <Animated.View style={{ transform: [{ rotate }] }}>
-            <Icon name="down" color={color} size={18} />
-          </Animated.View>
-        )}
-        <Text variant="caption" tone="accent" style={{ fontWeight: '600' }}>
-          {refreshing ? 'Actualizando…' : armed ? 'Suelta para actualizar' : 'Desliza para actualizar'}
-        </Text>
-      </View>
+      <ActivityIndicator color={color} />
     </Animated.View>
   );
 }

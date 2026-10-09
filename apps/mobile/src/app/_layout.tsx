@@ -1,11 +1,12 @@
 import { MonitoringForeground } from '../features/monitoring-foreground';
 import "../polyfills";
-import { Redirect, usePathname } from "expo-router";
+import { Redirect, router, usePathname } from "expo-router";
 import { Stack } from "expo-router/js-stack";
 import { StatusBar } from "expo-status-bar";
 import { Platform, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { SessionProvider, useSession } from "../data/session";
+import { AppTabBar } from "../features/app-tab-bar";
 import { LockGate } from "../features/lock";
 import { AutoPostAgent } from "../features/auto-post";
 import { InboxSync } from "../features/inbox-sync";
@@ -25,6 +26,11 @@ import { usePalette } from "../ui/theme";
 
 registerServiceWorker();
 installDiag();
+
+/** Sections opened from the tabs keep the bottom bar (Inversiones, Cuentas, Deudas…); forms and modals do not. */
+const SECTIONS = /^\/(investments|asset\/[^/]+|accounts|debts|goals|calendar|stats|recurring|safe-to-spend)(\/[^/]+)?$/;
+const TAB_PATHS: Record<string, string> = { index: "/", movements: "/movements", budget: "/budget", more: "/more" };
+const showsTabBar = (path: string) => SECTIONS.test(path) && !/\/(new|edit)$/.test(path);
 
 function Gate() {
   const session = useSession();
@@ -92,6 +98,8 @@ function Gate() {
       <ToastProvider>
         <AppRefreshProvider>
           <TourProvider>
+          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1 }}>
           <Stack
             screenOptions={{
               headerShown: false,
@@ -131,6 +139,9 @@ function Gate() {
               />
             ))}
           </Stack>
+          </View>
+          {showsTabBar(path) ? <AppTabBar active={null} tour={false} onSelect={(name) => router.navigate(TAB_PATHS[name] as never)} /> : null}
+          </View>
           </TourProvider>
         </AppRefreshProvider>
         <NotificationPopups />
