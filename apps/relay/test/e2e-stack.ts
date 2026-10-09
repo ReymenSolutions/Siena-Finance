@@ -30,6 +30,17 @@ const market: MarketDataProvider = {
   async getQuotes(symbols) {
     return symbols.filter((s) => PRICES[s]).map((s) => ({ symbol: s, price: PRICES[s]!.price, currency: PRICES[s]!.currency, asOf: new Date().toISOString(), name: PRICES[s]!.name, changePercent: 1.25, source: 'e2e' }));
   },
+  // A deterministic series per range so the chart screens can be checked in the browser.
+  async getChart(symbol, range) {
+    const info = PRICES[symbol];
+    if (!info) return null;
+    const count = { '1D': 78, '1W': 100, '1M': 120, '3M': 90, '1Y': 250, '5Y': 260 }[range];
+    const step = { '1D': 300, '1W': 900, '1M': 3600, '3M': 86_400, '1Y': 86_400, '5Y': 604_800 }[range];
+    const price = Number(info.price);
+    const end = Math.floor(Date.now() / 1000);
+    const points = Array.from({ length: count }, (_, i) => ({ t: end - (count - 1 - i) * step, c: Number((price * (0.9 + 0.1 * (i / count) + 0.03 * Math.sin(i / 6))).toFixed(2)) }));
+    return { symbol, currency: info.currency, range, points, price, previousClose: price * 0.99, stats: { open: price * 0.995, dayHigh: price * 1.01, dayLow: price * 0.98, previousClose: price * 0.99, yearHigh: price * 1.3, yearLow: price * 0.6, volume: 12_345_678, exchange: 'NASDAQ', name: info.name }, asOf: new Date().toISOString(), source: 'e2e' };
+  },
   async searchSymbol(q) {
     const t = q.toLowerCase();
     return Object.entries(PRICES)

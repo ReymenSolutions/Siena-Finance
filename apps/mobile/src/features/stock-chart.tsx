@@ -1,15 +1,16 @@
-import type { ChartRange, PriceChart } from '@siena/domain';
+import type { ChartPoint, ChartRange, PriceChart } from '@siena/domain';
 import { CHART_RANGES, CHART_GLOSSARY, guidedReading, technicals } from '@siena/domain';
 import type { ReadingPoint, Tone } from '@siena/domain';
 import { useEffect, useState } from 'react';
-import type { LayoutChangeEvent } from 'react-native';
 import { Pressable, View } from 'react-native';
-import Svg, { Defs, LinearGradient, Path, Stop } from 'react-native-svg';
 import { Card, Chip, ChipGroup, Divider, Row, Text } from '../ui/primitives';
 import { space, usePalette } from '../ui/theme';
+import { kv } from '../data/kv';
+import { PriceArea, pointLabel } from './price-area';
 import { isPaired, marketCall } from './shortcuts-relay';
 
 const RANGE_LABELS: Record<ChartRange, string> = { '1D': '1D', '1W': '1S', '1M': '1M', '3M': '3M', '1Y': '1A', '5Y': '5A' };
+const CHART_OPEN = 'siena.stock.chartOpen';
 type Tab = 'summary' | 'technicals' | 'guide';
 type Loaded = { readonly key: string; readonly chart: PriceChart | null };
 
@@ -63,39 +64,6 @@ function Guide({ loaded, reading }: { loaded: boolean; reading: ReturnType<typeo
 /** An answer from an older server (or an error body) has no series: treat it as «no chart». */
 const valid = (c: unknown): c is PriceChart => !!c && Array.isArray((c as PriceChart).points) && typeof (c as PriceChart).price === 'number' && !!(c as PriceChart).stats;
 
-/** Area chart of a price series. */
-function Area({ points, color, fill }: { points: readonly number[]; color: string; fill: string }) {
-  const [width, setWidth] = useState(0);
-  const height = 170;
-  const onLayout = (e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width);
-  let line = '';
-  let area = '';
-  if (width > 0 && points.length > 1) {
-    const min = Math.min(...points);
-    const max = Math.max(...points);
-    const span = max - min || 1;
-    const xy = points.map((p, i) => [(i / (points.length - 1)) * width, 6 + (1 - (p - min) / span) * (height - 12)] as const);
-    line = xy.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join(' ');
-    area = `${line} L${width} ${height} L0 ${height} Z`;
-  }
-  return (
-    <View onLayout={onLayout} style={{ height }}>
-      {width > 0 ? (
-        <Svg width={width} height={height}>
-          <Defs>
-            <LinearGradient id="stockFill" x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0" stopColor={fill} stopOpacity={0.35} />
-              <Stop offset="1" stopColor={fill} stopOpacity={0} />
-            </LinearGradient>
-          </Defs>
-          <Path d={area} fill="url(#stockFill)" />
-          <Path d={line} stroke={color} strokeWidth={2} fill="none" strokeLinejoin="round" />
-        </Svg>
-      ) : null}
-    </View>
-  );
-}
-
 /**
  * Price, day change, area chart with ranges and a Resumen/Técnicos table (GBM-style). Data comes from the Siena
  * server; when the device is not paired or the server has no chart, nothing is drawn.
@@ -107,6 +75,26 @@ export function StockChart({ symbol }: { symbol: string }) {
   const [paired, setPaired] = useState(false);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [year, setYear] = useState<PriceChart | null>(null);
+  const [scrub, setScrub] = useState<ChartPoint | null>(null);
+  // Show or hide the chart itself (the person's choice is remembered on this device).
+  const [showChart, setShowChart] = useState(() => {
+    try {
+      return kv.getItemSync(CHART_OPEN) !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const toggleChart = () => {
+    setShowChart((v) => {
+      try {
+        kv.setItemSync(CHART_OPEN, v ? '0' : '1');
+      } catch {
+        // Only a convenience: the choice still applies for this visit.
+      }
+      return !v;
+    });
+    setScrub(null);
+  };
   const key = `${symbol}:${range}`;
 
   useEffect(() => {
@@ -140,8 +128,10 @@ export function StockChart({ symbol }: { symbol: string }) {
   const chart = loaded?.key === key ? loaded.chart : null;
   if (loaded && loaded.key === key && !chart) return <Card><Text variant="label">Gráfica no disponible</Text><Text variant="caption" tone="muted">El servidor no pudo traer el historial de {symbol} ahora mismo. Se reintenta al volver a entrar.</Text></Card>;
   const closes = chart?.points.map((x) => x.c) ?? [];
-  const change = chart && chart.previousClose ? chart.price - chart.previousClose : chart && closes.length ? chart.price - closes[0]! : null;
-  const base = chart ? (chart.previousClose ?? closes[0] ?? 0) : 0;
+  // The day's change is against yesterday's close; longer ranges compare with where the range starts.
+  const base = chart ? (range === '1D' ? (chart.previousClose ?? closes[0] ?? 0) : (closes[0] ?? 0)) : 0;
+  const shown = scrub?.c ?? chart?.price ?? null;
+  const change = shown !== null && base ? shown - base : null;
   const ratio = change != null && base ? (change / base) * 100 : null;
   const up = (change ?? 0) >= 0;
   const color = up ? p.positive : p.negative;
@@ -175,15 +165,33 @@ export function StockChart({ symbol }: { symbol: string }) {
     <Card>
       <Row style={{ justifyContent: 'space-between', alignItems: 'flex-end' }}>
         <View>
-          <Text variant="title">{chart ? `${num(chart.price)} ${chart.currency}` : '—'}</Text>
-          {s?.name ? <Text variant="caption" tone="muted">{s.name}{s.exchange ? ` · ${s.exchange}` : ''}</Text> : null}
+          <Text variant="title">{shown !== null && chart ? `${num(shown)} ${chart.currency}` : '—'}</Text>
+          {scrub && chart ? <Text variant="caption" tone="muted">{pointLabel(scrub.t, range)}</Text> : s?.name ? <Text variant="caption" tone="muted">{s.name}{s.exchange ? ` · ${s.exchange}` : ''}</Text> : null}
         </View>
         {change != null ? <Text style={{ color }}>{`${up ? '+' : ''}${num(change)} (${pct(ratio)})`}</Text> : null}
       </Row>
-      {chart && closes.length > 1 ? <Area points={closes} color={color} fill={color} /> : <View style={{ height: 170 }} />}
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: showChart }} accessibilityLabel={showChart ? 'Ocultar la gráfica' : 'Mostrar la gráfica'} onPress={toggleChart} hitSlop={8}>
+        <Row style={{ justifyContent: 'space-between' }}>
+          <Text variant="label">Gráfica</Text>
+          <Text variant="caption" tone="accent">{showChart ? 'Ocultar ▲' : 'Mostrar ▼'}</Text>
+        </Row>
+      </Pressable>
+      {showChart ? (
+        <>
+      {chart && closes.length > 1 ? (
+        <>
+          <PriceArea points={chart.points} range={range} color={color} previousClose={chart.previousClose} onScrub={setScrub} />
+          <Row style={{ justifyContent: 'space-between' }}>
+            <Text variant="caption" tone="faint">{pointLabel(chart.points[0]!.t, range).split(',')[0]!.toUpperCase()}</Text>
+            <Text variant="caption" tone="faint">HOY</Text>
+          </Row>
+        </>
+      ) : <View style={{ height: 190 }} />}
       <ChipGroup>
         {CHART_RANGES.map((r) => <Chip key={r} label={RANGE_LABELS[r]} selected={range === r} onPress={() => setRange(r)} />)}
       </ChipGroup>
+        </>
+      ) : null}
       <ChipGroup>
         <Chip label="Resumen" selected={tab === 'summary'} onPress={() => setTab('summary')} />
         <Chip label="Técnicos" selected={tab === 'technicals'} onPress={() => setTab('technicals')} />
