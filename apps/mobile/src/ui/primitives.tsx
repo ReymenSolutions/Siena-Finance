@@ -234,7 +234,9 @@ export function Input(props: TextInputProps & { big?: boolean }) {
           paddingHorizontal: space.md,
           fontSize: big ? 40 : 16,
           fontWeight: big ? '700' : '400',
-          paddingVertical: big ? space.md : 0,
+          // Single line: centred by minHeight. Several lines start at the top, so they need their own padding.
+          paddingVertical: big || rest.multiline ? space.md : 0,
+          ...(rest.multiline ? { textAlignVertical: 'top' as const } : {}),
         },
         style,
       ]}
