@@ -1,11 +1,11 @@
-import { addMonths, endOfMonth, filterTransactions, investmentsToCsv, monthRange, startOfMonth, transactionsToCsv } from '@siena/domain';
+import { addMonths, endOfMonth, filterTransactions, investmentsToCsv, monthRange, startOfMonth, transactionsToCsv, workspaceToXlsx } from '@siena/domain';
 import type { DateRange } from '@siena/domain';
 import { useState } from 'react';
 import { errorMessage } from '../data/errors';
 import { useData, useReady } from '../data/session';
 import { today } from '../features/lookups';
 import { buildReportHtml } from '../features/pdf-report';
-import { shareTextFile } from '../features/share-file';
+import { shareBinaryFile, shareTextFile, XLSX_MIME } from '../features/share-file';
 import { sharePdf } from '../features/share-pdf';
 import { formatMonth } from '../data/format';
 import { useToast } from '../ui/feedback';
@@ -23,6 +23,7 @@ export default function Export() {
   const [error, setError] = useState<string | null>(null);
   const [pdfPeriod, setPdfPeriod] = useState<'month' | 'last' | 'year'>('month');
   const [pdfBusy, setPdfBusy] = useState(false);
+  const [xlsxBusy, setXlsxBusy] = useState(false);
   const { data } = useData((s) => s.services.finance.snapshot(s.ctx));
   if (!data) return <Screen back title="Exportar"><Loading /></Screen>;
   const from = range === 'month' ? startOfMonth(day) : range === '3m' ? startOfMonth(addMonths(day, -2)) : range === 'year' ? `${day.slice(0, 4)}-01-01` : undefined;
@@ -38,6 +39,30 @@ export default function Export() {
       toast({ message: 'Archivo generado' });
     } catch (e) {
       setError(errorMessage(e, 'No pudimos generar el archivo.'));
+    }
+  };
+
+  const makeXlsx = async () => {
+    setXlsxBusy(true);
+    setError(null);
+    try {
+      const label = { month: 'Este mes', '3m': 'Últimos 3 meses', year: `Año ${day.slice(0, 4)}`, all: 'Todo el historial' }[range];
+      const bytes = workspaceToXlsx({
+        snapshot: data,
+        baseCurrency: session.workspace.baseCurrency,
+        today: day,
+        from,
+        accountIds,
+        workspaceName: session.workspace.name,
+        displayName: session.user?.displayName ?? '',
+        periodLabel: label,
+      });
+      await shareBinaryFile(`siena-${day.replace(/-/g, '')}.xlsx`, bytes, XLSX_MIME);
+      toast({ message: 'Excel generado' });
+    } catch (e) {
+      setError(errorMessage(e, 'No pudimos generar el Excel.'));
+    } finally {
+      setXlsxBusy(false);
     }
   };
 
@@ -83,6 +108,11 @@ export default function Export() {
           ))}
         </ChipGroup>
       </Field>
+      <Card>
+        <Text variant="heading">Excel completo (.xlsx)</Text>
+        <Text tone="muted">Un libro con formato Siena: Resumen del periodo, Movimientos, Cuentas, Posiciones y Operaciones de inversión. Con filtros, encabezados fijos y montos con formato.</Text>
+        <Button icon="download" label="Exportar a Excel" busy={xlsxBusy} onPress={() => void makeXlsx()} />
+      </Card>
       <Card>
         <Text variant="heading">Movimientos (CSV)</Text>
         <Text tone="muted">{txs.length} movimientos con fecha, tipo, monto, cuenta, categoría, comercio, etiquetas y notas.</Text>
