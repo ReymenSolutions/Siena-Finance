@@ -12,7 +12,7 @@ if(process.env.NODE_ENV!=='test'||process.env.SIENA_CHAT_BROWSER_TEST!=='1')thro
 const store=new RelayStore(':memory:'),secretKey=randomBytes(32),at=new Date().toISOString(),deviceId=randomUUID(),deviceSecret=newSecret('sdk');
 store.insertUser({id:'browser-test',email:'browser@example.com',name:'Browser test',passwordHash:'unused',role:'MEMBER',personalSpace:'browser-space',at});store.insertDevice({id:deviceId,name:'Browser fixture',secretHash:hashSecret(deviceSecret),userId:'browser-test',at});
 const ai=new UnconfiguredAgentAIProvider(),domain={market:null,ai,model:null,dataOrigin:'LIVE_DATA' as const};
-const relay=createRelay({store,secretKey,allowHttp:true,agentEnabled:true,research:domain,portfolio:domain,thesis:domain,monitoring:domain,chat:{domain,fast:ai,reasoning:ai,turnsPerDay:20,reasoningPerDay:5,retentionDays:90}});
+const relay=createRelay({store,secretKey,allowHttp:true,agentEnabled:true,research:domain,portfolio:domain,advanced:domain,thesis:domain,monitoring:domain,chat:{domain,fast:ai,reasoning:ai,turnsPerDay:20,reasoningPerDay:5,retentionDays:90}});
 const root=resolve(process.cwd(),'apps/mobile/dist-web');let seeded=false;
 const server=createServer((req,res)=>{void(async()=>{
  if(req.url==='/__test/seed'&&req.method==='POST'){let body='';for await(const chunk of req){body+=String(chunk);if(body.length>8*1024*1024)throw new Error('Fixture too large');}const backup=parseBackup(body),rows=rowsFromBackup(backup,null);store.accountRowsPut('browser-test',rows.map(r=>({tbl:r.table,rowId:r.id,updatedAt:r.updatedAt,deleted:r.deleted,body:sealSecret(JSON.stringify(r.row),secretKey)})));seeded=true;res.writeHead(200,{'content-type':'application/json'});res.end('{"seeded":true}');return;}
