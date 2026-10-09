@@ -1,6 +1,7 @@
 import type { ErrorInfo, ReactNode } from 'react';
 import { Component } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
+import { reportClientError } from '../features/client-log';
 import { diag } from '../features/diag';
 
 /**
@@ -16,6 +17,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
+    reportClientError('boundary', error);
     diag('error al dibujar', `${error.name}: ${error.message} ${info.componentStack?.split('\n').slice(0, 3).join(' ') ?? ''}`);
   }
 

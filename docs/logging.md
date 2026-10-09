@@ -79,7 +79,25 @@ Triggers: `log_events` **no se puede actualizar** (solo escritura) y las líneas
 - Si el mantenimiento se queda «en curso» tras un reinicio, el candado caduca solo a los 10 min.
 - Migración / rollback: las tablas son nuevas (`IF NOT EXISTS`) y no modifican ninguna tabla existente; revertir = no usar el módulo (`DROP TABLE log_*` es seguro: nada depende de ellas).
 
-## 9. Pendientes conocidos
+## 9. API (solo administradores, salvo `client-log`)
+
+| Ruta | Para qué |
+|---|---|
+| `GET /api/auth/v1/logs?category=&severity=&q=&since=&request=&before=&limit=` | leer y filtrar |
+| `GET /logs/stats` | conteos, tamaño aproximado, retención, retenciones legales, última y próxima limpieza |
+| `GET /logs/runs` | historial del mantenimiento |
+| `POST /logs/maintenance {dryRun}` | limpieza manual (simulada por defecto) |
+| `PUT /logs/retention {category, days}` | cambiar la retención (no aplica a `AUDIT`) |
+| `POST /logs/holds`, `DELETE /logs/holds/:id` | retenciones legales |
+| `GET /logs/export?category=` | exportar (p. ej. auditoría) |
+| `POST /logs/audit-purge` | eliminación autorizada de auditoría (>365 días, confirmación escrita) |
+| `POST /api/auth/v1/client-log` | errores de la app; cualquier sesión, 30 por 10 min, redactado |
+
+## 10. Pruebas
+
+`apps/relay/test/logs.test.ts` (20 pruebas): redacción y log injection, seudónimos, inmutabilidad, búfer ante fallos de escritura, retención por categoría, simulación vs. ejecución, idempotencia, retenciones legales, protección de seguridad/auditoría, candado de concurrencia, fallo a mitad de la limpieza sin pérdida ni guardia abierta, lotes grandes, purga de auditoría, reabrir la base (migración/recuperación), Request ID, error inesperado con causa redactada y respuesta genérica, acceso solo de administradores (aislamiento), reportes de la app con límite. E2E del navegador: `apps/mobile/e2e/logs.mjs` (necesita el stack con `SIENA_E2E_ADMIN_PASSWORD`).
+
+## 11. Pendientes conocidos
 
 - La tabla legada `audit` no se rota (es pequeña y otras funciones la leen).
 - Particionamiento de PostgreSQL: diseñado, no implementado (§3).

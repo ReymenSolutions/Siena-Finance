@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import { reportClientError } from './client-log';
 
 /**
  * Web diagnostics: a short timeline of what Siena did on this device (start,
@@ -28,8 +29,14 @@ export function installDiag(): void {
   if (installed || Platform.OS !== 'web' || typeof window === 'undefined') return;
   installed = true;
   diag('página abierta', `${navigator.userAgent.slice(0, 120)} · aislada=${String(window.crossOriginIsolated)}`);
-  window.addEventListener('error', (e) => diag('error', e.error ?? e.message));
-  window.addEventListener('unhandledrejection', (e) => diag('promesa rechazada', e.reason));
+  window.addEventListener('error', (e) => {
+    diag('error', e.error ?? e.message);
+    reportClientError('error', e.error ?? e.message);
+  });
+  window.addEventListener('unhandledrejection', (e) => {
+    diag('promesa rechazada', e.reason);
+    reportClientError('unhandledrejection', e.reason);
+  });
   document.addEventListener('visibilitychange', () => diag(document.visibilityState === 'visible' ? 'visible' : 'en segundo plano'));
   window.addEventListener('pagehide', () => diag('cerrando página'));
 }

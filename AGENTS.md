@@ -9,6 +9,13 @@ paquete que tocaste (`pnpm --filter @siena/relay test`, etc.). Si tocas pantalla
 navegación o sincronización, prueba la PWA real (`apps/mobile`: `pnpm web:export`,
 `pnpm web:serve`, `node e2e/run.mjs <flujo>`).
 
+## Logs y errores
+
+Los errores del servidor y de la app llegan a `log_events` (relay) y se leen en Administración → Registros
+(«Copiar errores recientes» arma un resumen redactado). Diseño, retención y operación: `docs/logging.md`.
+Nunca registres contraseñas, tokens, prompts del agente ni datos financieros: usa `store.logs.record()` / `opLog()`,
+que redactan solos. Los logs no son datos del usuario y no tienen llaves foráneas hacia ellos.
+
 ## Errores que ya pasaron en producción — no repetirlos
 
 ### 1. Nunca rechazar ni filtrar datos personales por `workspaceId` (2026-10-09)

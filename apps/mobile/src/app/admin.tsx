@@ -152,6 +152,9 @@ export default function Admin() {
 
       <SectionTitle title="Estado del servidor" />
       <ServerStatusCard />
+      <Card>
+        <ListItem title="Registros" subtitle="Errores, API, agente IA, seguridad y auditoría; retención y limpieza automática" leading={<Icon name="doc" color={p.accentInk} />} onPress={() => router.push('/logs' as never)} />
+      </Card>
 
       <SectionTitle title="Siena+" />
       <Card>
