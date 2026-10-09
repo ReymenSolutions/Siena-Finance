@@ -1,3 +1,4 @@
+import { openSienaAgent } from '../../features/siena-agent';
 import { useState } from 'react';
 import { router } from 'expo-router';
 import { buildScoutReport,scoutRequestSchema,scoutReportSchema,SCOUT_CATEGORIES,SCOUT_LIMITS,SAVED_OPPORTUNITY_STATES,buildPortfolioReport,evaluatePortfolioRisk } from '@siena/domain';
@@ -67,7 +68,7 @@ export default function Opportunities(){
     {c.AIAnalysis?<><Text>AI {c.aiOrigin}: hipótesis, no recomendación</Text>{[c.AIAnalysis.opportunitySummary,c.AIAnalysis.whyNow,c.AIAnalysis.bullCase,c.AIAnalysis.bearCase,c.AIAnalysis.fitWithStrategy,...c.AIAnalysis.catalysts,...c.AIAnalysis.risks,...c.AIAnalysis.invalidationIdeas].map((v,i)=><Text key={i}>{v}</Text>)}</>:<Text>AI: {c.aiState}. Confidence unavailable.</Text>}
     <Button label="Crear alerta" onPress={()=>router.push({pathname:'/investment/monitoring/edit',params:{assetId:c.assetId,...(accounts[0]?{accountId:accounts[0]}:{}),...(data.saved.find(s=>s.assetId===c.assetId&&s.category===c.category)?{savedId:data.saved.find(s=>s.assetId===c.assetId&&s.category===c.category)!.id}:{})}})}/>
     <ChipGroup>{SAVED_OPPORTUNITY_STATES.map(state=><Chip key={state} label={state} selected={data.saved.some(s=>s.assetId===c.assetId&&s.category===c.category&&s.state===state)} onPress={()=>void save(c,state)}/>)}</ChipGroup>
-    <Button label="Asset Research" onPress={()=>router.push({pathname:'/investment/research/[assetId]',params:{assetId:c.assetId,accounts:JSON.stringify(accounts)}})}/><Button label="Investment Thesis" onPress={()=>router.push('/investment/thesis')}/>
+    <Button label="Ask Siena" disabled={!session.account} onPress={()=>openSienaAgent({source:"OPPORTUNITY",mode:"OPPORTUNITIES",workspaceId:session.workspace.id,assetId:c.assetId,opportunityId:c.opportunityId,opportunityRunId:report!.id,accountIds:accounts})}/><Button label="Asset Research" onPress={()=>router.push({pathname:'/investment/research/[assetId]',params:{assetId:c.assetId,accounts:JSON.stringify(accounts)}})}/><Button label="Investment Thesis" onPress={()=>router.push('/investment/thesis')}/>
     {c.actionability==='ELIGIBLE_FOR_PROPOSAL'&&session.account?accounts.map(id=><Button key={id} label={`Validar propuesta · ${brokers.find(b=>b.id===id)?.name??id}`} onPress={()=>void validateProposal(c,id)}/>):<Text>Crear propuesta bloqueado: requiere Research suficiente y Portfolio/Risk/Decision vigente.</Text>}
    </Card>)}
    {handoff?<Button label="Confirmar Crear propuesta" disabled={!current} busy={busy} onPress={()=>{setBusy(true);void createScoutProposal(report,handoff).then(()=>{setNotice('Propuesta de intención creada; ninguna operación ejecutada.');setHandoff(null);}).catch(e=>setError(errorMessage(e))).finally(()=>setBusy(false));}}/>:null}

@@ -1,3 +1,4 @@
+import { openSienaAgent } from '../features/siena-agent';
 import type { HoldingRow as Holding, InvestmentTransaction, PortfolioSummary } from '@siena/domain';
 import { ASSET_TYPE_LABELS, formatMinor } from '@siena/domain';
 import { router } from 'expo-router';
@@ -37,7 +38,7 @@ export default function Investments() {
   const last = market.result?.at ?? lastMarketRefresh();
   const [openTx, setOpenTx] = useState<InvestmentTransaction | null>(null);
 
-  if (!data) return <Screen back title="Inversiones"><Loading /></Screen>;
+  if (!data) return <Screen back title="Inversiones">{session.workspace.kind === "PERSONAL" ? <Button label="Ask Siena" onPress={()=>openSienaAgent({source:"INVESTMENTS",workspaceId:session.workspace.id})}/> : null}<Loading /></Screen>;
   // Stable colour per asset (order it was added), shared by the donut and the rows.
   const order = [...data.snapshot.assets].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((a) => a.id as string);
   const palette = categoricalColors(p);
@@ -45,7 +46,7 @@ export default function Investments() {
   const activity = [...data.snapshot.investmentTransactions].sort((a, b) => b.occurredOn.localeCompare(a.occurredOn) || b.occurredAt.localeCompare(a.occurredAt)).slice(0, 15);
 
   return (
-    <Screen back title="Inversiones">
+    <Screen back title="Inversiones">{session.workspace.kind === "PERSONAL" ? <Button label="Ask Siena" onPress={()=>openSienaAgent({source:"INVESTMENTS",workspaceId:session.workspace.id})}/> : null}
       {session.workspace.kind === 'PERSONAL' ? <Button kind="secondary" label="Intelligence" onPress={() => router.push('/investment/intelligence')} /> : null}
       <Row gap={space.sm}>
         <Button label="Comprar" icon="plus" onPress={() => router.push('/investment/buy')} style={{ flex: 1 }} />

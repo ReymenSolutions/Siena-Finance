@@ -1,3 +1,4 @@
+import { openSienaAgent } from '../../../features/siena-agent';
 import type { ResearchReport, ResearchSectionMeta } from '@siena/domain';
 import { brokerageSelectionSchema, minorUnitExponent } from '@siena/domain';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -66,7 +67,7 @@ export default function AssetResearch() {
   const metricLabels: Record<string, string> = { revenue: 'Ingresos', eps: 'EPS', freeCashFlow: 'Flujo de caja libre', debt: 'Deuda', cash: 'Caja', grossMarginPct: 'Margen bruto (%)', operatingMarginPct: 'Margen operativo (%)', netMarginPct: 'Margen neto (%)', debtEbitda: 'Deuda / EBITDA', pe: 'P/E', forwardPe: 'Forward P/E', ps: 'P/S', evEbitda: 'EV / EBITDA', roePct: 'ROE (%)', roicPct: 'ROIC (%)', revenueGrowthYoYPct: 'Crecimiento ingresos anual (%)', epsGrowthYoYPct: 'Crecimiento EPS anual (%)', revenueGrowthQoQPct: 'Crecimiento ingresos trimestral (%)', epsGrowthQoQPct: 'Crecimiento EPS trimestral (%)', revenueAccelerationPp: 'Aceleración ingresos (puntos)', peg: 'PEG' };
   const displayMetric = (value: number | null) => value === null ? 'No disponible' : value.toFixed(2);
 
-  return <Screen back title={`${asset.symbol} · Research`}>
+  return <Screen back title={`${asset.symbol} · Research`}><Button label="Ask Siena" onPress={()=>openSienaAgent({source:"RESEARCH",mode:"ASSET_RESEARCH",workspaceId:session.workspace.id,assetId,accountIds:local.selection.accountIds})}/>
     <Button label="Crear alerta" onPress={()=>router.push({pathname:'/investment/monitoring/edit',params:{assetId}})}/>
     <Button label="Crear Investment Thesis" onPress={()=>router.push({pathname:"/investment/thesis/edit",params:{assetId}})}/>
     {local.theses.map((t)=><Button key={t.id} label={`Tesis ${t.thesisDetails?.content.lifecycleStatus??t.status}`} onPress={()=>router.push({pathname:"/investment/thesis/[thesisId]",params:{thesisId:t.id}})}/>)}

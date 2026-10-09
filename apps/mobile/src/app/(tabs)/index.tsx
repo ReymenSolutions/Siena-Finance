@@ -15,7 +15,7 @@ import { TourTarget, useTour } from '../../features/tour';
 import { TransactionRow } from '../../features/rows';
 import type { IconName } from '../../ui/Icon';
 import { Icon } from '../../ui/Icon';
-import { SienaLogo } from '../../ui/Logo';
+import { SienaAgentLauncher } from '../../ui/SienaAgentLauncher';
 import { Amount } from '../../ui/money';
 import { Banner, Card, Divider, EmptyState, IconButton, ListItem, Loading, Row, Screen, SectionTitle, Text } from '../../ui/primitives';
 import { space, usePalette } from '../../ui/theme';
@@ -85,7 +85,7 @@ export default function Home() {
     <Screen>
       <Row style={{ justifyContent: 'space-between', paddingTop: space.sm }}>
         <Row gap={space.md} style={{ flex: 1 }}>
-          <SienaLogo size={44} />
+          <SienaAgentLauncher />
           <View style={{ flex: 1 }}>
             <Text variant="caption" tone="muted">{greeting(new Date())}</Text>
             {/* The server's administrators see their name in the theme's accent: in light, the green of amounts like Seguro para gastar; in dark, the accent lime. */}
