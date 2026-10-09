@@ -1,3 +1,6 @@
+import { ChatStore } from './agent/chat-store';
+import { AdvancedStore } from './agent/advanced-store';
+import { MonitoringStore } from './agent/monitoring-store';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -325,6 +328,27 @@ CREATE TABLE IF NOT EXISTS feedback (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS feedback_created ON feedback (created_at);
+CREATE TABLE IF NOT EXISTS agent_runs (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  body TEXT NOT NULL,
+  UNIQUE (user_id, id)
+);
+CREATE INDEX IF NOT EXISTS agent_runs_owner_date ON agent_runs (user_id, created_at);
+CREATE TABLE IF NOT EXISTS agent_proposals (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  run_id TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','ACCEPTED','REJECTED','EXPIRED','SUPERSEDED')),
+  created_at TEXT NOT NULL, expires_at TEXT NOT NULL, decision_at TEXT,
+  body TEXT NOT NULL,
+  FOREIGN KEY (user_id, run_id) REFERENCES agent_runs (user_id, id),
+  UNIQUE (user_id, idempotency_key)
+);
+CREATE INDEX IF NOT EXISTS agent_proposals_owner_status ON agent_proposals (user_id, status, created_at);
+CREATE INDEX IF NOT EXISTS agent_proposals_expiry ON agent_proposals (user_id, expires_at);
 CREATE TABLE IF NOT EXISTS server_settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL,
@@ -377,7 +401,7 @@ export interface IntegrationRow {
 export const FEEDBACK_IMAGE_DONE_DAYS = 7;
 export const FEEDBACK_IMAGE_MAX_DAYS = 90;
 
-export type RelayAuditAction =
+export type RelayAuditAction = 'ADVANCED_NAV_CAPTURE'|'ADVANCED_EXECUTION_LINK_CONFIRMED'|'ADVANCED_DAILY_NAV_OPT_IN'|'CHAT_ACTION_ACCEPTED'|'CHAT_ACTION_REJECTED'|'CHAT_CONVERSATION_DELETED'| 'MONITORING_RULE_COMMITTED'|'MONITORING_TRIGGERED'|'MONITORING_RESOLVED'|'MONITORING_TRIGGERED_AGAIN'|'MONITORING_DEDUPED'|'MONITORING_SUPPRESSED'|'MONITORING_DELIVERY_ATTEMPT'|'MONITORING_USER_ACTION'|'MONITORING_EXPLICIT_INTERPRETATION' | 'THESIS_REVISION_CONFIRMED' | 'THESIS_SUGGESTION_DECIDED' | 'THESIS_ASSOCIATED'
   | 'DEVICE_PAIRED'
   | 'SHORTCUT_CONNECTED'
   | 'SHORTCUT_TOKEN_CREATED'
@@ -590,6 +614,9 @@ export interface VaultRow {
 
 export class RelayStore {
   private readonly db: DatabaseSync;
+  readonly monitoring: MonitoringStore;
+  readonly chat: ChatStore;
+  readonly advanced: AdvancedStore;
 
   constructor(path = ':memory:') {
     this.db = new DatabaseSync(path);
@@ -598,6 +625,9 @@ export class RelayStore {
     this.db.exec(SCHEMA);
     this.migrateSubscriptions();
     this.migrateSubscriptionSources();
+    this.monitoring = new MonitoringStore(this.db);
+    this.chat = new ChatStore(this.db);
+    this.advanced = new AdvancedStore(this.db);
   }
 
   /** Relay databases created before shared spaces. */
@@ -1010,6 +1040,36 @@ export class RelayStore {
     return (this.db.prepare('SELECT value FROM server_settings WHERE key = ?').get(key) as { value: string } | undefined)?.value ?? null;
   }
 
+  /** Scout rolling counters: atomic, persistent, failed dispatches count; no pricing inference. */
+  reserveScoutBudget(owner:string,kind:'screen'|'ai'|'fmp',at:number,count=1):boolean {
+    const limit=kind==='screen'?10:kind==='ai'?2:20;
+    if(!Number.isInteger(count)||count<1||count>limit||!Number.isFinite(at))return false;
+    const key=`scout.budget.${owner}.${kind}`;
+    this.db.exec('BEGIN IMMEDIATE');
+    try {const raw:unknown=JSON.parse(this.setting(key)??'[]');if(!Array.isArray(raw)||raw.some(n=>typeof n!=='number'||!Number.isFinite(n)))throw new Error('Invalid budget');const times=(raw as number[]).filter(n=>n>at-86400000);const allowed=!times.some(n=>n>at)&&times.length+count<=limit;if(allowed){times.push(...Array.from({length:count},()=>at));this.setSetting(key,JSON.stringify(times),new Date(at).toISOString());}this.db.exec('COMMIT');return allowed;}catch{this.db.exec('ROLLBACK');return false;}
+  }
+
+  /** Reserve before dispatch, including failed requests. Shared by processes/restarts using this DB.
+   * A rolling 24h cap avoids guessing the upstream quota reset timezone.
+   */
+  reserveMarketCall(key: string, limit: number, at: number): boolean {
+    if (!key.startsWith('market.fmp.basic.') || !Number.isInteger(limit) || limit < 1 || limit > 250 || !Number.isFinite(at)) return false;
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const raw: unknown = JSON.parse(this.setting(key) ?? '[]');
+      if (!Array.isArray(raw) || raw.some((n: unknown) => typeof n !== 'number' || !Number.isFinite(n))) throw new Error('Invalid market quota');
+      const times = (raw as number[]).filter((n) => n > at - 86_400_000);
+      // Clock rollback also fails closed, rather than resetting quota early.
+      const allowed = !times.some((n) => n > at) && times.length < limit;
+      if (allowed) { times.push(at); this.setSetting(key, JSON.stringify(times), new Date(at).toISOString()); }
+      this.db.exec('COMMIT');
+      return allowed;
+    } catch {
+      this.db.exec('ROLLBACK');
+      return false;
+    }
+  }
+
   setSetting(key: string, value: string | null, at: string): void {
     if (value === null) this.db.prepare('DELETE FROM server_settings WHERE key = ?').run(key);
     else this.db.prepare('INSERT INTO server_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at').run(key, value, at);
@@ -1272,9 +1332,13 @@ export class RelayStore {
   accountRowsPut(
     userId: string,
     rows: readonly { tbl: string; rowId: string; updatedAt: string; deleted: boolean; body: string }[],
+    thesisGuard?: () => void,
+    afterThesisWrite?: () => void,
   ): { accepted: number; unchanged: number; keptNewer: number; cursor: number } {
-    this.db.exec('BEGIN IMMEDIATE');
+    const nested = this.chat.inTransaction || this.db.isTransaction === true;
+    this.db.exec(nested ? 'SAVEPOINT account_rows' : 'BEGIN IMMEDIATE');
     try {
+      thesisGuard?.();
       let seq = (this.db.prepare('SELECT seq FROM account_seq WHERE user_id = ?').get(userId) as { seq: number } | undefined)?.seq ?? 0;
       const current = this.db.prepare('SELECT updated_at FROM account_rows WHERE user_id = ? AND tbl = ? AND row_id = ?');
       const upsert = this.db.prepare(
@@ -1286,11 +1350,11 @@ export class RelayStore {
       let keptNewer = 0;
       for (const r of rows) {
         const here = current.get(userId, r.tbl, r.rowId) as { updated_at: string } | undefined;
-        if (here && here.updated_at > r.updatedAt) {
+        if (!thesisGuard && here && here.updated_at > r.updatedAt) {
           keptNewer++;
           continue;
         }
-        if (here && here.updated_at === r.updatedAt) {
+        if (!thesisGuard && here && here.updated_at === r.updatedAt) {
           unchanged++;
           continue;
         }
@@ -1299,10 +1363,14 @@ export class RelayStore {
         accepted++;
       }
       this.db.prepare('INSERT INTO account_seq (user_id, seq) VALUES (?, ?) ON CONFLICT (user_id) DO UPDATE SET seq = excluded.seq').run(userId, seq);
-      this.db.exec('COMMIT');
+      afterThesisWrite?.();
+      const relevant=rows.filter(r=>['accounts','assets','transactions','investmentTransactions','priceSnapshots','exchangeRates','investmentStrategies','investmentTheses','investmentRiskPolicies','savedOpportunities'].includes(r.tbl));
+      if(relevant.length){const at=relevant.map(r=>r.updatedAt).sort().at(-1)!;const due=new Date(Date.parse(at)+2500).toISOString();this.db.prepare('UPDATE monitoring_jobs SET next_due_at=MIN(next_due_at,?) WHERE owner=?').run(due,userId);}
+
+      this.db.exec(nested ? 'RELEASE account_rows' : 'COMMIT');
       return { accepted, unchanged, keptNewer, cursor: seq };
     } catch (error) {
-      this.db.exec('ROLLBACK');
+      this.db.exec(nested ? 'ROLLBACK TO account_rows; RELEASE account_rows' : 'ROLLBACK');
       throw error;
     }
   }
@@ -1312,6 +1380,10 @@ export class RelayStore {
     return this.db
       .prepare('SELECT tbl, row_id, updated_at, deleted, seq, body FROM account_rows WHERE user_id = ? AND seq > ? ORDER BY seq LIMIT ?')
       .all(userId, since, limit) as { tbl: string; row_id: string; updated_at: string; deleted: number; seq: number; body: string }[];
+  }
+
+  accountRowsForTable(userId:string,table:string):{body:string;deleted:number}[]{
+    return this.db.prepare('SELECT body, deleted FROM account_rows WHERE user_id = ? AND tbl = ? ORDER BY seq').all(userId,table) as {body:string;deleted:number}[];
   }
 
   /** How much one account has stored (to tell a new device and to verify a migration). */
@@ -1346,14 +1418,86 @@ export class RelayStore {
       this.db.prepare(`UPDATE integrations SET revoked_at = COALESCE(revoked_at, ?) WHERE device_id IN (${mine})`).run(at, userId);
       const devices = Number(this.db.prepare('UPDATE devices SET revoked_at = ?, push_token = NULL WHERE space_id IS NULL AND user_id IS ? AND revoked_at IS NULL').run(at, userId).changes);
       // The account's synced data (its personal records on the server).
+      if(userId){this.monitoring.erase(userId);this.chat.erase(userId);this.advanced.erase(userId);}
       const rows = userId === null ? 0 : Number(this.db.prepare('DELETE FROM account_rows WHERE user_id = ?').run(userId).changes);
       if (userId !== null) this.db.prepare('DELETE FROM account_seq WHERE user_id = ?').run(userId);
+      if (userId !== null) {
+        this.db.prepare('DELETE FROM agent_proposals WHERE user_id = ?').run(userId);
+        this.db.prepare('DELETE FROM agent_runs WHERE user_id = ?').run(userId);
+        this.db.prepare('DELETE FROM server_settings WHERE substr(key,1,?) = ?').run(`thesis.decision.${userId}.`.length, `thesis.decision.${userId}.`);
+        for(const prefix of [`scout.budget.${userId}.`,`scout.request.${userId}.`,`scout.cache.${userId}.`,`scout.inference.${userId}.`])this.db.prepare('DELETE FROM server_settings WHERE substr(key,1,?)=?').run(prefix.length,prefix);
+      }
       this.db.exec('COMMIT');
       return { vaults, spaces: owned.length, devices, rows };
     } catch (error) {
       this.db.exec('ROLLBACK');
       throw error;
     }
+  }
+
+  /** Internal server evidence only; public routes never accept these payloads from clients. */
+  accountRow(userId: string, table: string, id: string): { body: string; deleted: number } | undefined {
+    return this.db.prepare('SELECT body, deleted FROM account_rows WHERE user_id = ? AND tbl = ? AND row_id = ?').get(userId, table, id) as { body: string; deleted: number } | undefined;
+  }
+
+  /** Consistent bounded current ledger; cursor is not a historical reconstruction API. */
+  accountPortfolioSnapshot(userId: string): { cursor: number; rows: { tbl: string; row_id: string; body: string; deleted: number }[] } {
+    this.db.exec('BEGIN');
+    try {
+      const cursor = Number((this.db.prepare('SELECT MAX(seq) AS cursor FROM account_rows WHERE user_id = ?').get(userId) as { cursor: number | null }).cursor ?? 0);
+      const rows = this.db.prepare("SELECT tbl, row_id, body, deleted FROM account_rows WHERE user_id = ? AND tbl IN ('accounts','assets','transactions','investmentTransactions','priceSnapshots','exchangeRates','investmentStrategies','investmentTheses','investmentRiskPolicies','profile') ORDER BY seq LIMIT 10001").all(userId) as { tbl: string; row_id: string; body: string; deleted: number }[];
+      if (rows.length > 10000) throw new Error('Portfolio ledger exceeds bounded snapshot; no truncated analytics');
+      this.db.exec('COMMIT'); return { cursor, rows };
+    } catch (error) { this.db.exec('ROLLBACK'); throw error; }
+  }
+  accountLedgerCursor(userId: string): number {
+    return Number((this.db.prepare('SELECT MAX(seq) AS cursor FROM account_rows WHERE user_id = ?').get(userId) as { cursor: number | null }).cursor ?? 0);
+  }
+
+  accountAssets(userId: string): { row_id: string; body: string }[] {
+    return this.db.prepare("SELECT row_id, body FROM account_rows WHERE user_id = ? AND tbl = 'assets'").all(userId) as { row_id: string; body: string }[];
+  }
+
+  insertAgentRun(userId: string, id: string, at: string, body: string): void {
+    this.db.prepare('INSERT INTO agent_runs (id, user_id, created_at, body) VALUES (?, ?, ?, ?)').run(id, userId, at, body);
+  }
+  /** Bounded personal reference reads; owner is supplied by authenticated relay context. */
+  accountResearchRows(userId: string, table: 'investmentStrategies' | 'investmentTheses'): { row_id: string; body: string }[] {
+    return this.db.prepare('SELECT row_id, body FROM account_rows WHERE user_id = ? AND tbl = ? AND deleted = 0 ORDER BY seq DESC LIMIT 501').all(userId, table) as { row_id: string; body: string }[];
+  }
+  agentRecentRuns(userId: string): { body: string }[] {
+    return this.db.prepare('SELECT body FROM agent_runs WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 100').all(userId) as { body: string }[];
+  }
+  agentRowsForScout(userId:string,_assetIds:readonly string[],_thematicIds:readonly string[]):{body:string}[]{
+    const rows=this.db.prepare('SELECT body FROM agent_runs WHERE user_id=? ORDER BY created_at DESC,id DESC LIMIT 5001').all(userId) as {body:string}[];
+    if(rows.length>5000)throw new Error('Scout evidence lookup bound exceeded; narrow/paginate history');return rows;
+  }
+  claimScoutAction(key:string,value:string,at:string):boolean {
+    return Number(this.db.prepare('INSERT OR IGNORE INTO server_settings(key,value,updated_at) VALUES(?,?,?)').run(key,value,at).changes)===1;
+  }
+  claimScoutInference(key:string,at:string):boolean {
+    // SQLite serializes claims across processes; crash/failure does not repeat a fresh inference.
+    const cutoff=new Date(Date.parse(at)-15*60000).toISOString();
+    return Number(this.db.prepare(`INSERT INTO server_settings(key,value,updated_at) VALUES(?,'claimed',?)
+      ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at WHERE server_settings.updated_at<?`).run(key,at,cutoff).changes)===1;
+  }
+  agentRun(userId: string, id: string): { body: string } | undefined {
+    return this.db.prepare('SELECT body FROM agent_runs WHERE user_id = ? AND id = ?').get(userId, id) as { body: string } | undefined;
+  }
+  insertAgentProposal(userId: string, id: string, runId: string, key: string, at: string, expires: string, body: string): void {
+    this.db.prepare('INSERT INTO agent_proposals (id, user_id, run_id, idempotency_key, created_at, expires_at, body) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, userId, runId, key, at, expires, body);
+  }
+  agentProposal(userId: string, id: string): { body: string } | undefined {
+    return this.db.prepare('SELECT body FROM agent_proposals WHERE user_id = ? AND id = ?').get(userId, id) as { body: string } | undefined;
+  }
+  agentProposalByKey(userId: string, key: string): { body: string } | undefined {
+    return this.db.prepare('SELECT body FROM agent_proposals WHERE user_id = ? AND idempotency_key = ?').get(userId, key) as { body: string } | undefined;
+  }
+  agentProposals(userId: string): { body: string }[] {
+    return this.db.prepare('SELECT body FROM agent_proposals WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 50').all(userId) as { body: string }[];
+  }
+  decideAgentProposal(userId: string, id: string, status: 'ACCEPTED' | 'REJECTED', at: string, body: string): boolean {
+    return Number(this.db.prepare("UPDATE agent_proposals SET status = ?, decision_at = ?, body = ? WHERE user_id = ? AND id = ? AND status = 'PENDING'").run(status, at, body, userId, id).changes) === 1;
   }
 
   /** Security-relevant events after `afterId` (no payloads, no secrets). */

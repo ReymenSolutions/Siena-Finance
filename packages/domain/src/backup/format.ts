@@ -1,4 +1,11 @@
+import { monitoringRuleSchema, type MonitoringRule } from '../investments/intelligence/monitoring-schemas';
+import { savedOpportunitySchema,type SavedOpportunity } from '../investments/intelligence/scout-schemas';
+import { thesisRevisionSchema } from '../investments/intelligence/thesis-schemas';
+import type { InvestmentThesisRevision } from '../investments/intelligence/thesis-schemas';
+import { investmentRiskPolicySchema } from '../investments/intelligence/portfolio-schemas';
+import type { InvestmentRiskPolicy } from '../investments/intelligence/portfolio-schemas';
 import { z } from 'zod';
+import { assetIdentitySchema } from '../investments/identity';
 import { ACCOUNT_PURPOSES, ACCOUNT_TYPES, TRANSACTION_SOURCES, TRANSACTION_TYPES } from '../ledger/model';
 import type { Account, Category, Tag, Transaction } from '../ledger/model';
 import type { Budget } from '../budgets/model';
@@ -7,6 +14,8 @@ import type { RecurringRule } from '../recurring/model';
 import type { ExchangeRate, WorkspaceSettings } from '../settings/model';
 import type { Asset, InvestmentTransaction, PriceSnapshot } from '../investments/model';
 import { ASSET_TYPES, INVESTMENT_TRANSACTION_TYPES } from '../investments/model';
+import type { InvestmentPositionStrategy, InvestmentThesis } from '../investments/intelligence/model';
+import { investmentStrategyRowSchema, investmentThesisRowSchema } from '../investments/intelligence/schemas';
 import type { MerchantRule, ShortcutIntegration, TransactionImport } from '../imports/model';
 import { IMPORT_STATUSES, PAYMENT_METHODS } from '../imports/model';
 import type { Notification } from '../notifications/model';
@@ -34,6 +43,12 @@ export interface BackupData {
   readonly assets: Asset[];
   readonly investmentTransactions: InvestmentTransaction[];
   readonly priceSnapshots: PriceSnapshot[];
+  readonly investmentStrategies: InvestmentPositionStrategy[];
+  readonly monitoringRules: MonitoringRule[];
+  readonly savedOpportunities: SavedOpportunity[];
+  readonly investmentRiskPolicies: InvestmentRiskPolicy[];
+  readonly investmentThesisRevisions: InvestmentThesisRevision[];
+  readonly investmentTheses: InvestmentThesis[];
   /** Notification history (added after v1 shipped; optional in older files). */
   readonly notifications: Notification[];
   /** Merchant learning and Shortcut import provenance (optional in older files). */
@@ -188,6 +203,7 @@ const rateSchema = z.object({
   currency,
   rate: z.string().regex(/^\d+(\.\d{1,8})?$/),
   effectiveOn: localDate,
+  baseCurrency: currency.nullable().optional(),
   source: z.enum(['MANUAL', 'PROVIDER']),
 });
 const assetSchema = z.object({
@@ -199,6 +215,7 @@ const assetSchema = z.object({
   exchange: text(20),
   isin: text(20),
   isFavorite: z.boolean(),
+  identity: assetIdentitySchema.nullable().default(null),
 });
 const investmentSchema = z.object({
   ...owned,
@@ -316,6 +333,12 @@ const backupSchema = z.object({
     assets: z.array(assetSchema),
     investmentTransactions: z.array(investmentSchema),
     priceSnapshots: z.array(snapshotSchema),
+    investmentStrategies: z.array(investmentStrategyRowSchema).default([]),
+    monitoringRules: z.array(monitoringRuleSchema).default([]),
+    savedOpportunities: z.array(savedOpportunitySchema).default([]),
+    investmentRiskPolicies: z.array(investmentRiskPolicySchema).default([]),
+    investmentThesisRevisions: z.array(thesisRevisionSchema).default([]),
+    investmentTheses: z.array(investmentThesisRowSchema).default([]),
     notifications: z.array(notificationSchema).default([]),
     merchantRules: z.array(merchantRuleSchema).default([]),
     transactionImports: z.array(importSchema).default([]),
@@ -375,6 +398,12 @@ export const BACKUP_ROW_SCHEMAS = {
   assets: assetSchema,
   investmentTransactions: investmentSchema,
   priceSnapshots: snapshotSchema,
+  investmentStrategies: investmentStrategyRowSchema,
+  monitoringRules: monitoringRuleSchema,
+  savedOpportunities: savedOpportunitySchema,
+  investmentRiskPolicies: investmentRiskPolicySchema,
+  investmentThesisRevisions: thesisRevisionSchema,
+  investmentTheses: investmentThesisRowSchema,
   notifications: notificationSchema,
   merchantRules: merchantRuleSchema,
   transactionImports: importSchema,

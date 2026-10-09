@@ -1,5 +1,9 @@
+import { agentWorkspaceBody, rememberAgentWorkspace } from './agent-workspace';
+import { fromWire, projectThesisContent } from '@siena/domain';
+import type { InvestmentThesis, InvestmentThesisRevision } from '@siena/domain';
+import { agentCall } from './shortcuts-relay';
 import type { AccessContext, AccountRow, Backup, SienaServices, User, Workspace } from '@siena/domain';
-import { authorize, backupFromRows, createServices, rowsFromBackup, systemClock, uuidv7Generator } from '@siena/domain';
+import { ACCOUNT_INTELLIGENCE_CAPABILITY, ACCOUNT_INTELLIGENCE_TABLES, authorize, backupFromRows, createServices, rowsFromBackup, systemClock, uuidv7Generator } from '@siena/domain';
 import { flushLocalCopies, openSnapshot, readKvSnapshot } from '../data/db';
 import { kv as Storage } from '../data/kv';
 import type { FrequentPrefs } from '../data/frequents';
@@ -28,6 +32,7 @@ import { dataCall, RelayError } from './shortcuts-relay';
 const KEY = {
   linked: 'siena.account.linked',
   cursor: 'siena.account.cursor',
+  capability: 'siena.account.capability',
   pushedAt: 'siena.account.pushedAt',
   lastSyncAt: 'siena.account.lastSyncAt',
   /** Set after recovering the previous version's data with the person's OK: save it to the account without asking again. */
@@ -43,6 +48,8 @@ export interface SyncSession {
 }
 
 export interface ServerStatus {
+  readonly supportedTables?: readonly string[];
+  readonly supportedCapabilities?: readonly string[];
   readonly rows: number;
   readonly cursor: number;
   readonly tables: Record<string, number>;
@@ -113,7 +120,7 @@ async function pullSince(since: number): Promise<{ rows: AccountRow[]; cursor: n
   const rows: AccountRow[] = [];
   let cursor = since;
   for (;;) {
-    const page = await dataCall<{ rows: AccountRow[]; cursor: number; more: boolean }>(`/rows?since=${cursor}`);
+    const page = await dataCall<{ rows: AccountRow[]; cursor: number; more: boolean }>(`/rows?since=${cursor}&capability=${ACCOUNT_INTELLIGENCE_CAPABILITY}`);
     rows.push(...page.rows);
     cursor = page.cursor;
     if (!page.more) return { rows, cursor };
@@ -121,9 +128,29 @@ async function pullSince(since: number): Promise<{ rows: AccountRow[]; cursor: n
 }
 
 async function push(rows: readonly AccountRow[]): Promise<void> {
-  for (let i = 0; i < rows.length; i += CHUNK) {
-    await dataCall('/rows', { method: 'POST', body: { rows: rows.slice(i, i + CHUNK) } });
+  rows=agentWorkspaceBody(rows);
+  const identity = rows.some((r) => r.table === 'assets' && !!(r.row as { identity?: unknown }).identity);
+  if (identity || rows.some((r) => ACCOUNT_INTELLIGENCE_TABLES.includes(r.table))) {
+    const status = await serverStatus();
+    if (identity && !status.supportedCapabilities?.includes(ACCOUNT_INTELLIGENCE_CAPABILITY)) throw new RelayError(426, 'Actualiza el servidor para sincronizar identidad de activos. Los datos siguen guardados aquí.');
+    if (!ACCOUNT_INTELLIGENCE_TABLES.every((t) => status.supportedTables?.includes(t))) throw new RelayError(426, 'Actualiza el servidor para sincronizar estrategias y tesis. Los datos siguen guardados aquí.');
   }
+  const managed = rows.filter((r)=>r.table==='investmentTheses' && !!(r.row as {thesisDetails?:unknown}).thesisDetails);
+  const revisions=rows.filter((r)=>r.table==='investmentThesisRevisions').map((r)=>fromWire(r.row) as InvestmentThesisRevision).sort((a,b)=>a.revisionNumber-b.revisionNumber);
+  const monitoring=rows.filter(r=>r.table==='monitoringRules');
+  const ordinary=rows.filter((r)=>r.table!=='monitoringRules'&&r.table!=='investmentThesisRevisions'&&!managed.includes(r)).map((r)=>{if(r.table==='investmentStrategies'){const row={...(r.row as Record<string,unknown>)};delete row.effectiveThesisId;return {...r,row};}return r;});
+  for(let i=0;i<ordinary.length;i+=CHUNK)await dataCall('/rows',{method:'POST',body:{rows:ordinary.slice(i,i+CHUNK),capability:ACCOUNT_INTELLIGENCE_CAPABILITY}});
+  for(const revision of revisions){
+    const stored=managed.find((r)=>r.id===revision.thesisId);if(!stored)throw new Error('Revisión sin tesis; sincroniza snapshot completo');
+    const current=fromWire(stored.row) as InvestmentThesis;const content=revision.newContent;
+    const thesis={...current,...projectThesisContent(content,current.currency),updatedAt:revision.createdAt,thesisDetails:{...current.thesisDetails!,content,headRevisionId:revision.id,contentVersion:revision.newVersion}};
+    const accountIds=current.accountId?[current.accountId]:rows.filter((r)=>r.table==='accounts'&&(r.row as {type?:string}).type==='BROKERAGE').map((r)=>r.id);
+    if(!accountIds.length)throw new Error('Selecciona/sincroniza BROKERAGE para tesis');
+    await agentCall('/thesis/commit',{selection:{workspaceId:current.workspaceId,accountIds,baseCurrency:current.currency},expectedHeadRevisionId:revision.parentRevisionId,thesis,revision,reactivate:revision.reactivation===true});
+  }
+  for(const row of rows.filter((r)=>r.table==='investmentStrategies'))await dataCall('/rows',{method:'POST',body:{rows:[row],capability:ACCOUNT_INTELLIGENCE_CAPABILITY}});
+for(const item of monitoring){const rule=item.row as {version:number};await agentCall('/monitoring/commit',{rule:item.row,expectedVersion:rule.version-1});}
+
 }
 
 function frequentsRow(workspaceId: string): { id: 'frequents'; custom: FrequentPrefs['custom']; hidden: FrequentPrefs['hidden']; updatedAt: string } | null {
@@ -152,6 +179,8 @@ async function applyRows(services: SienaServices, ctx: AccessContext, workspace:
   if (profile && profile.baseCurrency !== workspace.baseCurrency) {
     throw new Error(`Tu cuenta usa ${profile.baseCurrency} como moneda principal y este dispositivo ${workspace.baseCurrency}. Borra los datos de este dispositivo (Configuración) para descargar los de tu cuenta.`);
   }
+  const scopes=[...new Set(rows.flatMap((r)=>{const ws=(r.row as {workspaceId?:unknown}).workspaceId;return typeof ws==='string'?[ws]:[];}))];
+  if(scopes.length>1)throw new Error('Scopes personales inconsistentes en servidor; no se fusionan automáticamente.');
   let changed = 0;
   const ledger = rows.some((r) => r.table !== 'profile' && r.table !== 'frequents');
   if (ledger) changed += (await services.backup.restoreBackup(ctx, backup)).totalWritten;
@@ -162,6 +191,7 @@ async function applyRows(services: SienaServices, ctx: AccessContext, workspace:
       changed++;
     }
   }
+  if(scopes[0])rememberAgentWorkspace(ctx.workspaceId,scopes[0]);
   return changed;
 }
 
@@ -185,10 +215,12 @@ export function syncNow(s: SyncSession): Promise<number> {
       if (mine.length > 0) await push(mine);
       Storage.setItemSync(KEY.pushedAt, started);
 
-      const cursor = Number(Storage.getItemSync(KEY.cursor) ?? '0') || 0;
+      // One full pull after upgrade: a legacy client may have advanced past hidden new tables.
+      const cursor = Storage.getItemSync(KEY.capability) === ACCOUNT_INTELLIGENCE_CAPABILITY ? Number(Storage.getItemSync(KEY.cursor) ?? '0') || 0 : 0;
       const pulled = await pullSince(cursor);
       const changed = await applyRows(s.services, s.syncCtx, s.workspace, s.user?.displayName ?? '', pulled.rows);
       Storage.setItemSync(KEY.cursor, String(pulled.cursor));
+      Storage.setItemSync(KEY.capability, ACCOUNT_INTELLIGENCE_CAPABILITY);
       const at = new Date().toISOString();
       Storage.setItemSync(KEY.lastSyncAt, at);
       setStatus({ state: 'idle', lastSyncAt: at, message: null });

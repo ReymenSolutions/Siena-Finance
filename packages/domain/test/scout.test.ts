@@ -1,0 +1,59 @@
+import { describe,it,expect } from 'vitest';
+import { createTestEnv } from '../src/testing';
+import { scoutRequestSchema,screenScoutFilter,rankScoutDimensions,scoutPreset,buildScoutReport,validateScoutAI,researchReportSchema,scoutResearchEligible,analyzeThematic,thematicInputSchema,scoutEconomicKey } from '../src';
+import type {Asset,ResearchReport} from '../src';
+const AT='2026-10-08T12:00:00.000Z';
+const evidence={id:'e',source:'test-source',reference:'report',effectiveAt:AT,retrievedAt:AT,origin:'LIVE_DATA' as const,state:'READY' as const};
+describe('Scout deterministic foundation',()=>{
+ it('distinguishes unknown, failure and success without null-to-zero',()=>{const filter={id:'growth',metric:'growth',unit:'pct',operator:'GTE' as const,threshold:0,required:true};expect(screenScoutFilter(filter,undefined).result).toBe('UNKNOWN');expect(screenScoutFilter(filter,{value:null,unit:'pct',evidence,comparable:true}).result).toBe('UNKNOWN');expect(screenScoutFilter(filter,{value:-1,unit:'pct',evidence,comparable:true}).result).toBe('FAIL');expect(screenScoutFilter(filter,{value:0,unit:'pct',evidence,comparable:true}).result).toBe('PASS');expect(screenScoutFilter(filter,{value:12,unit:'multiple',evidence,comparable:true}).result).toBe('UNKNOWN');});
+ it('exposes contribution and never renormalizes missing dimensions',()=>{const dims=[{...scoutPreset('GROWTH')[0]!,weight:0.5},{...scoutPreset('VALUE')[0]!,weight:0.5}];const metrics={revenueGrowthYoYPct:{value:15,unit:'pct',evidence,comparable:true}};const s=rankScoutDimensions(dims,metrics);expect(s.totalScore).toBeNull();expect(s.dimensions[0]!.normalizedScore).toBe(50);expect(s.dimensions[0]!.contribution).toBe(25);expect(s.dimensions[1]!.contribution).toBeNull();});
+ it('rejects stale, mock and noncomparable metric evidence',()=>{for(const changes of [{evidence:{...evidence,state:'STALE' as const}},{evidence:{...evidence,origin:'MOCK_TEST_DATA' as const}},{comparable:false}])expect(rankScoutDimensions(scoutPreset('GROWTH'),{revenueGrowthYoYPct:{value:30,unit:'pct',evidence,comparable:true,...changes}}).totalScore).toBeNull();});
+ it('keeps configured local Scout useful with unavailable market and AI',async()=>{const e=await createTestEnv({baseCurrency:'USD',now:AT});const a=await e.services.investments.upsertAsset(e.ctx,{symbol:'AAPL',currency:'USD'});const b=await e.services.accounts.createAccount(e.ctx,{name:'Broker',type:'BROKERAGE',currency:'USD',openingBalance:'100'});const req=scoutRequestSchema.parse({selection:{workspaceId:e.workspace.id,accountIds:[b.id],baseCurrency:'USD'},assetIds:[a.id],universeSource:'MANUAL',categories:['GROWTH','THEMATIC'],strategy:'LONG_TERM',timeHorizon:{value:3,unit:'YEARS'}});const r=buildScoutReport(req,[a],[],[],null,'run',AT);expect(r.results.every(c=>c.rank===null&&c.deterministicScores.totalScore===null)).toBe(true);expect(r.topCandidateIds).toEqual([]);const before=await e.services.investments.listTransactions(e.ctx);expect(await e.services.investments.listTransactions(e.ctx)).toEqual(before);expect(await e.services.investmentIntelligence.listStrategies(e.ctx)).toEqual([]);expect(await e.services.investmentIntelligence.listTheses(e.ctx)).toEqual([]);expect(()=>validateScoutAI({opportunitySummary:'Interesting',whyNow:'Evidence',bullCase:'Supported',bearCase:'Unknown',catalysts:[],risks:[],invalidationIdeas:[],fitWithStrategy:'Unknown',confidence:null,evidenceRefs:['fake']},r.results[0]!)).toThrow();});
+ it('rejects excessive universe rather than truncating and invalid weights',()=>{const req={selection:{workspaceId:'w',accountIds:['a'],baseCurrency:'USD'},assetIds:Array.from({length:101},(_,i)=>String(i)),universeSource:'MANUAL',categories:['GROWTH'],strategy:'LONG_TERM',timeHorizon:{value:3,unit:'YEARS'}};expect(scoutRequestSchema.safeParse(req).success).toBe(false);});
+});
+
+function normalizedResearch(asset:Asset,selection:ScoutRequestSelection):ResearchReport{
+ const empty={meta:{origin:'UNAVAILABLE',state:'UNAVAILABLE',source:null,effectiveAt:null,retrievedAt:null,reasons:[]},data:null};
+ return researchReportSchema.parse({schemaVersion:2,kind:'ASSET_RESEARCH',id:`r-${asset.id}`,createdAt:AT,selection,identity:{assetId:asset.id,symbol:asset.symbol,name:asset.name,quoteCurrency:asset.currency,originalTicker:asset.symbol,originalMarket:'NASDAQ',underlyingCurrency:'USD',isin:null,venues:[]},sections:{profile:empty,history:empty,technical:empty,fundamentals:{meta:{origin:'LIVE_DATA',state:'PARTIAL',source:'normalized-fixture-only',effectiveAt:AT,retrievedAt:AT,reasons:[]},data:{engineVersion:'fundamental-v1',state:'PARTIAL',currency:'USD',asOf:AT,basis:'ANNUAL',periodEnd:'2026-09-30',metrics:{revenueGrowthYoYPct:15,pe:20,roicPct:12},missing:['other metrics']}},strategy:empty,thesis:empty,news:empty,earnings:empty,estimates:empty},ai:null,aiOrigin:'UNAVAILABLE',aiState:'NOT_REQUESTED',aiReason:null,recommendation:'NO_RECOMMENDATION',recommendationReason:'Research only',missingCriticalData:['Technical'],dataQualityState:'PARTIAL'});
+}
+type ScoutRequestSelection=ReturnType<typeof scoutRequestSchema.parse>['selection'];
+async function configured(){
+ const e=await createTestEnv({baseCurrency:'USD',now:AT}),broker=await e.services.accounts.createAccount(e.ctx,{name:'B',type:'BROKERAGE',currency:'USD',openingBalance:'1000'}),asset=await e.services.investments.upsertAsset(e.ctx,{symbol:'AAPL',currency:'USD'});
+ const request=scoutRequestSchema.parse({selection:{workspaceId:e.workspace.id,accountIds:[broker.id],baseCurrency:'USD'},assetIds:[asset.id],universeSource:'KNOWN_ASSETS',categories:['GROWTH'],strategy:'LONG_TERM',timeHorizon:{value:3,unit:'YEARS'}});return {e,broker,asset,request};
+}
+describe('Scout evidence, cohorts and representations',()=>{
+ it('ranks only comparable cohorts and explains exclusions without a return prediction',async()=>{
+  const {e,asset,request}=await configured(),b=await e.services.investments.upsertAsset(e.ctx,{symbol:'MSFT',currency:'USD'}),aReport=normalizedResearch(asset,request.selection),bReport=normalizedResearch(b,request.selection);
+  bReport.sections.fundamentals.data!.metrics.revenueGrowthYoYPct=30;request.assetIds.push(b.id);
+  let report=buildScoutReport(request,[asset,b],[aReport,bReport],[],null,'cohort',AT);expect(report.results.find(c=>c.assetId===b.id)!.rank).toBe(1);expect(report.results.find(c=>c.assetId===asset.id)!.rank).toBe(2);
+  bReport.sections.fundamentals.data!.basis='QUARTERLY';report=buildScoutReport(request,[asset,b],[aReport,bReport],[],null,'cohort',AT);expect(report.results.map(c=>c.rank)).toEqual([1,1]);
+  request.filters=[{id:'growth',metric:'revenueGrowthYoYPct',unit:'pct',operator:'GTE',threshold:20,required:true}];report=buildScoutReport(request,[asset,b],[aReport,bReport],[],null,'filtered',AT);
+  expect(report.results.find(c=>c.assetId===asset.id)).toMatchObject({excluded:true,rank:null,deterministicScores:{totalScore:null}});expect(report.recommendation).toBe('NO_RECOMMENDATION');
+ });
+ it('unknown native category inputs cannot be bypassed by custom ranking; currency and ETF metrics stay honest',async()=>{
+  const {asset,request}=await configured(),r=normalizedResearch(asset,request.selection);request.categories=['MOMENTUM'];request.dimensions=scoutPreset('GROWTH');
+  let c=buildScoutReport(request,[asset],[r],[],null,'custom',AT).results[0]!;expect(c.rank).toBeNull();expect(c.missingCriticalData.some(v=>v.includes('momentum20Pct'))).toBe(true);
+  request.categories=['GROWTH'];r.sections.fundamentals.data!.currency='MXN';c=buildScoutReport(request,[asset],[r],[],null,'currency',AT).results[0]!;expect(c.rank).toBeNull();
+  r.sections.fundamentals.data!.currency='USD';request.filters=[{id:'g',metric:'revenueGrowthYoYPct',unit:'pct',operator:'GTE',threshold:1,required:true}];c=buildScoutReport(request,[{...asset,assetType:'ETF'}],[r],[],null,'etf',AT).results[0]!;expect(c.filterResults[0]!.result).toBe('NOT_APPLICABLE');expect(c.rank).toBeNull();
+ });
+ it('deduplicates verified underlying/SIC representations without combining currencies or guessed tickers',async()=>{
+  const {e,asset,broker,request}=await configured();const identity={originalMarket:'NASDAQ',originalTicker:'AAPL',underlyingCurrency:'USD',isin:'US0378331005',providerMappings:[{provider:'fmp-basic-development',symbol:'AAPL',representation:'ORIGINAL' as const,market:'NASDAQ',currency:'USD',verifiedAt:AT,evidence:'Test fixture only'}],holdings:[]};
+  const original=await e.services.investments.upsertAsset(e.ctx,{symbol:'AAPL',currency:'USD',identity});
+  const mx=await e.services.accounts.createAccount(e.ctx,{name:'MX',type:'BROKERAGE',currency:'MXN',openingBalance:'1000'});
+  const sic=await e.services.investments.upsertAsset(e.ctx,{symbol:'AAPL',currency:'MXN',identity:{...identity,holdings:[{accountId:mx.id,venue:'SIC',localSymbol:'AAPL',quoteCurrency:'MXN'}]}});
+  request.assetIds=[sic.id,original.id];request.selection.accountIds=[broker.id,mx.id];const report=buildScoutReport(request,[sic,original],[normalizedResearch(original,request.selection)],[],null,'sic',AT);
+  expect(report.universeCount).toBe(2);expect(report.evaluatedCount).toBe(1);expect(report.results[0]!.assetId).toBe(asset.id);expect(report.results[0]!.representations).toHaveLength(2);
+  expect(scoutEconomicKey({...original,identity:null})).not.toBe(scoutEconomicKey(sic));expect(scoutEconomicKey({...original,identity:{...identity,providerMappings:[{...identity.providerMappings[0]!,verifiedAt:'2027-01-01T00:00:00Z'}]}},AT)).toBe(`ASSET:${original.id}`);
+ });
+ it('manual and AI thematic claims never become confirmed, and resolved bottlenecks do not rank',async()=>{
+  const {asset,request}=await configured();request.categories=['SECOND_ORDER','BOTTLENECK'];
+  const input=thematicInputSchema.parse({trend:'Capacity',horizon:'Long term',trendType:'STRUCTURAL',drivers:['Demand'],reversalRisks:['Substitution'],assetIds:[asset.id],sources:[{id:'filing',url:null,title:'User input',kind:'FINANCIAL_REPORT',dataAt:AT,consultedAt:AT,evidenceExcerpt:'User report',verification:'USER_REPORTED',origin:'LIVE_DATA'}],relations:[{id:'r',fromAssetId:null,toAssetId:asset.id,stageFrom:'Demand',stageTo:'Capacity',payerAssetId:null,payeeAssetId:asset.id,mechanism:'Hypothesis',order:'SECOND',claimState:'HYPOTHESIS',sourceIds:['filing'],assumptions:[],expectedHorizon:'Long term',benefit:'POSITIVE',materialRevenueExposurePct:null}],bottlenecks:[{id:'b',description:'Capacity',assetIds:[asset.id],sourceIds:['filing'],scarcity:'Supply',capacity:'Constrained',expansionLeadTime:'Long',barriers:'Capital',alternatives:[],monetization:'Unknown',newSupplyRisk:'Expansion',status:'RESOLVED'}]});
+  let theme=analyzeThematic(input,[],null,'theme',AT);let r=buildScoutReport(request,[asset],[],[theme],null,'manual',AT);expect(r.results.find(c=>c.category==='SECOND_ORDER')!.thematicSupport).toBe('SPECULATIVE');expect(r.results.every(c=>c.rank===null)).toBe(true);
+  input.sources[0]!.verification='VERIFIED';theme=analyzeThematic(input,[],null,'theme',AT);r=buildScoutReport(request,[asset],[],[theme],null,'verified-fixture',AT);expect(r.results.find(c=>c.category==='SECOND_ORDER')!.thematicSupport).toBe('SUPPORTED_HYPOTHESIS');expect(r.results.find(c=>c.category==='BOTTLENECK')!.rank).toBeNull();
+  input.relations[0]!.claimState='REPORTED_FACT';theme=analyzeThematic(input,[],null,'theme',AT);expect(buildScoutReport(request,[asset],[],[theme],null,'fact',AT).results.find(c=>c.category==='SECOND_ORDER')!.thematicSupport).toBe('CONFIRMED');
+ });
+ it('a READY label cannot waive old/future/missing critical Research evidence',async()=>{
+  const {asset,request}=await configured(),r=normalizedResearch(asset,request.selection);expect(scoutResearchEligible(r,AT)).toBe(false);
+  r.createdAt='2026-10-09T12:00:00.000Z';expect(scoutResearchEligible(r,AT)).toBe(false);r.createdAt='2025-10-08T12:00:00.000Z';expect(scoutResearchEligible(r,AT)).toBe(false);
+ });
+});

@@ -565,6 +565,103 @@ ALTER TABLE accounts ADD COLUMN lend_periods_charged INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE accounts ADD COLUMN lend_interest_minor INTEGER NOT NULL DEFAULT 0;
 `,
   },
+  {
+    version: 14,
+    name: 'siena_agent_foundation',
+    sql: `
+CREATE TABLE investment_strategies (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces (id), created_by TEXT NOT NULL,
+  account_id TEXT, asset_id TEXT NOT NULL,
+  strategy TEXT NOT NULL CHECK (strategy IN ('LONG_TERM','SWING','POSITION_TRADE','CORE','DIVIDEND','SPECULATIVE','WATCHLIST')),
+  time_horizon TEXT NOT NULL, target_return TEXT,
+  max_position_size_bps INTEGER NOT NULL CHECK (max_position_size_bps BETWEEN 1 AND 10000),
+  risk_level TEXT NOT NULL CHECK (risk_level IN ('LOW','MODERATE','HIGH','VERY_HIGH')),
+  ${SYNC_COLUMNS},
+  UNIQUE (workspace_id, id),
+  FOREIGN KEY (workspace_id, account_id) REFERENCES accounts (workspace_id, id),
+  FOREIGN KEY (workspace_id, asset_id) REFERENCES assets (workspace_id, id),
+  CHECK (account_id IS NOT NULL OR strategy = 'WATCHLIST')
+);
+CREATE UNIQUE INDEX investment_strategies_position ON investment_strategies (workspace_id, IFNULL(account_id, ''), asset_id) WHERE deleted_at IS NULL;
+CREATE TABLE investment_theses (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces (id), created_by TEXT NOT NULL,
+  strategy_id TEXT NOT NULL, account_id TEXT, asset_id TEXT NOT NULL,
+  entry_price TEXT, initial_position_size_minor TEXT, currency TEXT NOT NULL,
+  investment_reasons TEXT NOT NULL, bull_case TEXT NOT NULL, base_case TEXT NOT NULL, bear_case TEXT NOT NULL,
+  risks TEXT NOT NULL, invalidation_conditions TEXT NOT NULL, target_prices TEXT NOT NULL,
+  review_events TEXT NOT NULL, notes TEXT,
+  status TEXT NOT NULL CHECK (status IN ('THESIS_STRONGER','THESIS_UNCHANGED','THESIS_WEAKENING','THESIS_INVALIDATED')),
+  ${SYNC_COLUMNS},
+  UNIQUE (workspace_id, id),
+  FOREIGN KEY (workspace_id, strategy_id) REFERENCES investment_strategies (workspace_id, id),
+  FOREIGN KEY (workspace_id, account_id) REFERENCES accounts (workspace_id, id),
+  FOREIGN KEY (workspace_id, asset_id) REFERENCES assets (workspace_id, id)
+);
+CREATE INDEX investment_theses_asset ON investment_theses (workspace_id, asset_id, status);
+`,
+  },
+  {
+    version: 15,
+    name: 'asset_listing_identity',
+    sql: `
+ALTER TABLE assets ADD COLUMN identity TEXT;
+-- Keep existing IDs, legacy null identities and all ledger references intact.
+DROP INDEX assets_symbol;
+CREATE UNIQUE INDEX assets_listing ON assets (workspace_id, symbol, IFNULL(exchange, ''), currency) WHERE deleted_at IS NULL;
+`,
+  },
+  {
+    version: 16,
+    name: 'portfolio_risk_policy',
+    sql: `
+ALTER TABLE investment_strategies ADD COLUMN target_allocation_bps INTEGER;
+ALTER TABLE exchange_rates ADD COLUMN base_currency TEXT;
+CREATE TABLE investment_risk_policies (
+  id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id), created_by TEXT NOT NULL,
+  account_ids TEXT NOT NULL, base_currency TEXT NOT NULL,
+  max_single_position_bps INTEGER NOT NULL CHECK(max_single_position_bps BETWEEN 0 AND 10000),
+  max_sector_exposure_bps INTEGER NOT NULL CHECK(max_sector_exposure_bps BETWEEN 0 AND 10000),
+  max_high_risk_exposure_bps INTEGER NOT NULL CHECK(max_high_risk_exposure_bps BETWEEN 0 AND 10000),
+  reserve TEXT NOT NULL, risk_tolerance TEXT NOT NULL, origin TEXT NOT NULL,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1,
+  deleted_at TEXT, origin_device_id TEXT,
+  UNIQUE(workspace_id, id)
+);
+CREATE INDEX investment_risk_policies_scope ON investment_risk_policies(workspace_id, base_currency, updated_at);
+`,
+  },
+
+  { version: 17, name: 'investment_thesis_history', sql: `
+ALTER TABLE investment_theses ADD COLUMN thesis_details TEXT;
+ALTER TABLE investment_strategies ADD COLUMN effective_thesis_id TEXT;
+CREATE TABLE investment_thesis_revisions (
+ id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id), thesis_id TEXT NOT NULL,
+ revision_number INTEGER NOT NULL CHECK(revision_number > 0), body TEXT NOT NULL,
+ created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+ version INTEGER NOT NULL DEFAULT 1, deleted_at TEXT, origin_device_id TEXT,
+ UNIQUE(workspace_id, thesis_id, revision_number),
+ FOREIGN KEY(workspace_id, thesis_id) REFERENCES investment_theses(workspace_id, id)
+);
+CREATE INDEX investment_thesis_revisions_timeline ON investment_thesis_revisions(workspace_id, thesis_id, created_at);
+CREATE TRIGGER investment_thesis_revisions_no_update BEFORE UPDATE ON investment_thesis_revisions BEGIN SELECT RAISE(ABORT, 'immutable thesis revision'); END;
+` },
+
+  { version:18,name:'saved_opportunities',sql:`
+CREATE TABLE saved_opportunities (
+ id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, asset_id TEXT NOT NULL, category TEXT NOT NULL,
+ state TEXT NOT NULL CHECK(state IN ('SAVED','WATCHING','DISMISSED','SNOOZED','IRRELEVANT')), body TEXT NOT NULL,
+ created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT,
+ UNIQUE(workspace_id,id), FOREIGN KEY(workspace_id,asset_id) REFERENCES assets(workspace_id,id)
+);
+CREATE UNIQUE INDEX saved_opportunities_active ON saved_opportunities(workspace_id,asset_id,category) WHERE deleted_at IS NULL;
+CREATE INDEX saved_opportunities_visibility ON saved_opportunities(workspace_id,state,updated_at);
+` },
+  {version:19,name:'monitoring',sql:`
+CREATE TABLE monitoring_rules(id TEXT PRIMARY KEY,workspace_id TEXT NOT NULL REFERENCES workspaces(id),version INTEGER NOT NULL,body TEXT NOT NULL,updated_at TEXT NOT NULL,deleted_at TEXT);
+CREATE INDEX monitoring_rules_workspace ON monitoring_rules(workspace_id,deleted_at,updated_at);
+`},
 ];
 
 export function migrate(db: SqlDriver, migrations: readonly Migration[] = MIGRATIONS): number[] {

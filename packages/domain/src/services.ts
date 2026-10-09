@@ -3,6 +3,7 @@ import { BudgetService } from './budgets/service';
 import { FinanceService } from './engine/finance-service';
 import { WorkspaceService } from './identity/workspace-service';
 import { InvestmentService } from './investments/service';
+import { InvestmentIntelligenceService } from './investments/intelligence/service';
 import { AccountService } from './ledger/account-service';
 import { CategoryService } from './ledger/category-service';
 import type { LedgerServiceDeps } from './ledger/deps';
@@ -28,6 +29,7 @@ export interface SienaServices {
   readonly recurring: RecurringService;
   readonly settings: SettingsService;
   readonly investments: InvestmentService;
+  readonly investmentIntelligence: InvestmentIntelligenceService;
   readonly finance: FinanceService;
   readonly backup: BackupService;
   readonly notifications: NotificationService;
@@ -50,6 +52,7 @@ export function createServices(deps: LedgerServiceDeps): SienaServices {
     recurring: new RecurringService(deps),
     settings: new SettingsService(deps),
     investments: new InvestmentService(deps),
+    investmentIntelligence: new InvestmentIntelligenceService(deps),
     finance: new FinanceService(deps),
     backup: new BackupService(deps),
     notifications: new NotificationService(deps),

@@ -71,3 +71,49 @@ export * from './market/service';
 export * from './sync/envelope';
 export * from './sync/account-rows';
 export { serializeCalls } from './shared/serialize';
+export * from './market/intelligence-provider';
+export * from './agent/ai-provider';
+export * from './investments/intelligence/schemas';
+export * from './investments/intelligence/model';
+export * from './investments/intelligence/technical-engine';
+export * from './investments/intelligence/service';
+export * from './agent/schemas';
+
+export * from './investments/identity';
+
+export * from './investments/intelligence/fundamental-engine';
+export * from './investments/intelligence/research-schemas';
+export * from './investments/intelligence/research-policy';
+export * from './investments/intelligence/research-analysis';
+
+export * from './investments/intelligence/portfolio-schemas';
+export * from './investments/intelligence/portfolio-analysis';
+export * from './investments/intelligence/risk-engine';
+export * from './investments/intelligence/position-sizing';
+export * from './investments/intelligence/decision-engine';
+
+export * from "./investments/intelligence/thesis-schemas";
+export * from "./investments/intelligence/thesis-engine";
+export * from "./investments/intelligence/thesis-comparison";
+
+export * from "./investments/intelligence/thematic-schemas";
+export * from "./investments/intelligence/thematic-engine";
+
+export * from './investments/intelligence/thematic-run';
+
+export * from './sync/workspace-mapping';
+
+export * from './investments/intelligence/scout-schemas';
+export * from './investments/intelligence/scout-engine';
+
+export * from './investments/intelligence/monitoring-schemas';
+export * from './investments/intelligence/monitoring-engine';
+
+export * from './agent/chat';
+export * from './investments/intelligence/advanced-schemas';
+export * from './investments/intelligence/historical-data';
+export * from './investments/intelligence/correlation-engine';
+export * from './investments/intelligence/scenario-engine';
+export * from './investments/intelligence/optimization-engine';
+export * from './investments/intelligence/outcome-engine';
+export * from './investments/intelligence/attribution-engine';

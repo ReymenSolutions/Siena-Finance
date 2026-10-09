@@ -1,3 +1,4 @@
+import { agentWorkspaceBody, localAgentWorkspaceResponse } from './agent-workspace';
 import type { AccessContext, ImportResult, ShortcutIntegration, SienaServices } from '@siena/domain';
 import { isDomainError } from '@siena/domain';
 import * as SecureStore from 'expo-secure-store';
@@ -150,6 +151,9 @@ async function request<T>(url: string, init: RequestInit & { auth?: string; time
   const { auth, timeoutMs = 30_000, ...rest } = init;
   // No call may hang forever (a dead network would otherwise block sync or a form).
   const controller = new AbortController();
+  const callerAbort = () => controller.abort();
+  if (rest.signal?.aborted) controller.abort();
+  rest.signal?.addEventListener('abort', callerAbort, { once: true });
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let res: Response;
   try {
@@ -167,6 +171,7 @@ async function request<T>(url: string, init: RequestInit & { auth?: string; time
     throw new RelayError(0, controller.signal.aborted ? 'El servidor de Siena tardó demasiado en responder. Intenta de nuevo.' : 'No pudimos conectar con el servidor de Siena. Revisa tu conexión y la dirección.');
   } finally {
     clearTimeout(timer);
+    rest.signal?.removeEventListener('abort', callerAbort);
   }
   const body = (await res.json().catch(() => ({}))) as { message?: string };
   if (res.status === 401 && Platform.OS === 'web') webSession = null;
@@ -532,4 +537,47 @@ export function useIsAdmin(): boolean {
     };
   }, []);
   return admin;
+}
+
+/** Separate Agent endpoints; never calls legacy ClaudeAi/quick-entry. */
+export async function agentCall<T>(path: string, body: unknown, method: 'GET' | 'POST' = 'POST', signal?: AbortSignal): Promise<T> {
+  const creds = await readCredentials();
+  if (!creds) throw notConnected();
+  const response=await request<T>(`${creds.relayUrl}/api/agent/v1${path}`, {
+    method, signal, ...(method === 'POST' ? { body: JSON.stringify(agentWorkspaceBody(body)) } : {}), timeoutMs: 90_000, ...authFor(creds),
+  });
+  return localAgentWorkspaceResponse(response);
+}
+
+/** Progress-only SSE on web; native retains the existing authenticated JSON transport. */
+export async function agentProgressTurn<T>(body: unknown, signal: AbortSignal, progress: (phase: string) => void): Promise<T> {
+  if (Platform.OS !== 'web') return agentCall<T>('/chat/turn', body, 'POST', signal);
+  const creds = await readCredentials();
+  if (!creds) throw notConnected();
+  const auth = authFor(creds);
+  const res = await fetch(`${creds.relayUrl}/api/agent/v1/chat/turn`, {
+    method: 'POST', signal, ...auth,
+    headers: { ...auth.headers, ...(auth.auth ? { authorization: auth.auth } : {}), 'content-type': 'application/json', accept: 'text/event-stream' },
+    body: JSON.stringify(agentWorkspaceBody(body)),
+  });
+  if (!res.ok) throw new RelayError(res.status, (await res.json().catch(() => ({})) as { message?: string }).message ?? 'No se pudo iniciar la consulta');
+  const reader = res.body?.getReader(), decoder = new TextDecoder();
+  let buffer = '', total = 0, final: T | undefined;
+  function consume() {
+    let end: number;
+    while ((end = buffer.indexOf('\n\n')) >= 0) {
+      const event = buffer.slice(0, end); buffer = buffer.slice(end + 2);
+      const line = event.split('\n').find(l => l.startsWith('data: ')); if (!line) continue;
+      const data: unknown = JSON.parse(line.slice(6));
+      if (event.startsWith('event: progress') && data && typeof data === 'object' && 'phase' in data && typeof data.phase === 'string') progress(data.phase);
+      if (event.startsWith('event: final')) final = localAgentWorkspaceResponse(data as T);
+      if (event.startsWith('event: error')) throw new Error('La consulta terminó sin respuesta validada. Recupera la conversación.');
+    }
+  }
+  try {
+    if (reader) { for (;;) { const chunk = await reader.read(); if (chunk.done) break; total += chunk.value.byteLength; if (total > 2 * 1024 * 1024) throw new Error('Respuesta demasiado grande'); buffer += decoder.decode(chunk.value, { stream: true }); consume(); } }
+    else { buffer = await res.text(); consume(); }
+    if (!final) throw new Error('Conexión interrumpida; recupera el turno antes de reintentar');
+    return final;
+  } finally { reader?.releaseLock(); }
 }

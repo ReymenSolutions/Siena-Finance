@@ -1,0 +1,32 @@
+import { router } from 'expo-router';
+import { useState } from 'react';
+import { useData, useReady } from '../../../data/session';
+import { errorMessage } from '../../../data/errors';
+import { Banner, Button, Card, Chip, ChipGroup, EmptyState, Input, Loading, Screen, SectionTitle, Text } from '../../../ui/primitives';
+
+export default function Research() {
+  const session = useReady();
+  const [query, setQuery] = useState('');
+  const [accounts, setAccounts] = useState<string[]>([]);
+  const { data, error } = useData((s) => s.services.finance.snapshot(s.ctx));
+  if (session.workspace.kind !== 'PERSONAL') return <Screen back title="Research"><Banner tone="warning">Solo espacios personales.</Banner></Screen>;
+  if (error) return <Screen back title="Research"><Banner tone="warning">{errorMessage(error)}</Banner></Screen>;
+  if (!data) return <Screen back title="Research"><Loading /></Screen>;
+  const brokers = data.accounts.filter((a) => a.type === 'BROKERAGE' && a.archivedAt === null && a.deletedAt === null);
+  const selected = accounts.filter((id) => brokers.some((a) => a.id === id));
+  const assets = data.assets.filter((a) => a.deletedAt === null && `${a.symbol} ${a.name} ${a.identity?.originalMarket ?? a.exchange ?? ''} ${a.currency}`.toLowerCase().includes(query.toLowerCase()));
+  return <Screen back title="Research">
+    <Banner>Abrir Research consume 0 tokens AI. Elige explícitamente las cuentas BROKERAGE de contexto.</Banner>
+    <Button label="Research temático" onPress={()=>router.push("/investment/research/thematic")}/>
+    <SectionTitle title="Cuentas" />
+    <ChipGroup>{brokers.map((a) => <Chip key={a.id} label={`${a.name} · ${a.currency}`} selected={selected.includes(a.id)} onPress={() => setAccounts((old) => old.includes(a.id) ? old.filter((id) => id !== a.id) : [...old, a.id])} />)}</ChipGroup>
+    {!brokers.length ? <EmptyState title="Sin cuentas BROKERAGE" message="Research requiere una selección de cuentas de inversión personales." /> : null}
+    <Input placeholder="Buscar símbolo, nombre o listing" accessibilityLabel="Buscar activo registrado" value={query} onChangeText={setQuery} />
+    <Text variant="caption" tone="muted">Catálogo registrado en Siena. No es una búsqueda global del provider.</Text>
+    {!assets.length ? <EmptyState title="Sin activos coincidentes" /> : null}
+    {assets.map((a) => <Card key={a.id} onPress={selected.length ? () => router.push({ pathname: '/investment/research/[assetId]', params: { assetId: a.id, accounts: JSON.stringify(selected) } }) : undefined} accessibilityLabel={`Research ${a.symbol} ${a.identity?.originalMarket ?? a.exchange ?? 'listing sin resolver'} ${a.currency}`}>
+      <Text variant="heading">{a.symbol} · {a.name}</Text><Text tone="muted">{a.identity?.originalMarket ?? a.exchange ?? 'Listing sin resolver'} · {a.currency}</Text>
+      {!selected.length ? <Text variant="caption" tone="warning">Selecciona una cuenta para abrir Research.</Text> : null}
+    </Card>)}
+  </Screen>;
+}

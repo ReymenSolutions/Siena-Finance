@@ -12,6 +12,12 @@ describe('convertBetween', () => {
     expect(convertBetween(fx, 10_000n, 'EUR', 'USD')).toBe(10_811n); // 100 EUR = 2,000 MXN = 108.11 USD
     expect(convertBetween(fx, 123n, 'USD', 'USD')).toBe(123n);
   });
+  it('rounds once across currencies with different minor-unit exponents', () => {
+    const cross = { baseCurrency: 'USD', rates: [rate('JPY', '0.003'), rate('MXN', '0.05')] };
+    expect(convertBetween(cross, 1n, 'JPY', 'MXN')).toBe(6n);
+    expect(convertBetween(cross, -1n, 'JPY', 'MXN')).toBe(-6n);
+    expect(convertBetween({ ...cross, rates: [rate('JPY', '0'), rate('MXN', '0.05')] }, 1n, 'JPY', 'MXN')).toBeNull();
+  });
   it('returns null when a rate is missing', () => {
     expect(convertBetween(fx, 100n, 'MXN', 'GBP')).toBeNull();
   });

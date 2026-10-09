@@ -1,3 +1,9 @@
+import { monitoringRuleSchema,type MonitoringRule } from '@siena/domain';
+import { savedOpportunitySchema,type SavedOpportunity } from '@siena/domain';
+import { thesisRevisionSchema } from '@siena/domain';
+import type { InvestmentThesisRevision } from '@siena/domain';
+import { investmentRiskPolicySchema } from '@siena/domain';
+import type { InvestmentRiskPolicy } from '@siena/domain';
 import type {
   AccessContext,
   Account,
@@ -8,6 +14,8 @@ import type {
   ExchangeRate,
   IdentityRepository,
   InvestmentTransaction,
+  InvestmentPositionStrategy,
+  InvestmentThesis,
   LedgerStore,
   PriceSnapshot,
   RecurringRule,
@@ -30,7 +38,7 @@ import type {
   TransactionImport,
   WorkspaceSettings,
 } from '@siena/domain';
-import { DomainError, assertAccessContext, assertOwnedBy } from '@siena/domain';
+import { DomainError, assertAccessContext, assertOwnedBy, investmentStrategyRowSchema, investmentThesisRowSchema, validateAssetIdentity } from '@siena/domain';
 import type { SqlDriver, SqlRow, SqlValue } from './driver';
 
 /**
@@ -44,7 +52,7 @@ import type { SqlDriver, SqlRow, SqlValue } from './driver';
  *  day    — number 1–31 or the string 'LAST'
  *  tiers  — yield tiers, JSON with the limits as strings ([{"upToMinor":"2500000","rateBps":1300}]); NULL when not tracked
  */
-type Kind = 'text' | 'int' | 'real' | 'money' | 'fixed8' | 'bool' | 'json' | 'object' | 'day' | 'tiers';
+type Kind = 'text' | 'int' | 'real' | 'money' | 'fixed8' | 'bool' | 'json' | 'object' | 'nullable-object' | 'day' | 'tiers';
 type Field<T> = readonly [keyof T & string, string, Kind];
 
 interface TableSpec<T> {
@@ -69,6 +77,22 @@ const OWNED = [
   ['workspaceId', 'workspace_id', 'text'],
   ['createdBy', 'created_by', 'text'],
 ] as const;
+
+const STRATEGIES = spec<InvestmentPositionStrategy>('investment_strategies', [
+  ...OWNED, ['accountId', 'account_id', 'text'], ['assetId', 'asset_id', 'text'],
+  ['strategy', 'strategy', 'text'], ['timeHorizon', 'time_horizon', 'object'],
+  ['targetReturn', 'target_return', 'nullable-object'], ['maxPositionSizeBps', 'max_position_size_bps', 'int'], ['riskLevel', 'risk_level', 'text'], ['targetAllocationBps', 'target_allocation_bps', 'int'], ['effectiveThesisId', 'effective_thesis_id', 'text'],
+]);
+const RISK_POLICIES = spec<InvestmentRiskPolicy>('investment_risk_policies', [
+  ...OWNED, ['accountIds', 'account_ids', 'json'], ['baseCurrency', 'base_currency', 'text'], ['maxSinglePositionBps', 'max_single_position_bps', 'int'], ['maxSectorExposureBps', 'max_sector_exposure_bps', 'int'], ['maxHighRiskExposureBps', 'max_high_risk_exposure_bps', 'int'], ['reserve', 'reserve', 'object'], ['riskTolerance', 'risk_tolerance', 'text'], ['origin', 'origin', 'text'],
+]);
+const THESES = spec<InvestmentThesis>('investment_theses', [
+  ...OWNED, ['strategyId', 'strategy_id', 'text'], ['accountId', 'account_id', 'text'], ['assetId', 'asset_id', 'text'],
+  ['entryPrice', 'entry_price', 'text'], ['initialPositionSizeMinor', 'initial_position_size_minor', 'text'], ['currency', 'currency', 'text'],
+  ['investmentReasons', 'investment_reasons', 'json'], ['bullCase', 'bull_case', 'text'], ['baseCase', 'base_case', 'text'], ['bearCase', 'bear_case', 'text'],
+  ['risks', 'risks', 'json'], ['invalidationConditions', 'invalidation_conditions', 'json'], ['targetPrices', 'target_prices', 'json'],
+  ['reviewEvents', 'review_events', 'json'], ['notes', 'notes', 'text'], ['status', 'status', 'text'], ['thesisDetails', 'thesis_details', 'nullable-object'],
+]);
 
 const USERS = spec<User>('users', [
   ['id', 'id', 'text'],
@@ -185,6 +209,7 @@ const RATES = spec<ExchangeRate>('exchange_rates', [
   ...(OWNED as unknown as readonly Field<ExchangeRate>[]),
   ['currency', 'currency', 'text'],
   ['rate', 'rate', 'text'],
+  ['baseCurrency', 'base_currency', 'text'],
   ['effectiveOn', 'effective_on', 'text'],
   ['source', 'source', 'text'],
 ]);
@@ -197,6 +222,7 @@ const ASSETS = spec<Asset>('assets', [
   ['exchange', 'exchange', 'text'],
   ['isin', 'isin', 'text'],
   ['isFavorite', 'is_favorite', 'bool'],
+  ['identity', 'identity', 'nullable-object'],
 ]);
 const INVESTMENTS = spec<InvestmentTransaction>('investment_transactions', [
   ...OWNED,
@@ -312,6 +338,7 @@ function decode(kind: Kind, value: SqlValue | undefined): unknown {
       return Number(value) === 1;
     case 'json':
     case 'object':
+    case 'nullable-object':
       return JSON.parse(String(value));
     case 'day':
       return value === 'LAST' ? 'LAST' : Number(value);
@@ -332,6 +359,7 @@ function encode(kind: Kind, value: unknown): SqlValue {
       return value ? 1 : 0;
     case 'json':
     case 'object':
+    case 'nullable-object':
       return JSON.stringify(value);
     case 'fixed8':
       return (value as bigint).toString();
@@ -476,9 +504,69 @@ export class SqliteStore implements IdentityRepository, LedgerStore {
       budgets: this.scoped(BUDGETS, ws),
       recurringRules: this.scoped(RULES, ws),
       exchangeRates: this.scoped(RATES, ws),
-      assets: this.scoped(ASSETS, ws),
+      assets: {
+        ...this.scoped(ASSETS, ws),
+        save: async (r) => {
+          assertOwnedBy(r, ws);
+          validateAssetIdentity(r, await this.scoped(ACCOUNTS, ws).list(), this.db.get('SELECT kind FROM workspaces WHERE id = ?', [ws])?.kind === 'PERSONAL');
+          this.write(ASSETS, ws, r);
+        },
+      },
       investmentTransactions: this.scoped(INVESTMENTS, ws),
       priceSnapshots: this.scoped(PRICES, ws),
+      investmentStrategies: {
+        ...this.scoped(STRATEGIES, ws),
+        save: async (r) => {
+          assertOwnedBy(r, ws);
+          if (!investmentStrategyRowSchema.safeParse(r).success) throw new DomainError('VALIDATION_FAILED', 'Estrategia inválida');
+          this.requireIntelligencePosition(ws, r.accountId, r.assetId);
+          this.write(STRATEGIES, ws, r);
+        },
+      },
+      monitoringRules: {
+        get:async(id)=>{const row=this.db.get('SELECT body FROM monitoring_rules WHERE workspace_id=? AND id=?',[ws,id]);return row?monitoringRuleSchema.parse(JSON.parse(String(row.body))):null;},
+        list:async()=>this.db.all('SELECT body FROM monitoring_rules WHERE workspace_id=?',[ws]).map(r=>monitoringRuleSchema.parse(JSON.parse(String(r.body)))),
+        save:async(r:MonitoringRule)=>{if(r.workspaceId!==ws)throw new DomainError('FORBIDDEN','Workspace mismatch');monitoringRuleSchema.parse(r);if(this.db.get('SELECT kind FROM workspaces WHERE id=?',[ws])?.kind!=='PERSONAL')throw new DomainError('FORBIDDEN','Personal monitoring only');for(const a of r.selection.accountIds){const account=this.db.get('SELECT type FROM accounts WHERE workspace_id=? AND id=?',[ws,a]);if(account?.type!=='BROKERAGE')throw new DomainError('FORBIDDEN','BROKERAGE required');}if(r.assetId&&!this.db.get('SELECT id FROM assets WHERE workspace_id=? AND id=?',[ws,r.assetId]))throw new DomainError('NOT_FOUND','Asset missing');if(r.thesisId&&!this.db.get('SELECT id FROM investment_theses WHERE workspace_id=? AND id=?',[ws,r.thesisId]))throw new DomainError('NOT_FOUND','Thesis missing');const old=this.db.get('SELECT workspace_id,version,body FROM monitoring_rules WHERE id=?',[r.id]);if(old&&(old.workspace_id!==ws||Number(old.version)>r.version||Number(old.version)===r.version&&old.body!==JSON.stringify(r)))throw new DomainError('CONFLICT','Rule version conflict');this.db.run('INSERT INTO monitoring_rules(id,workspace_id,version,body,updated_at,deleted_at) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET version=excluded.version,body=excluded.body,updated_at=excluded.updated_at,deleted_at=excluded.deleted_at',[r.id,ws,r.version,JSON.stringify(r),r.updatedAt,r.deletedAt]);}
+      },
+      savedOpportunities: {
+        get:async(id)=>{const r=this.db.get('SELECT body FROM saved_opportunities WHERE workspace_id=? AND id=?',[ws,id]);return r?savedOpportunitySchema.parse(JSON.parse(String(r.body))) as SavedOpportunity:null;},
+        list:async()=>this.db.all('SELECT body FROM saved_opportunities WHERE workspace_id=?',[ws]).map(r=>savedOpportunitySchema.parse(JSON.parse(String(r.body))) as SavedOpportunity),
+        save:async(r)=>{assertOwnedBy(r,ws);savedOpportunitySchema.parse(r);if(this.db.get('SELECT kind FROM workspaces WHERE id=?',[ws])?.kind!=='PERSONAL')throw new DomainError('FORBIDDEN','Solo espacios personales');const other=this.db.get('SELECT workspace_id,asset_id,category FROM saved_opportunities WHERE id=?',[r.id]);if(other&&other.workspace_id!==ws)throw new DomainError('FORBIDDEN','Oportunidad de otro espacio');if(other&&(other.asset_id!==r.assetId||other.category!==r.category))throw new DomainError('CONFLICT','Identidad de oportunidad inmutable');try{this.db.run('INSERT INTO saved_opportunities(id,workspace_id,asset_id,category,state,body,created_at,updated_at,deleted_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state,body=excluded.body,updated_at=excluded.updated_at,deleted_at=excluded.deleted_at',[r.id,ws,r.assetId,r.category,r.state,JSON.stringify(r),r.createdAt,r.updatedAt,r.deletedAt]);}catch{throw new DomainError('CONFLICT','Oportunidad duplicada o referencia inválida');}}
+      },
+      investmentRiskPolicies: {
+        ...this.scoped(RISK_POLICIES, ws),
+        save: async (r) => {
+          assertOwnedBy(r, ws);
+          if (!investmentRiskPolicySchema.safeParse(r).success || this.db.get('SELECT kind FROM workspaces WHERE id = ?', [ws])?.kind !== 'PERSONAL') throw new DomainError('FORBIDDEN', 'Política personal inválida');
+          for (const id of r.accountIds) { const a = this.one(ACCOUNTS, `${select(ACCOUNTS)} WHERE workspace_id = ? AND id = ?`, [ws, id]); if (!a || a.type !== 'BROKERAGE') throw new DomainError('FORBIDDEN', 'Cuenta no brokerage'); }
+          this.write(RISK_POLICIES, ws, r);
+        },
+      },
+      investmentThesisRevisions: {
+        get: async (id) => { const r = this.db.get('SELECT body FROM investment_thesis_revisions WHERE workspace_id = ? AND id = ?', [ws, id]); return r ? thesisRevisionSchema.parse(JSON.parse(String(r.body))) as InvestmentThesisRevision : null; },
+        list: async () => this.db.all('SELECT body FROM investment_thesis_revisions WHERE workspace_id = ? ORDER BY revision_number', [ws]).map((r) => thesisRevisionSchema.parse(JSON.parse(String(r.body))) as InvestmentThesisRevision),
+        save: async (r) => {
+          assertOwnedBy(r, ws); thesisRevisionSchema.parse(r);
+          if (this.db.get('SELECT kind FROM workspaces WHERE id = ?', [ws])?.kind !== 'PERSONAL') throw new DomainError('FORBIDDEN', 'Solo espacios personales');
+          const body = JSON.stringify(r), old = this.db.get('SELECT body FROM investment_thesis_revisions WHERE id = ?', [r.id]);
+          if (old) { if (old.body !== body) throw new DomainError('CONFLICT', 'Revisión inmutable'); return; }
+          try { this.db.run('INSERT INTO investment_thesis_revisions(id,workspace_id,thesis_id,revision_number,body,created_by,created_at,updated_at,version,deleted_at,origin_device_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)', [r.id,ws,r.thesisId,r.revisionNumber,body,r.createdBy,r.createdAt,r.updatedAt,1,null,r.originDeviceId]); } catch { throw new DomainError('CONFLICT', 'Revisión duplicada o referencia inválida'); }
+        },
+      },
+      investmentTheses: {
+        ...this.scoped(THESES, ws),
+        save: async (r) => {
+          assertOwnedBy(r, ws);
+          if (!investmentThesisRowSchema.safeParse(r).success) throw new DomainError('VALIDATION_FAILED', 'Tesis inválida');
+          this.requireIntelligencePosition(ws, r.accountId, r.assetId);
+          const strategy = this.one(STRATEGIES, `${select(STRATEGIES)} WHERE workspace_id = ? AND id = ?`, [ws, r.strategyId]);
+          if (!strategy) throw new DomainError('FORBIDDEN', 'Estrategia de otro espacio');
+          if (strategy.accountId !== r.accountId || strategy.assetId !== r.assetId) throw new DomainError('VALIDATION_FAILED', 'Tesis de otra posición');
+          const asset = this.one(ASSETS, `${select(ASSETS)} WHERE workspace_id = ? AND id = ?`, [ws, r.assetId]);
+          if (asset?.currency !== r.currency) throw new DomainError('CURRENCY_MISMATCH', 'Moneda distinta');
+          this.write(THESES, ws, r);
+        },
+      },
       settings: {
         get: async () => this.one(SETTINGS, `${select(SETTINGS)} WHERE workspace_id = ?`, [ws]),
         save: async (settings) => {
@@ -508,6 +596,12 @@ export class SqliteStore implements IdentityRepository, LedgerStore {
       merchantRules: this.scoped(MERCHANT_RULES, ws),
       shortcutIntegrations: this.scoped(INTEGRATIONS, ws),
     };
+  }
+
+  private requireIntelligencePosition(ws: WorkspaceId, accountId: string | null, assetId: string): void {
+    if (this.db.get('SELECT kind FROM workspaces WHERE id = ?', [ws])?.kind !== 'PERSONAL') throw new DomainError('FORBIDDEN', 'Solo espacios personales');
+    if (!this.db.get('SELECT id FROM assets WHERE workspace_id = ? AND id = ?', [ws, assetId])) throw new DomainError('FORBIDDEN', 'Activo de otro espacio');
+    if (accountId !== null && this.db.get('SELECT type FROM accounts WHERE workspace_id = ? AND id = ?', [ws, accountId])?.type !== 'BROKERAGE') throw new DomainError('FORBIDDEN', 'Cuenta de inversión no encontrada');
   }
 
   private notifications(ws: WorkspaceId): NotificationRepository {

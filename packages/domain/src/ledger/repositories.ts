@@ -1,9 +1,14 @@
+import type { MonitoringRule } from '../investments/intelligence/monitoring-schemas';
+import type { SavedOpportunity } from '../investments/intelligence/scout-schemas';
+import type { InvestmentThesisRevision } from '../investments/intelligence/thesis-schemas';
+import type { InvestmentRiskPolicy } from '../investments/intelligence/portfolio-schemas';
 import type { AccessContext } from '../access/access-context';
 import type { AuditEvent } from '../audit/model';
 import type { Budget } from '../budgets/model';
 import type { MerchantRule, ShortcutIntegration, TransactionImport } from '../imports/model';
 import type { NotificationRepository } from '../notifications/model';
 import type { Asset, InvestmentTransaction, PriceSnapshot } from '../investments/model';
+import type { InvestmentPositionStrategy, InvestmentThesis } from '../investments/intelligence/model';
 import type { RecurringRule } from '../recurring/model';
 import type { ExchangeRate, WorkspaceSettings } from '../settings/model';
 import type { LocalDate } from '../shared/dates';
@@ -72,6 +77,12 @@ export interface WorkspaceRepositories {
   readonly assets: ScopedRepository<Asset, AssetId>;
   readonly investmentTransactions: ScopedRepository<InvestmentTransaction, InvestmentTransactionId>;
   readonly priceSnapshots: ScopedRepository<PriceSnapshot, PriceSnapshotId>;
+  readonly investmentStrategies: ScopedRepository<InvestmentPositionStrategy, string>;
+  readonly monitoringRules: ScopedRepository<MonitoringRule,string>;
+  readonly savedOpportunities: ScopedRepository<SavedOpportunity,string>;
+  readonly investmentRiskPolicies: ScopedRepository<InvestmentRiskPolicy, string>;
+  readonly investmentThesisRevisions: ScopedRepository<InvestmentThesisRevision, string>;
+  readonly investmentTheses: ScopedRepository<InvestmentThesis, string>;
   readonly settings: SettingsRepository;
   readonly audit: AuditRepository;
   readonly notifications: NotificationRepository;

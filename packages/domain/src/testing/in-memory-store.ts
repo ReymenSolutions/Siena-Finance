@@ -1,9 +1,19 @@
+import { monitoringRuleSchema,type MonitoringRule } from '../investments/intelligence/monitoring-schemas';
+import { savedOpportunitySchema, type SavedOpportunity } from '../investments/intelligence/scout-schemas';
+import { thesisRevisionSchema } from '../investments/intelligence/thesis-schemas';
+import type { InvestmentThesisRevision } from '../investments/intelligence/thesis-schemas';
+import { investmentRiskPolicySchema } from '../investments/intelligence/portfolio-schemas';
+import type { InvestmentRiskPolicy } from '../investments/intelligence/portfolio-schemas';
 import type { AccessContext } from '../access/access-context';
 import { assertAccessContext } from '../access/access-context';
 import type { AuditEvent } from '../audit/model';
 import type { Budget } from '../budgets/model';
 import type { IdentityRepository, User, Workspace, WorkspaceMembership } from '../identity/model';
 import type { Asset, InvestmentTransaction, PriceSnapshot } from '../investments/model';
+import { validateAssetIdentity } from '../investments/identity';
+import type { InvestmentPositionStrategy, InvestmentThesis } from '../investments/intelligence/model';
+import { investmentStrategyRowSchema, investmentThesisRowSchema } from '../investments/intelligence/schemas';
+import { parseInput } from '../shared/validation';
 import type { Account, Category, Tag, Transaction } from '../ledger/model';
 import type { MerchantRule, ShortcutIntegration, TransactionImport } from '../imports/model';
 import type { Notification, NotificationRepository } from '../notifications/model';
@@ -36,6 +46,12 @@ export class InMemoryStore implements IdentityRepository, LedgerStore {
   private readonly assets = new Map<string, Asset>();
   private readonly investmentTxs = new Map<string, InvestmentTransaction>();
   private readonly prices = new Map<string, PriceSnapshot>();
+  private readonly strategies = new Map<string, InvestmentPositionStrategy>();
+  private readonly monitoringRules = new Map<string,MonitoringRule>();
+  private readonly savedOpportunities = new Map<string,SavedOpportunity>();
+  private readonly riskPolicies = new Map<string, InvestmentRiskPolicy>();
+  private readonly thesisRevisions = new Map<string, InvestmentThesisRevision>();
+  private readonly theses = new Map<string, InvestmentThesis>();
   private readonly settings = new Map<string, WorkspaceSettings>();
   private readonly audit: AuditEvent[] = [];
   private readonly notifications = new Map<string, Notification>();
@@ -74,7 +90,7 @@ export class InMemoryStore implements IdentityRepository, LedgerStore {
   }
 
   async atomically<T>(work: () => Promise<T>): Promise<T> {
-    const tables = [this.accounts, this.categories, this.tags, this.transactions, this.budgets, this.rules, this.rates, this.assets, this.investmentTxs, this.prices, this.settings, this.notifications, this.imports, this.merchantRules, this.integrations] as Map<string, unknown>[];
+    const tables = [this.accounts, this.categories, this.tags, this.transactions, this.budgets, this.rules, this.rates, this.assets, this.investmentTxs, this.prices, this.settings, this.notifications, this.imports, this.merchantRules, this.integrations, this.strategies, this.theses, this.riskPolicies, this.thesisRevisions, this.savedOpportunities,this.monitoringRules] as Map<string, unknown>[];
     const saved = tables.map((t) => new Map(t));
     const auditLength = this.audit.length;
     try {
@@ -125,12 +141,47 @@ export class InMemoryStore implements IdentityRepository, LedgerStore {
         ref(this.categories, r.categoryId);
       }),
       exchangeRates: this.scoped(this.rates, ws),
-      assets: this.scoped(this.assets, ws),
+      assets: this.scoped(this.assets, ws, (r) => {
+        validateAssetIdentity(r, [...this.accounts.values()], this.workspaces.get(ws)?.kind === 'PERSONAL');
+        for (const other of this.assets.values()) if (r.deletedAt === null && other.deletedAt === null && other.id !== r.id && other.workspaceId === ws && other.symbol === r.symbol && other.currency === r.currency && other.exchange === r.exchange) throw new DomainError('CONFLICT', 'Listado ya existe');
+      }),
       investmentTransactions: this.scoped(this.investmentTxs, ws, (t) => {
         ref(this.accounts, t.accountId);
         ref(this.assets, t.assetId);
       }),
       priceSnapshots: this.scoped(this.prices, ws, (p) => ref(this.assets, p.assetId)),
+      investmentStrategies: this.scoped(this.strategies, ws, (r) => {
+        parseInput(investmentStrategyRowSchema, r);
+        if (this.workspaces.get(ws)?.kind !== 'PERSONAL') throw new DomainError('FORBIDDEN', 'Solo espacios personales');
+        ref(this.assets, r.assetId);
+        ref(this.accounts, r.accountId);
+        if (r.accountId !== null && this.accounts.get(r.accountId)?.type !== 'BROKERAGE') throw new DomainError('VALIDATION_FAILED', 'Cuenta no es broker');
+        for (const other of this.strategies.values()) {
+          if (r.deletedAt === null && other.deletedAt === null && other.id !== r.id && other.workspaceId === ws && other.accountId === r.accountId && other.assetId === r.assetId) throw new DomainError('CONFLICT', 'Estrategia ya existe');
+        }
+      }),
+      monitoringRules:{get:async(id)=>{const r=this.monitoringRules.get(id);return r?.workspaceId===ws?r:null;},list:async()=>[...this.monitoringRules.values()].filter(r=>r.workspaceId===ws),save:async(r)=>{monitoringRuleSchema.parse(r);if(r.workspaceId!==ws||this.workspaces.get(ws)?.kind!=='PERSONAL')throw new DomainError('FORBIDDEN','Personal monitoring only');if(r.assetId)ref(this.assets,r.assetId);if(r.thesisId)ref(this.theses,r.thesisId);for(const a of r.selection.accountIds){ref(this.accounts,a);if(this.accounts.get(a)?.type!=='BROKERAGE')throw new DomainError('FORBIDDEN','BROKERAGE required');}const old=this.monitoringRules.get(r.id);if(old&&(old.workspaceId!==ws||r.version<old.version||r.version===old.version&&JSON.stringify(old)!==JSON.stringify(r)))throw new DomainError('CONFLICT','Rule version conflict');this.monitoringRules.set(r.id,r);}},
+      savedOpportunities: this.scoped(this.savedOpportunities,ws,(r)=>{parseInput(savedOpportunitySchema,r);const old=this.savedOpportunities.get(r.id);if(old&&(old.assetId!==r.assetId||old.category!==r.category))throw new DomainError('CONFLICT','Identidad de oportunidad inmutable');ref(this.assets,r.assetId);if(this.workspaces.get(ws)?.kind!=='PERSONAL')throw new DomainError('FORBIDDEN','Solo espacios personales');for(const other of this.savedOpportunities.values())if(other.id!==r.id&&other.workspaceId===ws&&other.assetId===r.assetId&&other.category===r.category&&other.deletedAt===null&&r.deletedAt===null)throw new DomainError('CONFLICT','Oportunidad guardada duplicada');}),
+      investmentRiskPolicies: this.scoped(this.riskPolicies, ws, (r) => {
+        parseInput(investmentRiskPolicySchema, r);
+        if (this.workspaces.get(ws)?.kind !== 'PERSONAL') throw new DomainError('FORBIDDEN', 'Solo espacios personales');
+        for (const id of r.accountIds) { ref(this.accounts, id); if (this.accounts.get(id)?.type !== 'BROKERAGE') throw new DomainError('FORBIDDEN', 'Cuenta no brokerage'); }
+      }),
+      investmentThesisRevisions: this.scoped(this.thesisRevisions, ws, (r) => {
+        parseInput(thesisRevisionSchema, r); ref(this.theses, r.thesisId);
+        if (this.workspaces.get(ws)?.kind !== 'PERSONAL') throw new DomainError('FORBIDDEN', 'Solo espacios personales');
+        const old = this.thesisRevisions.get(r.id);
+        if (old && JSON.stringify(old) !== JSON.stringify(r)) throw new DomainError('CONFLICT', 'Revisión inmutable');
+        for (const other of this.thesisRevisions.values()) if (other.id !== r.id && other.thesisId === r.thesisId && other.revisionNumber === r.revisionNumber) throw new DomainError('CONFLICT', 'Revision number duplicado');
+      }),
+      investmentTheses: this.scoped(this.theses, ws, (r) => {
+        parseInput(investmentThesisRowSchema, r);
+        if (this.workspaces.get(ws)?.kind !== 'PERSONAL') throw new DomainError('FORBIDDEN', 'Solo espacios personales');
+        ref(this.assets, r.assetId); ref(this.accounts, r.accountId); ref(this.strategies, r.strategyId);
+        const strategy = this.strategies.get(r.strategyId)!;
+        if (strategy.accountId !== r.accountId || strategy.assetId !== r.assetId) throw new DomainError('VALIDATION_FAILED', 'Tesis de otra posición');
+        if (this.assets.get(r.assetId)?.currency !== r.currency) throw new DomainError('CURRENCY_MISMATCH', 'Moneda distinta');
+      }),
       settings: {
         get: async () => this.settings.get(ws) ?? null,
         save: async (s) => {

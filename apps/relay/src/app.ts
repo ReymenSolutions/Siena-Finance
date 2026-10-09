@@ -1,6 +1,23 @@
+import { AdvancedIntelligenceOrchestrator } from './agent/advanced-orchestrator';
+import { enforceAgentAI } from './agent/ai-enforcement';
+import { InvestmentChatOrchestrator } from './agent/chat-orchestrator';
+import type { ChatOptions } from './agent/chat-orchestrator';
+import { ChatActions } from './agent/chat-actions';
+import { MonitoringOrchestrator } from './agent/monitoring-orchestrator';
+import { monitoringCommitSchema,monitoringRuleSchema,ACCOUNT_SCOUT_CAPABILITY } from '@siena/domain';
+import { OpportunityScoutOrchestrator,scoutActionSchema } from './agent/scout-orchestrator';
+import { scoutRequestSchema, AgentProviderError } from '@siena/domain';
+import { ThematicOrchestrator, thematicRequestSchema } from './agent/thematic-orchestrator';
+import { ThesisOrchestrator } from './agent/thesis-orchestrator';
+import { decideThesisSuggestion, thesisDecisionSchema } from './agent/thesis-decision';
+import { thesisReviewRequestSchema, investmentStrategyRowSchema } from '@siena/domain';
+import { commitThesisRevision, thesisRelayCommitSchema } from './agent/thesis-commit';
+import { PersonalAccountDataSource } from './agent/account-data-source';
+import { PortfolioOrchestrator } from './agent/portfolio-orchestrator';
+import { portfolioRequestSchema, portfolioProposalRequestSchema, portfolioRunSchema, selectionKey } from '@siena/domain';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { MarketDataProvider } from '@siena/domain';
-import { ACCOUNT_TABLES, checkAccountRow, formatMoneyLabel, isDomainError, parseMoney, parseShortcutEvent, vaultEnvelopeSchema } from '@siena/domain';
+import { ACCOUNT_INTELLIGENCE_CAPABILITY, ACCOUNT_THESIS_CAPABILITY, ACCOUNT_PORTFOLIO_CAPABILITY, ACCOUNT_IDENTITY_CAPABILITY, ACCOUNT_LEGACY_INTELLIGENCE_CAPABILITY, ACCOUNT_INTELLIGENCE_TABLES, ACCOUNT_TABLES, checkAccountRow, formatMoneyLabel, isDomainError, parseMoney, parseShortcutEvent, vaultEnvelopeSchema } from '@siena/domain';
 import { z } from 'zod';
 import type { AiEngine } from './ai';
 import { describeAiFailure, estimateCostUsd } from './ai';
@@ -24,9 +41,24 @@ import type { SendMail } from './mailer';
 import { clearSessionCookie, describeUserAgent, readCookie, serializeSessionCookie, sessionCookieName, verifyPassword } from './web-auth';
 import { FEEDBACK_IMAGE_DONE_DAYS, FEEDBACK_IMAGE_MAX_DAYS } from './store';
 import type { DeviceRow, IntegrationRow, RelayStore, UserRow } from './store';
+import { AgentEvidenceRepository } from './agent/repository';
+import { SienaAgentOrchestrator } from './agent/research-orchestrator';
+import type { ResearchOptions } from './agent/research-orchestrator';
+import { researchRequestSchema } from '@siena/domain';
 import { statfsSync } from 'node:fs';
 
 export interface RelayOptions {
+  readonly chat?: ChatOptions | null;
+  readonly advanced?: ResearchOptions | null;
+  /** Foundation read/decision APIs only; no AI generation or tools. Off by default. */
+  readonly agentEnabled?: boolean;
+  /** Explicit development/test evaluation only; absent in production. */
+  readonly research?: ResearchOptions;
+  readonly monitoring?: ResearchOptions | null;
+  readonly scout?: ResearchOptions | null;
+  readonly thesis?: ResearchOptions | null;
+  readonly thesisBudget?: { inputTokenBudget: number; contextBudget: number; outputTokenBudget: number };
+  readonly portfolio?: ResearchOptions;
   readonly store: RelayStore;
   /**
    * Legacy pairing for the owner from before accounts (''/absent: disabled).
@@ -132,6 +164,8 @@ const MAX_BODY = 4 * 1024;
 const PREFIX = '/api/shortcuts/v1';
 const MARKET = '/api/market/v1';
 const AI = '/api/ai/v1';
+function hasIdentity(row: unknown): boolean { return !!row && typeof row === 'object' && 'identity' in row && !!row.identity; }
+const AGENT = '/api/agent/v1';
 const DATA = '/api/data/v1';
 const SYNC = '/api/sync/v1';
 const AUTH = '/api/auth/v1';
@@ -255,6 +289,7 @@ const integrationBody = z.object({
 const integrationPatch = z.object({ saveLocation: z.boolean().optional(), notify: z.boolean().optional() });
 const pushBody = z.object({ expoPushToken: z.string().regex(/^(Expo|Exponent)PushToken\[[A-Za-z0-9_-]{10,100}\]$/).nullable(), discreet: z.boolean().optional() });
 const dataPushBody = z.object({
+  capability: z.string().max(80).optional(),
   rows: z
     .array(
       z.object({
@@ -904,6 +939,168 @@ export function createRelay(options: RelayOptions) {
 
     // --- The signed-in account.
     const me = device.user_id ? store.user(device.user_id) : undefined;
+    if (path.startsWith(`${AGENT}/`)) {
+      if (!options.agentEnabled) throw new HttpError(404, 'not_found', 'No encontrado');
+      if (!me || device.space_id) throw new HttpError(403, 'forbidden', 'Agent requiere una cuenta personal');
+      if (!limiter.allow(`agent:${me.id}`, 30, 60_000)) throw new HttpError(429, 'rate_limited', 'Demasiadas consultas');
+      const evidence = new AgentEvidenceRepository(store, me.id, { seal: sealRow, open: openRow });
+      if(path.startsWith(`${AGENT}/advanced/`)&&method==='POST'){
+        if(!options.advanced)throw new HttpError(404,'not_found','Advanced no habilitado');
+        const agent=new AdvancedIntelligenceOrchestrator(store,me.id,{seal:sealRow,open:openRow},enforceAgentAI(options.advanced,store,me.id),now),raw=await readJson(req),selection=portfolioRequestSchema.shape.selection;
+        try{
+          if(path.endsWith('/run'))return send(res,200,await agent.run(raw));
+          if(path.endsWith('/history')){const b=parse(z.object({selection,filters:z.object({before:z.string().datetime().optional(),beforeId:z.string().max(100).optional(),model:z.string().max(120).optional(),prompt:z.string().max(100).optional(),kind:z.string().max(100).optional(),from:z.string().datetime().optional(),to:z.string().datetime().optional(),asset:z.string().max(100).optional(),action:z.string().max(40).optional(),strategy:z.string().max(40).optional(),outcome:z.string().max(100).optional(),status:z.string().max(40).optional()}).strict().optional()}).strict(),raw);return send(res,200,agent.history(b.selection,b.filters));}
+          if(path.endsWith('/read')){const b=parse(z.object({selection,runId:z.string().max(100)}).strict(),raw);return send(res,200,{run:agent.read(b.runId,b.selection)});}
+          if(path.endsWith('/models')){const b=parse(z.object({selection,filters:z.object({before:z.string().datetime().optional(),beforeId:z.string().max(100).optional()}).strict().optional()}).strict(),raw);return send(res,200,agent.models(b.selection,b.filters));}
+          if(path.endsWith('/explain')){const b=parse(z.object({selection,runId:z.string().max(100)}).strict(),raw);return send(res,200,await agent.explain(b.runId,b.selection));}
+          if(path.endsWith('/link')){const b=parse(z.object({selection,proposalId:z.string().max(100),transactionId:z.string().max(100),quantity:z.string().max(32),expectedVersion:z.number().int().positive(),event:z.enum(['LINK','UNLINK']),previousEventId:z.string().max(100).nullable(),confirmed:z.boolean(),confirmationId:z.string().uuid().optional()}).strict(),raw);return send(res,200,{event:agent.link(b.selection,b.proposalId,b.transactionId,b.quantity,b.expectedVersion,b.event,b.previousEventId,b.confirmed,b.confirmationId)});}
+          if(path.endsWith('/daily')){const b=parse(z.object({selection,enabled:z.boolean(),confirmed:z.literal(true)}).strict(),raw);new PersonalAccountDataSource(store,me.id,openRow).validateSelection(b.selection);store.advanced.setDaily(me.id,b.selection,b.enabled,now().toISOString(),{seal:sealRow,open:openRow});store.audit('ADVANCED_DAILY_NAV_OPT_IN',at,{userId:me.id});return send(res,200,{enabled:b.enabled});}
+        }catch(e){if(isDomainError(e))throw new HttpError(e.code==='CONFLICT'?409:e.code==='FORBIDDEN'?403:e.code==='NOT_FOUND'?404:400,e.code.toLowerCase(),e.message);if(e instanceof z.ZodError)throw new HttpError(400,'invalid','Invalid Advanced contract');if(e instanceof AgentProviderError)throw new HttpError(400,e.code.toLowerCase(),e.message);throw e;}
+        throw new HttpError(404,'not_found','Unknown Advanced route');
+      }
+      if(path.startsWith(`${AGENT}/chat/`)&&method==='POST'){
+        if(!options.chat)throw new HttpError(404,'not_found','Chat no habilitado');
+        const config={...options.chat,domain:enforceAgentAI(options.chat.domain,store,me.id)},cipher={seal:sealRow,open:openRow},agent=new InvestmentChatOrchestrator(store,me.id,cipher,config,now);
+        const chatId=z.string().min(1).max(100),version=z.number().int().positive();
+        try {
+          const raw=await readJson(req,24*1024);
+          if(path.endsWith('/open'))return send(res,200,{conversation:agent.open(raw)});
+          if(path.endsWith('/list')){parse(z.object({}).strict(),raw);store.chat.prune(me.id,at,config.retentionDays);return send(res,200,{conversations:store.chat.list(me.id,cipher)});}
+          if(path.endsWith('/read')){const b=parse(z.object({conversationId:chatId}).strict(),raw);return send(res,200,agent.read(b.conversationId));}
+          if(path.endsWith('/delete')){const b=parse(z.object({conversationId:chatId,expectedVersion:version}).strict(),raw);agent.read(b.conversationId);store.chat.delete(me.id,b.conversationId,b.expectedVersion,cipher);store.audit('CHAT_CONVERSATION_DELETED',at,{userId:me.id});return send(res,200,{deleted:true});}
+          if(path.endsWith('/cancel')){const b=parse(z.object({conversationId:chatId,turnId:chatId}).strict(),raw);agent.cancel(b.conversationId,b.turnId);return send(res,200,{cancelled:true});}
+          if(path.endsWith('/prepare')){const b=parse(z.object({conversationId:chatId,expectedVersion:version,action:z.unknown()}).strict(),raw);return send(res,200,{action:new ChatActions(store,me.id,cipher,config.domain,now).prepare(b.conversationId,b.expectedVersion,b.action)});}
+          if(path.endsWith('/confirm')){const b=parse(z.object({actionId:chatId,previewHash:z.string().length(64),decision:z.enum(['ACCEPTED','REJECTED'])}).strict(),raw);return send(res,200,{action:new ChatActions(store,me.id,cipher,config.domain,now).decide(b.actionId,b.previewHash,b.decision)});}
+          if(path.endsWith('/turn')){
+            const b=parse(z.object({conversationId:chatId,expectedVersion:version,turnId:chatId,text:z.string().min(1).max(4000)}).strict(),raw),controller=new AbortController(),abort=()=>{if(!res.writableEnded)controller.abort();};req.once('aborted',abort);res.once('close',abort);
+            const stream=req.headers.accept==='text/event-stream';if(stream){agent.read(b.conversationId);res.writeHead(200,{'content-type':'text/event-stream','cache-control':'no-store','x-accel-buffering':'no'});}
+            try{const result=await agent.turn(b.conversationId,b.expectedVersion,b.turnId,b.text,controller.signal,p=>{if(stream&&!res.destroyed)res.write(`event: progress\ndata: ${JSON.stringify(p)}\n\n`);});if(stream){if(!res.destroyed)res.end(`event: final\ndata: ${JSON.stringify(result)}\n\n`);return;}return send(res,200,result);}
+            catch(e){if(stream){if(!res.destroyed)res.end('event: error\ndata: {"error":"turn_failed"}\n\n');return;}throw e;}finally{req.off('aborted',abort);res.off('close',abort);}
+          }
+        }catch(e){if(isDomainError(e))throw new HttpError(e.code==='CONFLICT'?409:e.code==='FORBIDDEN'?403:e.code==='NOT_FOUND'?404:400,e.code.toLowerCase(),e.message);if(e instanceof AgentProviderError)throw new HttpError(400,e.code.toLowerCase(),e.message);if(e instanceof z.ZodError)throw new HttpError(400,'invalid','Contrato chat inválido');throw e;}
+        throw new HttpError(404,'not_found','Ruta chat desconocida');
+      }
+      if(path.startsWith(`${AGENT}/monitoring/`)&&method==='POST'){
+        if(!options.monitoring)throw new HttpError(404,'not_found','Monitoring no habilitado');
+        const config=enforceAgentAI(options.monitoring, store, me.id);
+        const agent=new MonitoringOrchestrator(store,me.id,{seal:sealRow,open:openRow},config,now,options.timeZone);
+        try {
+          if(path.endsWith('/rules')){parse(z.object({}).strict(),await readJson(req));return send(res,200,{rules:agent.list(),preferences:store.monitoring.preferences(me.id)});}
+          if(path.endsWith('/commit'))return send(res,200,{rule:agent.commit(parse(monitoringCommitSchema,await readJson(req)))});
+          if(path.endsWith('/check')){const b=parse(z.object({ruleId:z.string().max(64),mode:z.enum(['MANUAL_REFRESH','APP_FOREGROUND_CHECK']),fetchMarket:z.boolean().default(false)}).strict(),await readJson(req));return send(res,200,await agent.check(b.ruleId,b.mode,b.fetchMarket));}
+          if(path.endsWith('/history')){const b=parse(z.object({before:z.string().datetime().optional(),beforeId:z.string().max(64).optional()}).strict(),await readJson(req));return send(res,200,{events:store.monitoring.history(me.id,{seal:sealRow,open:openRow},b.before,b.beforeId)});}
+          if(path.endsWith('/event')){const b=parse(z.object({eventId:z.string().max(64)}).strict(),await readJson(req));return send(res,200,store.monitoring.event(me.id,b.eventId,{seal:sealRow,open:openRow}));}
+          if(path.endsWith('/action')){const b=parse(z.object({eventId:z.string().max(64),action:z.enum(['SEEN','ACKNOWLEDGED','DISMISSED','RESOLVED']),expectedVersion:z.number().int().positive()}).strict(),await readJson(req));const state=store.monitoring.action(me.id,b.eventId,b.action,b.expectedVersion,now().toISOString(),{seal:sealRow,open:openRow});store.audit('MONITORING_USER_ACTION',now().toISOString(),{userId:me.id});return send(res,200,{userState:state});}
+          if(path.endsWith('/preferences')){const b=parse(z.object({mutedAssets:z.array(z.string().max(64)).max(100),push:z.boolean()}).strict(),await readJson(req));const rules=agent.list().map(r=>r.rule);if(b.mutedAssets.some(id=>!rules.some(r=>r.assetId===id)))throw new HttpError(400,'invalid','Unknown monitored asset');store.monitoring.setPreferences(me.id,b);return send(res,200,{preferences:b});}
+          if(path.endsWith('/explain')){if(!limiter.allow(`monitoring-ai:${me.id}`,2,86400000))throw new HttpError(429,'rate_limited','Límite de interpretación');const b=parse(z.object({eventId:z.string().max(64)}).strict(),await readJson(req));return send(res,200,{run:await agent.explain(store.monitoring.event(me.id,b.eventId,{seal:sealRow,open:openRow}).event)});}
+        }catch(e){if(isDomainError(e))throw new HttpError(e.code==='CONFLICT'?409:e.code==='FORBIDDEN'?403:e.code==='NOT_FOUND'?404:400,e.code.toLowerCase(),e.message);throw e;}
+        throw new HttpError(404,'not_found','Ruta Monitoring desconocida');
+      }
+      if(path.startsWith(`${AGENT}/opportunities/`)&&method==='POST'){
+        if(!options.scout)throw new HttpError(404,'not_found','Scout no habilitado');
+        const config=enforceAgentAI(options.scout, store, me.id);
+        const scout=new OpportunityScoutOrchestrator(store,me.id,{seal:sealRow,open:openRow},config,now);
+        const controller=new AbortController();const aborted=()=>controller.abort(),closed=()=>{if(!res.writableEnded)controller.abort();};req.once('aborted',aborted);res.once('close',closed);
+        try {
+          if(path.endsWith('/preview'))return send(res,200,{report:(await scout.preview(parse(scoutRequestSchema,await readJson(req)))).report});
+          if(path.endsWith('/screen')||path.endsWith('/analyze')||path.endsWith('/enrich'))return send(res,200,{report:await scout.action(parse(scoutActionSchema,await readJson(req)),path.endsWith('/screen')?'screen':path.endsWith('/enrich')?'enrich':'analyze',controller.signal)});
+          if(path.endsWith('/history')){const input=parse(z.object({request:scoutRequestSchema,runId:z.string().max(64)}).strict(),await readJson(req));return send(res,200,{run:scout.read(input.runId,input.request)});}
+          if(path.endsWith('/handoff')){const input=parse(z.object({request:scoutRequestSchema,runId:z.string().max(64),opportunityId:z.string().max(64),accountId:z.string().max(64)}).strict(),await readJson(req));return send(res,200,await scout.handoff(input));}
+        }catch(e){if(isDomainError(e))throw new HttpError(e.code==='CONFLICT'?409:e.code==='FORBIDDEN'?403:e.code==='NOT_FOUND'?404:400,e.code.toLowerCase(),e.message);if(e instanceof AgentProviderError)throw new HttpError(e.code==='RATE_LIMITED'?429:400,e.code.toLowerCase(),e.message);throw e;}finally{req.off('aborted',aborted);res.off('close',closed);}
+      }
+      if ((path === `${AGENT}/thematic/preview` || path === `${AGENT}/thematic/analyze`) && method === 'POST') {
+        if (!options.thesis) throw new HttpError(404,'not_found','Research temático no habilitado');
+        const input=parse(thematicRequestSchema,await readJson(req)), useAI=path.endsWith('/analyze');
+        if(useAI&&!limiter.allow(`thematic-ai:${me.id}`,3,60000))throw new HttpError(429,'rate_limited','Demasiados análisis');
+        const config=enforceAgentAI(options.thesis, store, me.id);
+        const controller=new AbortController(),abort=()=>{if(!res.writableEnded)controller.abort();};res.once('close',abort);
+        try{return send(res,200,{report:await new ThematicOrchestrator(store,me.id,{seal:sealRow,open:openRow},config,now,options.thesisBudget).analyze(input,useAI,controller.signal)});}
+        catch(e){if(isDomainError(e))throw new HttpError(e.code==='FORBIDDEN'?403:e.code==='NOT_FOUND'?404:400,e.code,e.message);throw e;}
+        finally{res.off('close',abort);}
+      }
+      if (path.startsWith(`${AGENT}/thesis/`) && path !== `${AGENT}/thesis/commit` && method === 'POST') {
+        if (!options.thesis) throw new HttpError(404,'not_found','No encontrado');
+        const config=enforceAgentAI(options.thesis, store, me.id);
+        const agent=new ThesisOrchestrator(store,me.id,{seal:sealRow,open:openRow},config,now,options.thesisBudget);
+        const controller=new AbortController(); const abort=()=>{if(!res.writableEnded)controller.abort();}; res.once('close',abort);
+        try {
+          if(path.endsWith('/read')) {const input=parse(z.object({selection:portfolioRequestSchema.shape.selection,thesisId:z.string()}).strict(),await readJson(req));return send(res,200,agent.read(input.selection,input.thesisId));}
+          if(path.endsWith('/review')) {const input=parse(thesisReviewRequestSchema,await readJson(req));if(input.useAI&&!limiter.allow(`thesis-ai:${me.id}`,3,60000))throw new HttpError(429,'rate_limited','Demasiados análisis');return send(res,200,{run:await agent.review(input,controller.signal)});}
+          if(path.endsWith('/decision')) return send(res,200,decideThesisSuggestion(store,me.id,{seal:sealRow,open:openRow},agent,parse(thesisDecisionSchema,await readJson(req)),at));
+          if(path.endsWith('/associate')) {
+            const input=parse(z.object({selection:portfolioRequestSchema.shape.selection,strategyId:z.string(),thesisId:z.string().nullable(),expectedThesisId:z.string().nullable()}).strict(),await readJson(req));
+            new PersonalAccountDataSource(store,me.id,openRow).validateSelection(input.selection);
+            const stored=store.accountRow(me.id,'investmentStrategies',input.strategyId);if(!stored||stored.deleted)throw new HttpError(404,'not_found','Estrategia no encontrada');
+            const strategy=investmentStrategyRowSchema.parse(JSON.parse(openRow(stored.body)));
+            if(strategy.workspaceId!==input.selection.workspaceId||strategy.accountId&&!input.selection.accountIds.includes(strategy.accountId))throw new HttpError(403,'forbidden','Estrategia fuera de selección');
+            if(input.thesisId){const t=agent.read(input.selection,input.thesisId).thesis;if(t.strategyId!==strategy.id||t.thesisDetails?.content.lifecycleStatus==='CLOSED')throw new HttpError(400,'invalid','Tesis incompatible/CLOSED');}
+            const row={...strategy,effectiveThesisId:input.thesisId,updatedAt:at,version:strategy.version+1};
+            store.accountRowsPut(me.id,[{tbl:'investmentStrategies',rowId:row.id,updatedAt:at,deleted:false,body:sealRow(JSON.stringify(row))}],()=>{const current=investmentStrategyRowSchema.parse(JSON.parse(openRow(store.accountRow(me.id,'investmentStrategies',row.id)!.body)));if((current.effectiveThesisId??null)!==input.expectedThesisId)throw new HttpError(409,'conflict','Asociación cambió');});
+            store.audit('THESIS_ASSOCIATED',at,{userId:me.id});return send(res,200,{strategy:row});
+          }
+          throw new HttpError(404,'not_found','No encontrado');
+        }catch(e){if(isDomainError(e))throw new HttpError(e.code==='CONFLICT'?409:e.code==='FORBIDDEN'?403:e.code==='NOT_FOUND'?404:400,e.code,e.message);throw e;}finally{res.off('close',abort);}
+      }
+      if (path === `${AGENT}/thesis/commit` && method === 'POST') {
+        if (!options.thesis) throw new HttpError(404, 'not_found', 'No encontrado');
+        try { const input = parse(thesisRelayCommitSchema, await readJson(req)); return send(res, 200, commitThesisRevision(store, me.id, { seal: sealRow, open: openRow }, input)); }
+        catch (e) { if (isDomainError(e)) throw new HttpError(e.code === 'CONFLICT' ? 409 : e.code === 'NOT_FOUND' ? 404 : e.code === 'FORBIDDEN' ? 403 : 400, e.code, e.message); throw e; }
+      }
+      if (path.startsWith(`${AGENT}/portfolio/`) && method === 'POST') {
+        if (!options.portfolio) throw new HttpError(404, 'not_found', 'Portfolio de evaluación no habilitado');
+        if (!['preview','analyze','history','proposals'].some((n) => path === `${AGENT}/portfolio/${n}`)) throw new HttpError(404, 'not_found', 'No encontrado');
+        const raw = await readJson(req);
+        const controller = new AbortController(); const abort = () => { if (!res.writableEnded) controller.abort(); }; res.once('close', abort);
+        try {
+          const config = enforceAgentAI(options.portfolio, store, me.id);
+          const portfolio = new PortfolioOrchestrator(store, me.id, { seal: sealRow, open: openRow }, config, now);
+          if (path.endsWith('/proposals')) return send(res, 200, { proposal: portfolio.createProposal(parse(portfolioProposalRequestSchema, raw)) });
+          const { selection } = parse(portfolioRequestSchema, raw);
+          if (path.endsWith('/history')) {
+            new PersonalAccountDataSource(store, me.id, openRow).validateSelection(selection);
+            const reports = store.agentRecentRuns(me.id).flatMap((row) => { const run = portfolioRunSchema.safeParse(JSON.parse(openRow(row.body))); return run.success && run.data.userId === me.id && selectionKey(run.data.selection) === selectionKey(selection) ? [run.data.validatedOutput] : []; }).slice(0, 10);
+            return send(res, 200, { reports });
+          }
+          if (path.endsWith('/analyze') && !limiter.allow(`portfolio-ai:${me.id}`, 3, 60000)) throw new HttpError(429, 'rate_limited', 'Demasiados análisis');
+          return send(res, 200, { report: await portfolio.portfolio(selection, path.endsWith('/analyze'), controller.signal) });
+        } catch (error) { if (isDomainError(error)) throw new HttpError(error.code === 'CONFLICT' ? 409 : error.code === 'NOT_FOUND' ? 404 : error.code === 'FORBIDDEN' ? 403 : 400, error.code.toLowerCase(), error.message); throw error; }
+        finally { res.off('close', abort); }
+      }
+      if (path.startsWith(`${AGENT}/research/`) && method === 'POST') {
+        if (!options.research) throw new HttpError(404, 'not_found', 'Research de evaluación no habilitado');
+        if (!['preview', 'analyze', 'history'].some((name) => path === `${AGENT}/research/${name}`)) throw new HttpError(404, 'not_found', 'No encontrado');
+        const input = parse(researchRequestSchema, await readJson(req));
+        try {
+          if (path === `${AGENT}/research/history`) return send(res, 200, { reports: evidence.listResearch(input.assetId, input.selection) });
+          if (path === `${AGENT}/research/analyze` && !limiter.allow(`research-ai:${me.id}`, 3, 60_000)) throw new HttpError(429, 'rate_limited', 'Demasiados análisis');
+          const controller = new AbortController();
+          const abort = () => { if (!res.writableEnded) controller.abort(); };
+          res.once('close', abort);
+          try {
+            const agent = new SienaAgentOrchestrator(store, me.id, { seal: sealRow, open: openRow }, enforceAgentAI(options.research, store, me.id), now);
+            return send(res, 200, { report: await agent.research(input.selection, input.assetId, path.endsWith('/analyze'), controller.signal) });
+          } finally { res.off('close', abort); }
+        } catch (error) {
+          if (isDomainError(error)) throw new HttpError(error.code === 'NOT_FOUND' ? 404 : error.code === 'FORBIDDEN' ? 403 : 400, error.code.toLowerCase(), error.message);
+          throw error;
+        }
+      }
+      if (path === `${AGENT}/proposals` && method === 'GET') return send(res, 200, { proposals: evidence.listProposals().filter((p) => url.searchParams.get('schemaVersion') === '3' || !('schemaVersion' in p)) });
+      const match = /^\/api\/agent\/v1\/proposals\/([A-Za-z0-9_-]{1,64})\/decision$/.exec(path);
+      if (match && method === 'POST') {
+        const b = parse(z.object({ decision: z.enum(['ACCEPTED', 'REJECTED']) }).strict(), await readJson(req));
+        try {
+          return send(res, 200, { proposal: evidence.decide(match[1]!, b.decision, at) });
+        } catch (error) {
+          if (isDomainError(error)) {
+            const status = error.code === 'NOT_FOUND' ? 404 : error.code === 'CONFLICT' ? 409 : error.code === 'FORBIDDEN' ? 403 : 400;
+            throw new HttpError(status, error.code.toLowerCase(), error.message);
+          }
+          throw error;
+        }
+      }
+      throw new HttpError(404, 'not_found', 'No encontrado');
+    }
     // --- Passkeys of this account (adding one asks for the password: a stolen session cannot plant its own).
     if (path === `${AUTH}/passkeys` && method === 'GET') {
       if (!me) throw new HttpError(403, 'forbidden', 'Solo con una cuenta');
@@ -1337,24 +1534,54 @@ export function createRelay(options: RelayOptions) {
       if (!device.user_id || device.space_id) throw new HttpError(403, 'forbidden', 'Inicia sesión con tu cuenta para guardar tus datos en el servidor');
       if (!limiter.allow(`data:${device.id}`, limits.syncPerDeviceMinute * 3, 60_000)) throw new HttpError(429, 'rate_limited', 'Demasiadas sincronizaciones seguidas');
       const userId = device.user_id;
-      if (path === `${DATA}/status` && method === 'GET') return send(res, 200, store.accountRowsStatus(userId));
+      if (path === `${DATA}/status` && method === 'GET') return send(res, 200, { ...store.accountRowsStatus(userId), supportedTables: ACCOUNT_TABLES, supportedCapabilities: [ACCOUNT_LEGACY_INTELLIGENCE_CAPABILITY, ACCOUNT_IDENTITY_CAPABILITY, ACCOUNT_PORTFOLIO_CAPABILITY, ACCOUNT_THESIS_CAPABILITY, ACCOUNT_SCOUT_CAPABILITY, ACCOUNT_INTELLIGENCE_CAPABILITY] });
       if (path === `${DATA}/rows` && method === 'GET') {
         const since = Number(url.searchParams.get('since') ?? '0');
         if (!Number.isInteger(since) || since < 0) throw new HttpError(400, 'invalid_payload', 'Cursor inválido');
         const page = store.accountRowsSince(userId, since, DATA_PAGE + 1);
         const more = page.length > DATA_PAGE;
-        const rows = page.slice(0, DATA_PAGE).map((r) => ({
+        // Old clients cannot decode new tables. Advance over hidden rows without exposing them.
+        const capability = url.searchParams.get('capability');
+        const includeMonitoring = capability === ACCOUNT_INTELLIGENCE_CAPABILITY;
+        const includeScout = includeMonitoring || capability === ACCOUNT_SCOUT_CAPABILITY;
+        const includeThesis = includeScout || capability === ACCOUNT_THESIS_CAPABILITY;
+        const includePortfolio = includeThesis || capability === ACCOUNT_PORTFOLIO_CAPABILITY;
+        const includeIdentity = includePortfolio || capability === ACCOUNT_IDENTITY_CAPABILITY || capability === ACCOUNT_PORTFOLIO_CAPABILITY;
+        const includeIntelligence = includeIdentity || capability === ACCOUNT_LEGACY_INTELLIGENCE_CAPABILITY;
+        // Older databases cannot represent multi-listing identity or dependent rows.
+        const hiddenAssets = new Set(includeIdentity ? [] : store.accountAssets(userId).filter((r) => hasIdentity(JSON.parse(openRow(r.body)))).map((r) => r.row_id));
+        const rows = page.slice(0, DATA_PAGE).filter((r) => (includeIntelligence || !ACCOUNT_INTELLIGENCE_TABLES.includes(r.tbl)) && (includePortfolio || r.tbl !== 'investmentRiskPolicies') && (includeThesis || r.tbl !== 'investmentThesisRevisions') && (includeScout || r.tbl !== 'savedOpportunities') && (includeMonitoring || r.tbl !== 'monitoringRules')).map((r) => ({
           table: r.tbl,
           id: r.row_id,
           updatedAt: r.updated_at,
           deleted: r.deleted === 1,
-          row: JSON.parse(openRow(r.body)) as unknown,
+          row: (() => { const row = JSON.parse(openRow(r.body)) as Record<string, unknown>; if (!includeThesis && r.tbl === 'investmentTheses') delete row.thesisDetails; if (!includeThesis && r.tbl === 'investmentStrategies') delete row.effectiveThesisId; if (!includePortfolio && r.tbl === 'investmentStrategies') delete row.targetAllocationBps; if (!includePortfolio && r.tbl === 'exchangeRates') delete row.baseCurrency; return row; })(),
         }));
-        return send(res, 200, { rows, cursor: page.slice(0, DATA_PAGE).at(-1)?.seq ?? since, more });
+        const compatibleRows = rows.filter((r) => {
+          const row = r.row as { assetId?: string };
+          return includeIdentity || (r.table !== 'assets' || !hiddenAssets.has(r.id)) && (!row.assetId || !hiddenAssets.has(row.assetId));
+        });
+        return send(res, 200, { rows: compatibleRows, cursor: page.slice(0, DATA_PAGE).at(-1)?.seq ?? since, more });
       }
       if (path === `${DATA}/rows` && method === 'POST') {
         const body = parse(dataPushBody, await readJson(req, DATA_MAX_BODY));
+        if (body.rows.some((r) => ACCOUNT_INTELLIGENCE_TABLES.includes(r.table)) && body.capability !== ACCOUNT_INTELLIGENCE_CAPABILITY && body.capability !== ACCOUNT_SCOUT_CAPABILITY && body.capability !== ACCOUNT_THESIS_CAPABILITY && body.capability !== ACCOUNT_PORTFOLIO_CAPABILITY && body.capability !== ACCOUNT_IDENTITY_CAPABILITY && body.capability !== ACCOUNT_LEGACY_INTELLIGENCE_CAPABILITY) throw new HttpError(400, 'invalid_payload', 'Falta la capacidad de sincronización de Intelligence');
+        if (body.rows.some((r) => r.table === 'investmentRiskPolicies') && body.capability !== ACCOUNT_INTELLIGENCE_CAPABILITY && body.capability !== ACCOUNT_SCOUT_CAPABILITY && body.capability !== ACCOUNT_THESIS_CAPABILITY && body.capability !== ACCOUNT_PORTFOLIO_CAPABILITY) throw new HttpError(426, 'upgrade_required', 'Política portfolio requiere sync v3');
+        if(body.rows.some(r=>r.table==='savedOpportunities')&&body.capability!==ACCOUNT_INTELLIGENCE_CAPABILITY&&body.capability!==ACCOUNT_SCOUT_CAPABILITY)throw new HttpError(426,'upgrade_required','SavedOpportunity requiere sync v5');
         const prepared = body.rows.map((r) => {
+          if(r.table==='monitoringRules'){if(body.capability!==ACCOUNT_INTELLIGENCE_CAPABILITY)throw new HttpError(426,'upgrade_required','Monitoring requiere sync v6');const current=store.accountRow(userId,r.table,r.id);const rule=monitoringRuleSchema.safeParse(r.row);if(!rule.success||!current||JSON.stringify(JSON.parse(openRow(current.body)))!==JSON.stringify(rule.data))throw new HttpError(409,'rule_conflict','Monitoring requiere confirmación CAS; no editable operational state');}
+
+          if (r.table === 'investmentThesisRevisions' || r.table === 'investmentTheses' && ((r.row as { thesisDetails?: unknown }).thesisDetails || (() => { const old = store.accountRow(userId, r.table, r.id); return old && (JSON.parse(openRow(old.body)) as { thesisDetails?: unknown }).thesisDetails; })())) throw new HttpError(409, 'thesis_conflict', 'Requiere confirmación atómica expectedHeadRevisionId');
+          if (r.table === 'investmentStrategies') { const old = store.accountRow(userId, r.table, r.id); const existing = old ? (JSON.parse(openRow(old.body)) as { effectiveThesisId?: string | null }).effectiveThesisId ?? null : null; const incoming = (r.row as { effectiveThesisId?: string | null }).effectiveThesisId ?? null; if (body.capability !== ACCOUNT_INTELLIGENCE_CAPABILITY && body.capability !== ACCOUNT_SCOUT_CAPABILITY && body.capability !== ACCOUNT_THESIS_CAPABILITY && existing) throw new HttpError(426,'upgrade_required','Asociación requiere sync v4'); if (!Object.hasOwn(r.row as object,'effectiveThesisId') && existing) (r.row as { effectiveThesisId?: string }).effectiveThesisId=existing; if(incoming){const stored=store.accountRow(userId,'investmentTheses',incoming);if(!stored||stored.deleted)throw new HttpError(400,'invalid','Tesis efectiva no encontrada');const t=JSON.parse(openRow(stored.body)) as { strategyId:string;thesisDetails?:{content:{lifecycleStatus:string}} };if(t.strategyId!==r.id||t.thesisDetails?.content.lifecycleStatus==='CLOSED')throw new HttpError(400,'invalid','Tesis incompatible/CLOSED');} }
+
+          if (r.table === 'investmentStrategies' && body.capability !== ACCOUNT_INTELLIGENCE_CAPABILITY && body.capability !== ACCOUNT_SCOUT_CAPABILITY && body.capability !== ACCOUNT_THESIS_CAPABILITY && body.capability !== ACCOUNT_PORTFOLIO_CAPABILITY) { const old = store.accountRow(userId, r.table, r.id); if (old && (JSON.parse(openRow(old.body)) as { targetAllocationBps?: number | null }).targetAllocationBps != null) throw new HttpError(426, 'upgrade_required', 'Asignación objetivo requiere sync v3'); }
+          if (r.table === 'exchangeRates' && body.capability !== ACCOUNT_INTELLIGENCE_CAPABILITY && body.capability !== ACCOUNT_SCOUT_CAPABILITY && body.capability !== ACCOUNT_THESIS_CAPABILITY && body.capability !== ACCOUNT_PORTFOLIO_CAPABILITY) { const old = store.accountRow(userId, r.table, r.id); if (old && (JSON.parse(openRow(old.body)) as { baseCurrency?: string | null }).baseCurrency) throw new HttpError(426, 'upgrade_required', 'Base FX verificada requiere sync v3'); }
+          const incomingIdentity = r.table === 'assets' && hasIdentity(r.row);
+          if (incomingIdentity && body.capability !== ACCOUNT_INTELLIGENCE_CAPABILITY && body.capability !== ACCOUNT_SCOUT_CAPABILITY && body.capability !== ACCOUNT_THESIS_CAPABILITY && body.capability !== ACCOUNT_PORTFOLIO_CAPABILITY && body.capability !== ACCOUNT_IDENTITY_CAPABILITY) throw new HttpError(426, 'upgrade_required', 'Identidad de activos requiere sync v2');
+          if (r.table === 'assets' && !incomingIdentity) {
+            const existing = store.accountRow(userId, 'assets', r.id);
+            if (existing && hasIdentity(JSON.parse(openRow(existing.body)))) throw new HttpError(426, 'upgrade_required', 'No se puede eliminar identidad desde cliente legacy');
+          }
           const problem = checkAccountRow(r);
           const json = JSON.stringify(r.row);
           if (problem || json.length > DATA_ROW_MAX) throw new HttpError(400, 'invalid_payload', `Registro inválido (${r.table} ${r.id.slice(0, 12)}): ${problem ?? 'demasiado grande'}`);
