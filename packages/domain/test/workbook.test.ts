@@ -12,3 +12,20 @@ describe('workspaceToXlsx', () => {
     expect(strFromU8(files['xl/worksheets/sheet1.xml']!)).toContain('Siena Finance');
   });
 });
+
+describe('workspaceToXlsx with data', () => {
+  it('counts a same-currency paycheck without a stored base amount and lists it per account', async () => {
+    const { createTestEnv } = await import('../src/testing/env');
+    const e = await createTestEnv({ now: '2026-10-05T18:00:00.000Z' });
+    const payroll = await e.services.accounts.createAccount(e.ctx, { name: 'Nómina Banorte', type: 'DEBIT', currency: 'MXN', openingBalance: '0' });
+    await e.services.transactions.recordIncome(e.ctx, { accountId: payroll.id, amount: '15000', occurredOn: '2026-10-01' });
+    const snapshot = await e.services.finance.snapshot(e.ctx);
+    // Simulate an older row saved without its base amount.
+    const txs = snapshot.transactions.map((t) => ({ ...t, baseAmountMinor: null }));
+    const files = unzipSync(workspaceToXlsx({ snapshot: { ...snapshot, transactions: txs }, baseCurrency: 'MXN', today: '2026-10-09', workspaceName: 'P', displayName: 'A', periodLabel: 'Todo' }));
+    const sheet = strFromU8(files['xl/worksheets/sheet1.xml']!);
+    expect(sheet).toContain('Nómina Banorte');
+    expect(txs.length).toBeGreaterThan(0);
+    expect(sheet).toContain('<v>15000</v>');
+  });
+});

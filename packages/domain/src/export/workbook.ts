@@ -56,18 +56,34 @@ export function workspaceToXlsx(o: WorkbookOptions): Uint8Array {
   let income = 0n;
   let expense = 0n;
   const byCategory = new Map<string, bigint>();
+  let unconverted = 0;
   for (const t of txs) {
-    if (t.baseAmountMinor === null) continue;
-    if (t.type === 'INCOME') income += t.baseAmountMinor;
-    else if (t.type === 'EXPENSE') {
-      expense += t.baseAmountMinor;
+    // Same-currency movements count at face value even when no base amount was stored; foreign ones need their rate.
+    const amount = t.baseAmountMinor ?? (t.currency === o.baseCurrency ? t.amountMinor : null);
+    if (t.type !== 'INCOME' && t.type !== 'EXPENSE') continue;
+    if (amount === null) {
+      unconverted++;
+      continue;
+    }
+    if (t.type === 'INCOME') income += amount;
+    else {
+      expense += amount;
       const cat = t.categoryId ? categories.get(t.categoryId) : undefined;
       const top = cat?.parentId ? categories.get(cat.parentId) ?? cat : cat;
       const name = top?.name ?? 'Sin categoría';
-      byCategory.set(name, (byCategory.get(name) ?? 0n) + t.baseAmountMinor);
+      byCategory.set(name, (byCategory.get(name) ?? 0n) + amount);
     }
   }
   const base = o.baseCurrency;
+  // Per account, in the account's own currency: what came in, what went out and what it holds now.
+  const flow = new Map<string, { income: bigint; expense: bigint }>();
+  for (const t of txs) {
+    if (t.type !== 'INCOME' && t.type !== 'EXPENSE') continue;
+    const f = flow.get(t.accountId) ?? { income: 0n, expense: 0n };
+    if (t.type === 'INCOME') f.income += t.amountMinor;
+    else f.expense += t.amountMinor;
+    flow.set(t.accountId, f);
+  }
   const liveAccounts = s.accounts.filter((a) => a.deletedAt === null && a.archivedAt === null && inScope(a.id));
   const balances = liveAccounts.map((a) => ({ a, balance: calculateAccountBalance(a, s.transactions.filter((t) => t.deletedAt === null), s.investmentTransactions.filter((t) => t.deletedAt === null)) }));
   const totalsByCurrency = new Map<string, bigint>();
@@ -75,7 +91,7 @@ export function workspaceToXlsx(o: WorkbookOptions): Uint8Array {
 
   const summary: XlsxSheet = {
     name: 'Resumen',
-    widths: [34, 20, 20, 4, 30],
+    widths: [34, 20, 20, 10, 20],
     grid: false,
     tab: LIME,
     landscape: false,
@@ -89,6 +105,11 @@ export function workspaceToXlsx(o: WorkbookOptions): Uint8Array {
       [cell(`Gastos (${base})`, 'label'), cell(money(expense, base), 'money')],
       [cell('Flujo neto', 'totalLabel'), cell(money(income - expense, base), 'total')],
       [cell(`${txs.length} movimientos · ${ops.length} operaciones de inversión`, 'note')],
+      ...(unconverted > 0 ? [[cell(`${unconverted} movimientos en otra moneda sin tipo de cambio no están sumados arriba (sí aparecen en Movimientos).`, 'note')]] : []),
+      [],
+      [cell('Por cuenta', 'section'), cell(null, 'section'), cell(null, 'section'), cell(null, 'section'), cell(null, 'section')],
+      [cell('Cuenta', 'header'), cell('Ingresos', 'header'), cell('Gastos', 'header'), cell('Moneda', 'header'), cell('Saldo actual', 'header')],
+      ...balances.map(({ a, balance }) => [cell(a.name), cell(money(flow.get(a.id)?.income ?? 0n, a.currency), 'money'), cell(money(flow.get(a.id)?.expense ?? 0n, a.currency), 'money'), cell(a.currency), cell(money(balance, a.currency), 'money')]),
       [],
       [cell('Saldos por moneda', 'section'), cell(null, 'section'), cell(null, 'section')],
       ...[...totalsByCurrency].map(([c, v]) => [cell(`Total en ${c}`, 'label'), cell(money(v, c), 'money'), cell(c, 'text')]),
