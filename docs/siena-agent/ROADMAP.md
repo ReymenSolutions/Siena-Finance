@@ -19,3 +19,8 @@ Phase8 final PASS792 tests (397 domain/79 SQLite/316 relay), lint/types, relay b
 ## 2026-10-09 — Maintenance after Phases1–8
 
 Post-closure availability correction, no phase extension: existing VPS proxy/env/factory mismatch corrected; Spanish errors/retry and cache preservation tested locally. Next operational step is deploy corrected web+relay with explicit module modes, verify public unauthenticated401s and authenticated iOS flows. Live market/AI certification and commercial data-provider approval remain separate pending work; do not enable FMP Basic for production SaaS.
+
+
+## 2026-10-09 — Follow-up request: candidates and market discovery
+
+Manual candidate entry from Research/Opportunities is an approved follow-up to Phase8, reusing the existing catalog without trades. Global discovery is requested but remains blocked by provider capabilities and commercial license approval; it is not a completed phase or new provider commitment. Before building the external discovery flow, confirm exchange/SIC coverage, normalized identifiers, discovery/filter/pagination coverage, evidence, quotas/cache/display rights and costs. Preserve personal scope, explicit AI, bounded candidates and current Risk/Decision.

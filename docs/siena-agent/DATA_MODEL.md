@@ -119,3 +119,11 @@ Local migrations remain1–19, financial backup/syncv1–v6 unchanged. Advanced 
 ## 2026-10-09 — Relay availability fix
 
 No database model, migration, schema version, sync envelope or backup format changed. Existing financial rows/versions, thesis history and Agent audit remain intact. Contract payloads and consumers were reviewed: paths match; only disabled-feature HTTP errors change from ambiguous404 to503 with explicit codes. Authorization/not-found resource404 remains intact. Local tests retain migration compatibility, immutable evidence, backup/sync and owner/account isolation.
+
+
+## 2026-10-09 — Unheld research candidates
+
+No new table/schema/migration. Existing Asset with user-declared original identity, empty providerMappings and holdings, and optional ISIN represents an instrument without a trade or quote. Do not create zero/fictitious buys, prices or account venue mappings. Existing matching/legacy assets are not rewritten by candidate registration. Different original listing/currency keeps a distinct assetId; SIC is a holding venue, not originalMarket. Existing asset backup/sync carries candidates unchanged.
+
+
+Reconciliation with main d1e9d86: preserve existing watchlist/stock pages, chart/study/export/navigation changes and migrations. Research/Opportunities link to the existing /watchlist. WatchItem currently stores symbol/currency/targets without original exchange or assetId: do not infer a registered asset or SIC underlying from ticker alone, or duplicate its list/service. Candidate entry registers the explicit catalog identity only; no automatic watchlist conversion or alert target generation.

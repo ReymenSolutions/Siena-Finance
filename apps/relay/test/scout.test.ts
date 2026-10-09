@@ -1,9 +1,10 @@
 import { randomBytes,randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { z } from 'zod';
 import { afterEach,describe,it,expect,vi } from 'vitest';
 import { createTestEnv } from '@siena/domain/testing';
-import { rowsFromBackup,scoutRequestSchema,UnconfiguredAgentAIProvider,researchReportSchema,researchRunSchema,versionedAgentRunSchema,buildPortfolioReport,evaluatePortfolioRisk,buildScoutReport,researchTechnicalSection,scoutResearchEligible } from '@siena/domain';
+import { rowsFromBackup,scoutRequestSchema,scoutReportSchema,UnconfiguredAgentAIProvider,researchReportSchema,researchRunSchema,versionedAgentRunSchema,buildPortfolioReport,evaluatePortfolioRisk,buildScoutReport,researchTechnicalSection,scoutResearchEligible } from '@siena/domain';
 import type { AgentAIProvider } from '@siena/domain';
 import { RelayStore } from '../src/store';
 import { sealSecret,openSecret } from '../src/accounts';
@@ -35,6 +36,25 @@ async function fixture(provider:AgentAIProvider=new UnconfiguredAgentAIProvider(
  return {store,e,agent,request,asset,broker,auth,bob,shared,origin,call,cipher,sync,seedResearch,setNow:(value:string)=>now=value};
 }
 const mockAI=(malformed=false):AgentAIProvider=>({id:'test-ai',generateStructured:vi.fn(async request=>{const c=JSON.parse(request.context).candidate;return {output:request.outputSchema.parse({opportunitySummary:'Evidence available',whyNow:'Research evidence',bullCase:'Hypothesis',bearCase:'Missing evidence',catalysts:[],risks:['Incomplete valuation'],invalidationIdeas:[],fitWithStrategy:'Research only',confidence:null,evidenceRefs:[malformed?'fake':c.evidenceRefs.find((e:{state:string})=>e.state==='READY').id]}),usage:{provider:'test-ai',model:'fixture',inputTokens:100,outputTokens:50,cachedTokens:0,estimatedCostUsd:null,latencyMs:0}};})});
+describe('Registered candidates without holdings',()=>{
+ it('survives backup and sync and supports authorized Scout without ledger changes or invented data',async()=>{
+  const s=await fixture(),before=await s.e.services.investments.listTransactions(s.e.ctx);
+  const candidate=await s.e.services.investments.upsertAsset(s.e.ctx,{symbol:'MSFT',name:'Microsoft',currency:'USD',identity:{originalMarket:'NASDAQ',originalTicker:'MSFT',underlyingCurrency:'USD',isin:null,providerMappings:[],holdings:[]}});
+  const backup=await s.e.services.backup.createBackup(s.e.ctx),restored=await createTestEnv({baseCurrency:'USD',now:AT});
+  await restored.services.backup.restoreBackup(restored.ctx,backup);
+  expect((await restored.services.investments.listAssets(restored.ctx)).find(a=>a.id===candidate.id)?.identity).toEqual(candidate.identity);
+  expect(await s.e.services.investments.listTransactions(s.e.ctx)).toEqual(before);
+  await s.sync();const cursor=s.store.accountLedgerCursor('alice'),request={...s.request,assetIds:[candidate.id]};
+  const result=await s.call('/api/agent/v1/opportunities/preview',request);
+  expect(result.status).toBe(200);const {report}=z.object({report:scoutReportSchema}).parse(result.body);expect(report.universeCount).toBe(1);
+  const c=report.results[0]!;expect(c.assetId).toBe(candidate.id);expect(c.portfolioContext.existingPosition).toBe(false);
+  expect(c.availability).toBe('UNAVAILABLE');expect(c.rank).toBeNull();expect(c.AIAnalysis).toBeNull();
+  expect(report.topCandidateIds).toEqual([]);expect(report.recommendation).toBe('NO_RECOMMENDATION');
+  expect((await s.call('/api/agent/v1/opportunities/preview',request,s.bob)).status).toBe(404);
+  expect((await s.call('/api/agent/v1/opportunities/preview',request,s.shared)).status).toBe(403);
+  expect(s.store.accountLedgerCursor('alice')).toBe(cursor);expect(s.store.agentProposals('alice')).toEqual([]);
+ });
+});
 describe('Manual Scout relay',()=>{
  it('requires development configuration and rejects production',()=>{const store=new RelayStore(':memory:');closers.push(()=>store.close());expect(scoutFromEnv({},store)).toBeNull();expect(scoutFromEnv({SIENA_AGENT_SCOUT_MODE:'development',NODE_ENV:'production'},store)).toBeNull();expect(scoutFromEnv({SIENA_AGENT_SCOUT_MODE:'development'},store)!.ai.id).toBe('unconfigured');});
  it('opening and screening never call AI/market, with audited unknown cost and unchanged ledger',async()=>{const ai=mockAI(),s=await fixture(ai);const cursor=s.store.accountLedgerCursor('alice');const p=await s.agent.preview(s.request);expect(p.report.results[0]!.rank).toBeNull();expect(s.store.agentRecentRuns('alice')).toEqual([]);const r=await s.agent.action({request:s.request,idempotencyKey:'screen'},'screen');const run=versionedAgentRunSchema.parse(JSON.parse(s.cipher.open(s.store.agentRun('alice',r.id)!.body)));expect(run).toMatchObject({kind:'OPPORTUNITY_RUN',inputTokens:0,outputTokens:0,estimatedCostUsd:null});expect(ai.generateStructured).not.toHaveBeenCalled();expect(s.store.accountLedgerCursor('alice')).toBe(cursor);expect(s.store.agentProposals('alice')).toEqual([]);});

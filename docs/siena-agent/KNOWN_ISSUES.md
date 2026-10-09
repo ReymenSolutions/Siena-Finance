@@ -106,3 +106,19 @@ Phases1–8 are TESTED within development/testing scope; checks below are not li
 update.sh also omitted --env-file for the documented deploy/siena/.env; corrected. These code/config failures are reproduced locally, not proof of the exact deployed image/version. Public probes to https://siena.reymen.mx never reached the VPS: this environment's CONNECT proxy returned403, including after user/network permission update. No claim that this403 is VPS auth or feature disabling.
 
 Code fixes are locally tested. Actual VPS deploy, authenticated iOS/PWA recovery and native binary/OTA remain pending. FMP Basic remains unavailable in production by design; original listing/mapping absent, missing adjusted OHLCV/fundamentals/news/estimates and missing live keys are separate causes of financial UNAVAILABLE, not fixed by removing404. Local FMP/AI keys absent; no live smoke, paid call, provider contract or commercial license validated. No change to SIC identity rules, E2E exclusions or financial backup/sync/migrations.
+
+
+## 2026-10-09 — Operational follow-up and discovery
+
+- User reports VPS healthz=ok and unauthenticated Research/Advanced probes=401 JSON; Agent probe screenshot also shows401 JSON. This establishes routing/auth gates only, not authenticated iOS or live AI validation.
+- The initial enablement block omitted Scout/Thesis/Monitoring. Each requires its own explicit production mode; no code change is needed to enable them. Monitoring retains per-user/rule opt-ins.
+- Ask Siena still cannot recover a connected conversation on the user's iPhone: exact authenticated response and effective VPS configuration remain pending. Do not infer the cause from public401 probes or absence of keys in this cloud workspace.
+- Agent AI needs its separate key/model, optional reasoning override and explicit FAST model plus account cloud consent; legacy Anthropic configuration does not automatically configure Agent. Live AI remains unvalidated here.
+- Manual candidate identity is user-declared, not externally verified; no automatic FMP mapping, prices or recommendations. Sync is required before relay access.
+- Global market discovery remains unavailable pending an approved capable/licensed provider. No global scan implemented, fixtures in runtime, subscription or new provider.
+- Expo57 reference/index retrieval attempted again; execution proxy connection unavailable. Existing primitives/hooks were reused, no new Expo/native API or dependency introduced.
+
+
+Reconciliation with main d1e9d86: preserve existing watchlist/stock pages, chart/study/export/navigation changes and migrations. Research/Opportunities link to the existing /watchlist. WatchItem currently stores symbol/currency/targets without original exchange or assetId: do not infer a registered asset or SIC underlying from ticker alone, or duplicate its list/service. Candidate entry registers the explicit catalog identity only; no automatic watchlist conversion or alert target generation.
+
+User reports SIENA_AGENT_AI_KEY configured in the VPS env file; effective container presence, selected model IDs, structured reasoning and authenticated iPhone recovery remain unverified. This does not require another API key.

@@ -120,3 +120,11 @@ Earlier development-only runtime notes are historical. Modules now accept a sepa
 The same RelayError identity/status remains exported by shortcuts-relay; optional server error code is retained. A pure display classifier distinguishes connection, timeout/cancel, expired session, permissions, disabled modules, missing resource/route, rate limits and outages in Spanish. Logs retain sanitized known module/action, status/code only (no host, identifiers, bodies or credentials). Three screens use the existing transport and local data; retry never runs AI. Research keeps no-provider and unresolved original-identity gaps separate from relay failure. Cache survives proxy404. No new data model or service.
 
 Latest main reconciliation retained inPersonalScope owner-based multi-device authorization, migrations20–21 and centralized store.logs/Request IDs. Client failures reuse existing diag + reportClientError best-effort redacted reporting; native keeps existing console diagnostics. No parallel logger or HTTP/auth service was added.
+
+
+## 2026-10-09 — Candidates without positions
+
+ResearchCandidateForm is shared by Research and Opportunities; it uses InvestmentService.upsertAsset and existing session refresh, authorization, auditing and persistence. Only asset rows are registered. Research and Scout read the existing catalog; a position is not required. Opportunities selects the newly registered asset in MANUAL mode. Opening/registration/local screening dispatch no AI or market calls. A new candidate must sync before relay use. Global market discovery remains an explicit unavailable UI state pending provider capability and SaaS license evidence.
+
+
+Reconciliation with main d1e9d86: preserve existing watchlist/stock pages, chart/study/export/navigation changes and migrations. Research/Opportunities link to the existing /watchlist. WatchItem currently stores symbol/currency/targets without original exchange or assetId: do not infer a registered asset or SIC underlying from ticker alone, or duplicate its list/service. Candidate entry registers the explicit catalog identity only; no automatic watchlist conversion or alert target generation.

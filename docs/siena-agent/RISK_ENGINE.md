@@ -81,3 +81,8 @@ Original thesis revision/conditions/targets are fixed at decisionAsOf; later evi
 ## 2026-10-09 — Availability correction boundaries
 
 HTTP availability repair does not weaken Technical/Risk/Decision contracts. No adjusted OHLCV, fundamentals, verified identity, freshness, capital, concentration or portfolio evidence is fabricated. Missing financial inputs still produce unavailable/partial analysis and NO_RECOMMENDATION. A relay route404 is not financial insufficiency, and enabling a module does not grant FMP entitlement. Agent actions still require online server validation and exact user confirmation; failed connections preserve drafts/local accounting, never trigger automatic retries of paid turns or mutations.
+
+
+## 2026-10-09 — Unheld candidates
+
+Adding a research candidate changes no portfolio position, cash, concentration, strategy or thesis. Existing Scout/Risk/Decision behavior is reused; missing evidence means null ranking, no top candidates and NO_RECOMMENDATION. Registration does not authorize a BUY or proposal. The unavailable global discovery UI cannot bypass evidence, risk or licensed-provider gates.

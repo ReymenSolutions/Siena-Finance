@@ -85,3 +85,17 @@ STOP: Phase8 complete. No broker, execution, autonomous trading/management, new 
 6. FMP Basic live smoke remains development-only when a key exists. Agent AI live validation requires explicit key/model and paid action approval as applicable; neither was present or called here. An approved commercially licensed market provider remains necessary for SaaS financial display. Public URL could not be reached from this workspace (CONNECT proxy403), so VPS and native validation are pending.
 
 Reproduce new checks: pnpm check; relay build; mobile web:export; existing loopback browser bridge followed by e2e/run.mjs e2e/agent-availability.mjs. The availability flow includes prior phase regressions plus deliberate HTTP failures and recovery; no production mocks.
+
+
+## 2026-10-09 — Candidates and remaining VPS checks
+
+1. Activate SCOUT_MODE=production; optionally THESIS_MODE and MONITORING_MODE=production in the existing deploy/siena/.env, preserving the encryption key and market mode off. Recreate via the existing update script.
+2. Inspect only module values and presence of Agent AI key/model/role config in the running container; never print key values. Recover the authenticated Agent conversation and collect the precise Spanish error/Request ID if it fails. Public401 is not session validation.
+3. Candidate UI must be deployed with the updated web export (and native app/OTA if applicable). Register original listing/currency without trades, select MANUAL/KNOWN_ASSETS, sync, then explicitly screen. No top evidence-backed candidates means Analyze stays disabled.
+4. Global discovery remains BLOCKED: close provider/capability/license/cost evidence and approval before adding real discovery. No purchase or provider activation authorized by this follow-up.
+5. Live AI, live provider, native runtime and production-authenticated flows are still pending. User-reported public probes do not close those checks.
+
+New regression: apps/mobile/e2e/research-candidates.mjs verifies duplicate/legacy preservation, no fictional purchases/prices, listing separation, cancel/reload/backup, honest unavailable states and zero external/Agent/model calls. Relay Scout integration covers backup restore, sync, no holdings, HTTP owner/shared isolation and no ledger writes.
+
+
+Reconciliation with main d1e9d86: preserve existing watchlist/stock pages, chart/study/export/navigation changes and migrations. Research/Opportunities link to the existing /watchlist. WatchItem currently stores symbol/currency/targets without original exchange or assetId: do not infer a registered asset or SIC underlying from ticker alone, or duplicate its list/service. Candidate entry registers the explicit catalog identity only; no automatic watchlist conversion or alert target generation.

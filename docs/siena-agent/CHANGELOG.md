@@ -173,3 +173,19 @@ Branch: feat/siena-agent-phase-1. Starting commit: f3d77fa.
 - Added production-mode HTTP/contract/owner/account/shared tests, deployment wrapper/Compose/proxy checks, typed-error tests and browser regressions for404/401/503/502 with real relay recovery. No migrations/dependencies/providers/trades or live certification.
 
 Reconciled with latest main4be70f2: retain multi-device personal scope/sync, gzip/static transitions, central redacted logs and migrations20–21. Client diagnostics reuse existing diag/reportClientError with safe Request IDs.
+
+
+## 2026-10-09 — Register Scout/Research candidates without purchases
+
+- Shared personal-workspace candidate form in Research and Opportunities; explicit original listing/currency, optional ISIN and stock/ETF. Reuses InvestmentService, auditing, sync and backup. No provider mapping inferred or position/price recorded.
+- Preserve existing and unresolved legacy assets; separate original listing/currency; reject SIC as original exchange. Newly registered Opportunity candidate is selected for MANUAL screening.
+- Explicit global-discovery unavailable state pending capable SaaS-licensed provider, plus explanation for screening/session/evidence restrictions on Analyze.
+- Added browser no-trade/price/AI, duplicate/cancel/listing/reload/backup regressions and relay backup/sync/auth-isolation regression. No dependencies, contracts, migrations or new providers.
+
+
+Reconciliation with main d1e9d86: preserve existing watchlist/stock pages, chart/study/export/navigation changes and migrations. Research/Opportunities link to the existing /watchlist. WatchItem currently stores symbol/currency/targets without original exchange or assetId: do not infer a registered asset or SIC underlying from ticker alone, or duplicate its list/service. Candidate entry registers the explicit catalog identity only; no automatic watchlist conversion or alert target generation.
+
+
+Validation on reconciled main d1e9d86: pnpm check PASS (871 tests:418 domain/79 SQLite/374 relay), lint/typecheck, relay build and web export. New browser research-candidates flow PASS: registration/cancellation/duplicate protection, original listing separation, no changes to ledger/quotes/strategy/thesis/proposals, reload and backup, local Scout with honest missing data, no Agent/AI/market calls. HTTP regression includes restored backup, synced candidate without position, owner/shared isolation and unchanged ledger cursor. No native/live AI/live market or production authenticated validation claimed. Evidence: /tmp/siena-candidates-{check,relay-build,export,e2e}.log; screenshots:/tmp/siena-candidates-e2e. Initial sandbox blocked loopback listeners; rerun with permitted local test execution passed.
+
+Existing opportunity-scout browser regression also PASS on updated main, including thesis creation/immutable revisions, thematic evidence, conservative filters/null rankings, reversible saves, reload and zero automatic AI. Evidence:/tmp/siena-candidates-scout-regression.log.
