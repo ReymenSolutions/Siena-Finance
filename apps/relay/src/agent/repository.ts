@@ -1,4 +1,4 @@
-import { portfolioRunSchema, portfolioProposalSchema, versionedInvestmentProposalSchema, selectionKey } from '@siena/domain';
+import { opportunityRunSchema, savedOpportunitySchema, portfolioRunSchema, portfolioProposalSchema, versionedInvestmentProposalSchema, selectionKey } from '@siena/domain';
 import type { VersionedInvestmentProposal, PortfolioProposal } from '@siena/domain';
 import type { AgentRun, InvestmentProposal, ResearchRun, ResearchReport } from '@siena/domain';
 import { agentRunSchema, researchRunSchema, versionedAgentRunSchema, DomainError, investmentProposalSchema } from '@siena/domain';
@@ -104,6 +104,39 @@ export class AgentEvidenceRepository {
   }
   listProposals(): VersionedInvestmentProposal[] {
     return this.store.agentProposals(this.ownerId).map((r) => this.decodeProposal(r.body));
+  }
+  recentPortfolio(selection: ResearchReport['selection']) {
+    new PersonalAccountDataSource(this.store, this.ownerId, this.cipher.open).validateSelection(selection);
+    return this.store.agentRecentRuns(this.ownerId).flatMap(row => {
+      const run = portfolioRunSchema.safeParse(JSON.parse(this.cipher.open(row.body)));
+      return run.success && run.data.userId === this.ownerId && selectionKey(run.data.selection) === selectionKey(selection) ? [run.data] : [];
+    }).slice(0,10);
+  }
+  opportunity(runId: string, selection: ResearchReport['selection'], opportunityId?: string) {
+    new PersonalAccountDataSource(this.store, this.ownerId, this.cipher.open).validateSelection(selection);
+    const row = this.store.agentRun(this.ownerId, runId);
+    if (!row) throw new DomainError('NOT_FOUND','Oportunidad no encontrada');
+    const run = opportunityRunSchema.parse(JSON.parse(this.cipher.open(row.body)));
+    if (run.userId !== this.ownerId || selectionKey(run.request.selection) !== selectionKey(selection)) throw new DomainError('FORBIDDEN','Oportunidad fuera de selección');
+    if (opportunityId && !run.validatedOutput.results.some(r => r.opportunityId === opportunityId)) throw new DomainError('NOT_FOUND','Candidata no encontrada');
+    return run;
+  }
+  saved(selection: ResearchReport['selection']) {
+    new PersonalAccountDataSource(this.store, this.ownerId, this.cipher.open).validateSelection(selection);
+    const rows=this.store.accountRowsForTable(this.ownerId,'savedOpportunities').filter(r=>!r.deleted);
+    if(rows.length>500)throw new DomainError('VALIDATION_FAILED','Acota las oportunidades guardadas');
+    return rows.map(r=>savedOpportunitySchema.parse(JSON.parse(this.cipher.open(r.body)))).filter(r=>r.workspaceId===selection.workspaceId);
+  }
+  savePreparedOpportunity(selection: ResearchReport['selection'], raw: unknown, expectedVersion: number) {
+    const saved=savedOpportunitySchema.parse(raw);
+    new PersonalAccountDataSource(this.store,this.ownerId,this.cipher.open).validateSelection(selection,saved.assetId);
+    if(saved.workspaceId!==selection.workspaceId)throw new DomainError('FORBIDDEN','Oportunidad fuera de selección');
+    if(saved.sourceRunId)this.opportunity(saved.sourceRunId,selection,saved.sourceOpportunityId??undefined);
+    this.store.accountRowsPut(this.ownerId,[{tbl:'savedOpportunities',rowId:saved.id,updatedAt:saved.updatedAt,deleted:false,body:this.cipher.seal(JSON.stringify(saved))}],()=>{
+      const old=this.saved(selection).find(s=>s.assetId===saved.assetId&&s.category===saved.category);
+      if((old?.version??0)!==expectedVersion||old&&old.id!==saved.id)throw new DomainError('CONFLICT','Oportunidad guardada cambió');
+    });
+    return saved;
   }
   decide(id: string, decision: 'ACCEPTED' | 'REJECTED', at: string): VersionedInvestmentProposal {
     const row = this.store.agentProposal(this.ownerId, id);

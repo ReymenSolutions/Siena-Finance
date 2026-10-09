@@ -9,6 +9,14 @@ import type { RelayStore } from '../store';
  */
 export class PersonalAccountDataSource {
   constructor(private readonly store: RelayStore, private readonly ownerId: string, private readonly open: (body: string) => string) {}
+  assets(workspaceId: string): Asset[] {
+    const rows = this.store.accountAssets(this.ownerId);
+    if (rows.length > 500) throw new DomainError('VALIDATION_FAILED', 'Reduce el catálogo de activos');
+    return rows.flatMap(r => {
+      const parsed = BACKUP_ROW_SCHEMAS.assets.safeParse(fromWire(JSON.parse(this.open(r.body))));
+      return parsed.success && parsed.data.id === r.row_id && !parsed.data.deletedAt && parsed.data.workspaceId === workspaceId ? [parsed.data as Asset] : [];
+    });
+  }
   private row(table: 'accounts' | 'assets', id: string): Account | Asset {
     const stored = this.store.accountRow(this.ownerId, table, id);
     if (!stored || stored.deleted === 1) throw new DomainError('NOT_FOUND', 'Referencia personal no encontrada');
