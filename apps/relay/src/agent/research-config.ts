@@ -33,6 +33,8 @@ export function scoutFromEnv(env:NodeJS.ProcessEnv,store:RelayStore,shared?:Rese
 
 export function monitoringFromEnv(env:NodeJS.ProcessEnv,store:RelayStore,shared?:ResearchOptions|null):ResearchOptions|null{if(env.SIENA_AGENT_MONITORING_MODE!=='development'||env.NODE_ENV==='production')return null;return shared??{market:developmentMarketFromEnv(env,store),ai:agentAIFromEnv(env),model:env.SIENA_AGENT_AI_MODEL??null,dataOrigin:'LIVE_DATA'};}
 
+export function advancedFromEnv(env:NodeJS.ProcessEnv,store:RelayStore,shared?:ResearchOptions|null):ResearchOptions|null{if(env.SIENA_AGENT_ADVANCED_MODE!=='development'||env.NODE_ENV==='production')return null;return shared??{market:developmentMarketFromEnv(env,store),ai:agentAIFromEnv({...env,SIENA_AGENT_AI_MODEL:env.SIENA_AGENT_REASONING_MODEL??env.SIENA_AGENT_AI_MODEL}),model:env.SIENA_AGENT_REASONING_MODEL??env.SIENA_AGENT_AI_MODEL??null,dataOrigin:'LIVE_DATA'};}
+
 export function chatFromEnv(env:NodeJS.ProcessEnv,store:RelayStore,shared?:ResearchOptions|null):ChatOptions|null {
  if(env.SIENA_AGENT_CHAT_MODE!=='development'||env.NODE_ENV==='production')return null;
  const reasoning=agentAIFromEnv({...env,SIENA_AGENT_AI_MODEL:env.SIENA_AGENT_REASONING_MODEL??env.SIENA_AGENT_AI_MODEL});

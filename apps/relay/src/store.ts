@@ -1,4 +1,5 @@
 import { ChatStore } from './agent/chat-store';
+import { AdvancedStore } from './agent/advanced-store';
 import { MonitoringStore } from './agent/monitoring-store';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
@@ -400,7 +401,7 @@ export interface IntegrationRow {
 export const FEEDBACK_IMAGE_DONE_DAYS = 7;
 export const FEEDBACK_IMAGE_MAX_DAYS = 90;
 
-export type RelayAuditAction = 'CHAT_ACTION_ACCEPTED'|'CHAT_ACTION_REJECTED'|'CHAT_CONVERSATION_DELETED'| 'MONITORING_RULE_COMMITTED'|'MONITORING_TRIGGERED'|'MONITORING_RESOLVED'|'MONITORING_TRIGGERED_AGAIN'|'MONITORING_DEDUPED'|'MONITORING_SUPPRESSED'|'MONITORING_DELIVERY_ATTEMPT'|'MONITORING_USER_ACTION'|'MONITORING_EXPLICIT_INTERPRETATION' | 'THESIS_REVISION_CONFIRMED' | 'THESIS_SUGGESTION_DECIDED' | 'THESIS_ASSOCIATED'
+export type RelayAuditAction = 'ADVANCED_NAV_CAPTURE'|'ADVANCED_EXECUTION_LINK_CONFIRMED'|'ADVANCED_DAILY_NAV_OPT_IN'|'CHAT_ACTION_ACCEPTED'|'CHAT_ACTION_REJECTED'|'CHAT_CONVERSATION_DELETED'| 'MONITORING_RULE_COMMITTED'|'MONITORING_TRIGGERED'|'MONITORING_RESOLVED'|'MONITORING_TRIGGERED_AGAIN'|'MONITORING_DEDUPED'|'MONITORING_SUPPRESSED'|'MONITORING_DELIVERY_ATTEMPT'|'MONITORING_USER_ACTION'|'MONITORING_EXPLICIT_INTERPRETATION' | 'THESIS_REVISION_CONFIRMED' | 'THESIS_SUGGESTION_DECIDED' | 'THESIS_ASSOCIATED'
   | 'DEVICE_PAIRED'
   | 'SHORTCUT_CONNECTED'
   | 'SHORTCUT_TOKEN_CREATED'
@@ -615,6 +616,7 @@ export class RelayStore {
   private readonly db: DatabaseSync;
   readonly monitoring: MonitoringStore;
   readonly chat: ChatStore;
+  readonly advanced: AdvancedStore;
 
   constructor(path = ':memory:') {
     this.db = new DatabaseSync(path);
@@ -625,6 +627,7 @@ export class RelayStore {
     this.migrateSubscriptionSources();
     this.monitoring = new MonitoringStore(this.db);
     this.chat = new ChatStore(this.db);
+    this.advanced = new AdvancedStore(this.db);
   }
 
   /** Relay databases created before shared spaces. */
@@ -1415,7 +1418,7 @@ export class RelayStore {
       this.db.prepare(`UPDATE integrations SET revoked_at = COALESCE(revoked_at, ?) WHERE device_id IN (${mine})`).run(at, userId);
       const devices = Number(this.db.prepare('UPDATE devices SET revoked_at = ?, push_token = NULL WHERE space_id IS NULL AND user_id IS ? AND revoked_at IS NULL').run(at, userId).changes);
       // The account's synced data (its personal records on the server).
-      if(userId){this.monitoring.erase(userId);this.chat.erase(userId);}
+      if(userId){this.monitoring.erase(userId);this.chat.erase(userId);this.advanced.erase(userId);}
       const rows = userId === null ? 0 : Number(this.db.prepare('DELETE FROM account_rows WHERE user_id = ?').run(userId).changes);
       if (userId !== null) this.db.prepare('DELETE FROM account_seq WHERE user_id = ?').run(userId);
       if (userId !== null) {

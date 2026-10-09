@@ -1,3 +1,4 @@
+import { AdvancedScheduler } from './agent/advanced-scheduler';
 import { MonitoringScheduler } from './agent/monitoring-scheduler';
 import { sealSecret,openSecret } from './accounts';
 import { randomUUID } from 'node:crypto';
@@ -9,7 +10,7 @@ import { parseSmtpUrl, smtpMailer } from './mailer';
 import { ClaudeAi } from './ai';
 import { monthKey } from './ai-quota';
 import { marketFromEnv } from './market';
-import { researchFromEnv, portfolioFromEnv, thesisFromEnv, thesisBudgetFromEnv, scoutFromEnv, monitoringFromEnv, chatFromEnv } from './agent/research-config';
+import { advancedFromEnv, researchFromEnv, portfolioFromEnv, thesisFromEnv, thesisBudgetFromEnv, scoutFromEnv, monitoringFromEnv, chatFromEnv } from './agent/research-config';
 import { RelayStore } from './store';
 import { hashPassword, isPasswordHash } from './web-auth';
 
@@ -175,12 +176,14 @@ const ai = process.env.ANTHROPIC_API_KEY ? new ClaudeAi(process.env.ANTHROPIC_AP
 const aiTimeZone = process.env.SIENA_TIMEZONE || 'America/Mexico_City';
 if (ai) ai.onUsage = (u) => store.addAiTokens(monthKey(new Date(), aiTimeZone), u.model, u.input, u.output);
 const research = researchFromEnv(process.env, store);
+const advanced = advancedFromEnv(process.env,store);
 const monitoring = monitoringFromEnv(process.env,store,research);
 const scout = scoutFromEnv(process.env,store,research);
 const thesis = thesisFromEnv(process.env, store, research);
 const portfolio = portfolioFromEnv(process.env, store, research);
 const handle = createRelay({
   chat: chatFromEnv(process.env,store,research),
+  ...(advanced?{advanced}:{}),
   agentEnabled: process.env.SIENA_AGENT_ENABLED === '1',
   ...(research ? { research } : {}),
   ...(portfolio ? { portfolio } : {}),
@@ -223,9 +226,12 @@ server.headersTimeout = 15_000;
 server.keepAliveTimeout = 5_000;
 server.listen(port, () => process.stdout.write(`Siena relay escuchando en :${port}\n`));
 
+const stopAdvanced=advanced&&process.env.SIENA_AGENT_ENABLED==='1'?new AdvancedScheduler(store,{seal:plain=>secretKey?sealSecret(plain,secretKey):`p.${plain}`,open:body=>body.startsWith('p.')?body.slice(2):secretKey?openSecret(body,secretKey):(()=>{throw new Error('Missing server key');})()},advanced).start():()=>undefined;
+
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {
     stopMonitoring();
+    stopAdvanced();
     store.close();
     process.exit(0);
   });

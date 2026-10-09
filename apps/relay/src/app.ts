@@ -1,3 +1,4 @@
+import { AdvancedIntelligenceOrchestrator } from './agent/advanced-orchestrator';
 import { enforceAgentAI } from './agent/ai-enforcement';
 import { InvestmentChatOrchestrator } from './agent/chat-orchestrator';
 import type { ChatOptions } from './agent/chat-orchestrator';
@@ -48,6 +49,7 @@ import { statfsSync } from 'node:fs';
 
 export interface RelayOptions {
   readonly chat?: ChatOptions | null;
+  readonly advanced?: ResearchOptions | null;
   /** Foundation read/decision APIs only; no AI generation or tools. Off by default. */
   readonly agentEnabled?: boolean;
   /** Explicit development/test evaluation only; absent in production. */
@@ -942,6 +944,20 @@ export function createRelay(options: RelayOptions) {
       if (!me || device.space_id) throw new HttpError(403, 'forbidden', 'Agent requiere una cuenta personal');
       if (!limiter.allow(`agent:${me.id}`, 30, 60_000)) throw new HttpError(429, 'rate_limited', 'Demasiadas consultas');
       const evidence = new AgentEvidenceRepository(store, me.id, { seal: sealRow, open: openRow });
+      if(path.startsWith(`${AGENT}/advanced/`)&&method==='POST'){
+        if(!options.advanced)throw new HttpError(404,'not_found','Advanced no habilitado');
+        const agent=new AdvancedIntelligenceOrchestrator(store,me.id,{seal:sealRow,open:openRow},enforceAgentAI(options.advanced,store,me.id),now),raw=await readJson(req),selection=portfolioRequestSchema.shape.selection;
+        try{
+          if(path.endsWith('/run'))return send(res,200,await agent.run(raw));
+          if(path.endsWith('/history')){const b=parse(z.object({selection,filters:z.object({before:z.string().datetime().optional(),beforeId:z.string().max(100).optional(),model:z.string().max(120).optional(),prompt:z.string().max(100).optional(),kind:z.string().max(100).optional(),from:z.string().datetime().optional(),to:z.string().datetime().optional(),asset:z.string().max(100).optional(),action:z.string().max(40).optional(),strategy:z.string().max(40).optional(),outcome:z.string().max(100).optional(),status:z.string().max(40).optional()}).strict().optional()}).strict(),raw);return send(res,200,agent.history(b.selection,b.filters));}
+          if(path.endsWith('/read')){const b=parse(z.object({selection,runId:z.string().max(100)}).strict(),raw);return send(res,200,{run:agent.read(b.runId,b.selection)});}
+          if(path.endsWith('/models')){const b=parse(z.object({selection,filters:z.object({before:z.string().datetime().optional(),beforeId:z.string().max(100).optional()}).strict().optional()}).strict(),raw);return send(res,200,agent.models(b.selection,b.filters));}
+          if(path.endsWith('/explain')){const b=parse(z.object({selection,runId:z.string().max(100)}).strict(),raw);return send(res,200,await agent.explain(b.runId,b.selection));}
+          if(path.endsWith('/link')){const b=parse(z.object({selection,proposalId:z.string().max(100),transactionId:z.string().max(100),quantity:z.string().max(32),expectedVersion:z.number().int().positive(),event:z.enum(['LINK','UNLINK']),previousEventId:z.string().max(100).nullable(),confirmed:z.boolean(),confirmationId:z.string().uuid().optional()}).strict(),raw);return send(res,200,{event:agent.link(b.selection,b.proposalId,b.transactionId,b.quantity,b.expectedVersion,b.event,b.previousEventId,b.confirmed,b.confirmationId)});}
+          if(path.endsWith('/daily')){const b=parse(z.object({selection,enabled:z.boolean(),confirmed:z.literal(true)}).strict(),raw);new PersonalAccountDataSource(store,me.id,openRow).validateSelection(b.selection);store.advanced.setDaily(me.id,b.selection,b.enabled,now().toISOString(),{seal:sealRow,open:openRow});store.audit('ADVANCED_DAILY_NAV_OPT_IN',at,{userId:me.id});return send(res,200,{enabled:b.enabled});}
+        }catch(e){if(isDomainError(e))throw new HttpError(e.code==='CONFLICT'?409:e.code==='FORBIDDEN'?403:e.code==='NOT_FOUND'?404:400,e.code.toLowerCase(),e.message);if(e instanceof z.ZodError)throw new HttpError(400,'invalid','Invalid Advanced contract');if(e instanceof AgentProviderError)throw new HttpError(400,e.code.toLowerCase(),e.message);throw e;}
+        throw new HttpError(404,'not_found','Unknown Advanced route');
+      }
       if(path.startsWith(`${AGENT}/chat/`)&&method==='POST'){
         if(!options.chat)throw new HttpError(404,'not_found','Chat no habilitado');
         const config={...options.chat,domain:enforceAgentAI(options.chat.domain,store,me.id)},cipher={seal:sealRow,open:openRow},agent=new InvestmentChatOrchestrator(store,me.id,cipher,config,now);
