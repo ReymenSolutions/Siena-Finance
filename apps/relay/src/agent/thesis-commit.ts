@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { brokerageSelectionSchema, investmentThesisRowSchema, investmentStrategyRowSchema, thesisRevisionSchema, legacyThesisStatus, projectThesisContent, thematicRunSchema, researchRunSchema, validateThesisTransition, DomainError } from '@siena/domain';
 import type { RelayStore } from '../store';
 import type { EvidenceCipher } from './repository';
-import { PersonalAccountDataSource } from './account-data-source';
+import { inPersonalScope, PersonalAccountDataSource } from './account-data-source';
 export const thesisRelayCommitSchema = z.object({ selection: brokerageSelectionSchema, expectedHeadRevisionId: z.string().nullable(), thesis: investmentThesisRowSchema, revision: thesisRevisionSchema, reactivate: z.boolean().default(false) }).strict();
 /** Author-authored records; never LWW. Guard and both writes share BEGIN IMMEDIATE. */
 export function commitThesisRevision(store: RelayStore, owner: string, cipher: EvidenceCipher, raw: unknown, verifiedAI = false, afterWrite?: () => void) {
@@ -11,7 +11,7 @@ export function commitThesisRevision(store: RelayStore, owner: string, cipher: E
   if (row.workspaceId !== input.selection.workspaceId || row.accountId && !input.selection.accountIds.includes(row.accountId)) throw new DomainError('FORBIDDEN', 'Tesis fuera de selección');
   const strategyStored = store.accountRow(owner, 'investmentStrategies', row.strategyId);
   if (!strategyStored || strategyStored.deleted) throw new DomainError('NOT_FOUND', 'Estrategia no encontrada');
-  const strategy = investmentStrategyRowSchema.parse(JSON.parse(cipher.open(strategyStored.body)));
+  const strategy = inPersonalScope(investmentStrategyRowSchema.parse(JSON.parse(cipher.open(strategyStored.body))), row.workspaceId);
   if (strategy.workspaceId !== row.workspaceId || strategy.assetId !== row.assetId || strategy.accountId !== row.accountId) throw new DomainError('FORBIDDEN', 'Estrategia incompatible');
   if (revision.workspaceId !== row.workspaceId || revision.thesisId !== row.id || !row.thesisDetails || row.thesisDetails.headRevisionId !== revision.id || row.thesisDetails.contentVersion !== revision.newVersion || JSON.stringify(row.thesisDetails.content) !== JSON.stringify(revision.newContent) || row.status !== legacyThesisStatus(revision.newContent) || row.deletedAt !== null) throw new DomainError('VALIDATION_FAILED', 'Head/revisión incompatibles');
   if(revision.newContent.thematicResearch?.input.sources.some((s)=>s.origin==='MOCK_TEST_DATA')||revision.newContent.thematicResearch?.candidates.some((c)=>c.researchEvidence?.origin==='MOCK_TEST_DATA'))throw new DomainError('VALIDATION_FAILED','Evidencia mock rechazada en runtime');

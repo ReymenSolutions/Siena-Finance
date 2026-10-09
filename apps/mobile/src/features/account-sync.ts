@@ -1,4 +1,4 @@
-import { agentWorkspaceBody, rememberAgentWorkspace } from './agent-workspace';
+import { agentWorkspaceBody, agentWorkspaceFor, rememberAgentWorkspace } from './agent-workspace';
 import { fromWire, projectThesisContent } from '@siena/domain';
 import type { InvestmentThesis, InvestmentThesisRevision } from '@siena/domain';
 import { agentCall } from './shortcuts-relay';
@@ -179,8 +179,7 @@ async function applyRows(services: SienaServices, ctx: AccessContext, workspace:
   if (profile && profile.baseCurrency !== workspace.baseCurrency) {
     throw new Error(`Tu cuenta usa ${profile.baseCurrency} como moneda principal y este dispositivo ${workspace.baseCurrency}. Borra los datos de este dispositivo (Configuración) para descargar los de tu cuenta.`);
   }
-  const scopes=[...new Set(rows.flatMap((r)=>{const ws=(r.row as {workspaceId?:unknown}).workspaceId;return typeof ws==='string'?[ws]:[];}))];
-  if(scopes.length>1)throw new Error('Scopes personales inconsistentes en servidor; no se fusionan automáticamente.');
+  const scope = accountScope(rows, agentWorkspaceFor(ctx.workspaceId));
   let changed = 0;
   const ledger = rows.some((r) => r.table !== 'profile' && r.table !== 'frequents');
   if (ledger) changed += (await services.backup.restoreBackup(ctx, backup)).totalWritten;
@@ -191,8 +190,29 @@ async function applyRows(services: SienaServices, ctx: AccessContext, workspace:
       changed++;
     }
   }
-  if(scopes[0])rememberAgentWorkspace(ctx.workspaceId,scopes[0]);
+  if (scope) rememberAgentWorkspace(ctx.workspaceId, scope);
   return changed;
+}
+
+/**
+ * The workspace id the server knows this person's data by (Siena Agent uses it).
+ * Rows saved before the agent existed keep the id of whichever device created them,
+ * so an account used on several devices has several: that is normal, not an error
+ * (each device re-homes the rows it receives). Keeps the one already chosen; the first
+ * time, the one investment intelligence uses, else the most common.
+ */
+function accountScope(rows: readonly AccountRow[], current: string | null): string | null {
+  const counts = new Map<string, number>();
+  const intelligence = new Set<string>();
+  for (const r of rows) {
+    const ws = (r.row as { workspaceId?: unknown }).workspaceId;
+    if (typeof ws !== 'string') continue;
+    counts.set(ws, (counts.get(ws) ?? 0) + 1);
+    if (ACCOUNT_INTELLIGENCE_TABLES.includes(r.table)) intelligence.add(ws);
+  }
+  if (current) return current;
+  const ranked = [...counts].sort((a, b) => Number(intelligence.has(b[0])) - Number(intelligence.has(a[0])) || b[1] - a[1]);
+  return ranked[0]?.[0] ?? current;
 }
 
 // ---------------------------------------------------------------- sync

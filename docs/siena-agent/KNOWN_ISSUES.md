@@ -1,6 +1,6 @@
 # Known Issues
 
-Last updated: 2026-10-08 (America/Mexico_City)
+Last updated: 2026-10-09 (America/Mexico_City)
 Phases1–8 are TESTED within development/testing scope; checks below are not live-provider certification.
 
 - FMP_API_KEY / SIENA_MARKET_FMP_KEY absent: profile/reference/EOD live smoke NOT RUN. SIENA_AGENT_AI_KEY / MODEL absent: live structured reasoning, token usage and costs NOT VALIDATED. Mocked tests do not certify live integrations.
@@ -20,6 +20,12 @@ Phases1–8 are TESTED within development/testing scope; checks below are not li
 - Chromium 151 local Portfolio flow PASSED, including policy persistence and Research link. Native runtime and connected AI/relay/browser live workflows UNRUN. Mobile unit script has no tests. Browser harness waits for existing deferred SQLite/IndexedDB flush before hard reload; immediate forced reload can race that preexisting delay.
 - Expo 57 documentation/llms index proxy 403; installed Router declarations/patterns verified via typecheck/export.
 - Shared/E2E excluded. Phase7 chat/launcher below supersedes historical no-chat statements; trading and automatic thesis edits remain forbidden. Phase6 Monitoring below supersedes historical no-monitoring limits. No production migration/deployment; server Agent evidence remains outside editable local backup/sync.
+
+## Datos personales con varios workspaceId (resuelto, 2026-10-09)
+
+- Una cuenta usada en varios dispositivos tiene en el servidor filas con distintos `workspaceId` (cada dispositivo guardaba con el id de su espacio local). Es normal: la autorización es el dueño autenticado, no ese campo.
+- Cliente: `applyRows` ya no rechaza la sincronización; `accountScope()` elige el id para el agente.
+- Relay (aprobado por el dueño del proyecto): `inPersonalScope()` re-ubica las filas personales en el espacio seleccionado en `PersonalAccountDataSource`, `ThesisOrchestrator.read`, `commitThesisRevision`, `AgentEvidenceRepository.saved`, monitoring, advanced y `/associate`, en lugar de filtrarlas o rechazarlas por `workspaceId`. Siguen vigentes los controles de dueño, `accountIds`, activo y moneda. Prueba: «personal rows synced by another device…» en `apps/relay/test/research.test.ts`.
 
 ## Phase 4 specific limits
 
