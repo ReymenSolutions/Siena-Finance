@@ -6,7 +6,7 @@ import { ChatActions } from './agent/chat-actions';
 import { MonitoringOrchestrator } from './agent/monitoring-orchestrator';
 import { monitoringCommitSchema,monitoringRuleSchema,ACCOUNT_SCOUT_CAPABILITY } from '@siena/domain';
 import { OpportunityScoutOrchestrator,scoutActionSchema } from './agent/scout-orchestrator';
-import { scoutRequestSchema, AgentProviderError } from '@siena/domain';
+import { scoutRequestSchema, AgentProviderError, CHART_RANGES } from '@siena/domain';
 import { ThematicOrchestrator, thematicRequestSchema } from './agent/thematic-orchestrator';
 import { ThesisOrchestrator } from './agent/thesis-orchestrator';
 import { decideThesisSuggestion, thesisDecisionSchema } from './agent/thesis-decision';
@@ -1835,6 +1835,15 @@ export function createRelay(options: RelayOptions) {
           const symbols = (q.get('symbols') ?? '').toUpperCase();
           if (!SYMBOLS.test(symbols)) throw new HttpError(400, 'invalid_payload', 'Símbolos inválidos');
           return send(res, 200, { quotes: await options.market.getQuotes(symbols.split(',')) });
+        }
+        // The price series of a stock for its detail screen: 1D, 1W, 1M, 3M, 1Y, 5Y.
+        if (path === `${MARKET}/chart`) {
+          const symbol = (q.get('symbol') ?? '').toUpperCase();
+          const range = CHART_RANGES.find((r) => r === (q.get('range') ?? '1D').toUpperCase());
+          if (!SYMBOLS.test(symbol) || symbol.includes(',') || !range) throw new HttpError(400, 'invalid_payload', 'Símbolo o rango inválido');
+          const chart = options.market.getChart ? await options.market.getChart(symbol, range) : null;
+          if (!chart) throw new HttpError(404, 'not_found', 'No hay gráfica para ese símbolo');
+          return send(res, 200, { chart });
         }
         if (path === `${MARKET}/search`) {
           const text = (q.get('q') ?? '').trim();

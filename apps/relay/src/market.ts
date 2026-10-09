@@ -1,5 +1,5 @@
 import { opLog } from './logs';
-import type { FxQuote, MarketDataProvider, MarketQuote, SymbolMatch } from '@siena/domain';
+import type { ChartPoint, ChartRange, FxQuote, MarketDataProvider, MarketQuote, PriceChart, SymbolMatch } from '@siena/domain';
 
 /**
  * Market data providers for the Siena server (Alpha 0.4). API keys live only
@@ -158,6 +158,16 @@ export class FrankfurterProvider implements Pick<MarketDataProvider, 'getExchang
   }
 }
 
+/** Yahoo's range and sampling for each chart range (about 80–250 points: enough to draw, light to send). */
+const CHART_SPEC: Record<ChartRange, { range: string; interval: string }> = {
+  '1D': { range: '1d', interval: '5m' },
+  '1W': { range: '5d', interval: '15m' },
+  '1M': { range: '1mo', interval: '60m' },
+  '3M': { range: '3mo', interval: '1d' },
+  '1Y': { range: '1y', interval: '1d' },
+  '5Y': { range: '5y', interval: '1wk' },
+};
+
 /**
  * Keyless quotes and search from Yahoo Finance's public endpoints (the same
  * ones its website uses): US tickers (AAPL), Mexico (WALMEX.MX), ETFs, FX.
@@ -192,6 +202,58 @@ export class YahooProvider implements Pick<MarketDataProvider, 'getQuotes' | 'se
       asOf: new Date(time * 1000).toISOString(),
       name: name ? name.slice(0, 120) : null,
       changePercent: previous && previous > 0 ? Math.round(((price - previous) / previous) * 10_000) / 100 : null,
+      source: 'yahoo',
+    };
+  }
+
+  /** A price series (1D…5Y) with the day's statistics: what the stock's detail screen draws. */
+  async getChart(symbol: string, range: ChartRange): Promise<PriceChart | null> {
+    if (!SYMBOL.test(symbol)) return null;
+    const spec = CHART_SPEC[range];
+    const r = (await this.get(`${this.baseUrl}/v8/finance/chart/${encodeURIComponent(symbol)}?range=${spec.range}&interval=${spec.interval}&includePrePost=false`)) as {
+      chart?: { result?: { meta?: Record<string, unknown>; timestamp?: unknown; indicators?: { quote?: { close?: unknown; open?: unknown; volume?: unknown }[] } }[] | null };
+    };
+    const result = r.chart?.result?.[0];
+    const meta = result?.meta;
+    const stamps = Array.isArray(result?.timestamp) ? (result!.timestamp as unknown[]) : [];
+    const quote = result?.indicators?.quote?.[0];
+    const closes = Array.isArray(quote?.close) ? (quote!.close as unknown[]) : [];
+    const opens = Array.isArray(quote?.open) ? (quote!.open as unknown[]) : [];
+    const volumes = Array.isArray(quote?.volume) ? (quote!.volume as unknown[]) : [];
+    if (!meta) return null;
+    const currency = typeof meta.currency === 'string' ? meta.currency.toUpperCase() : null;
+    const price = num(meta.regularMarketPrice);
+    if (!currency || !CURRENCY.test(currency) || !price || price <= 0) return null;
+    const points: ChartPoint[] = [];
+    stamps.forEach((t, i) => {
+      const time = num(t);
+      const close = num(closes[i]);
+      if (time === null || close === null || close <= 0) return; // gaps (halts, holidays) are skipped
+      const volume = num(volumes[i]);
+      points.push({ t: time, c: close, ...(volume !== null ? { v: volume } : {}) });
+    });
+    if (points.length < 2) return null;
+    const firstOpen = num(opens.find((o) => num(o) !== null));
+    const name = typeof meta.longName === 'string' ? meta.longName : typeof meta.shortName === 'string' ? meta.shortName : null;
+    return {
+      symbol,
+      currency,
+      range,
+      points,
+      price,
+      previousClose: num(meta.chartPreviousClose) ?? num(meta.previousClose),
+      stats: {
+        open: range === '1D' ? firstOpen : null,
+        dayHigh: num(meta.regularMarketDayHigh),
+        dayLow: num(meta.regularMarketDayLow),
+        previousClose: num(meta.previousClose) ?? num(meta.chartPreviousClose),
+        yearHigh: num(meta.fiftyTwoWeekHigh),
+        yearLow: num(meta.fiftyTwoWeekLow),
+        volume: num(meta.regularMarketVolume),
+        exchange: typeof meta.fullExchangeName === 'string' ? meta.fullExchangeName.slice(0, 40) : typeof meta.exchangeName === 'string' ? meta.exchangeName.slice(0, 40) : null,
+        name: name ? name.slice(0, 120) : null,
+      },
+      asOf: new Date((num(meta.regularMarketTime) ?? points[points.length - 1]!.t) * 1000).toISOString(),
       source: 'yahoo',
     };
   }
@@ -282,6 +344,7 @@ export class ChainedQuotes implements Pick<MarketDataProvider, 'getQuotes' | 'se
 
 /** Short-lived cache so many phones (or refreshes) do not hammer the providers. */
 export class CachedMarket implements MarketDataProvider {
+  private readonly charts = new Map<string, { value: PriceChart | null; at: number }>();
   private readonly quotes = new Map<string, { value: MarketQuote | null; at: number }>();
   private readonly searches = new Map<string, { value: SymbolMatch[]; at: number }>();
   private readonly rates = new Map<string, { value: FxQuote | null; at: number }>();
@@ -290,8 +353,21 @@ export class CachedMarket implements MarketDataProvider {
     private readonly quotesFrom: Pick<MarketDataProvider, 'getQuotes' | 'searchSymbol'>,
     private readonly ratesFrom: Pick<MarketDataProvider, 'getExchangeRates'>,
     private readonly now: () => number = Date.now,
-    private readonly ttl = { quoteMs: 60_000, searchMs: 3_600_000, rateMs: 6 * 3_600_000 },
+    private readonly ttl = { quoteMs: 60_000, searchMs: 3_600_000, rateMs: 6 * 3_600_000, chartMs: 60_000 },
+    private readonly chartsFrom?: { getChart(symbol: string, range: ChartRange): Promise<PriceChart | null> },
   ) {}
+
+  /** Charts come from one provider (Yahoo); each symbol and range is cached for a minute. */
+  async getChart(symbol: string, range: ChartRange): Promise<PriceChart | null> {
+    if (!this.chartsFrom) return null;
+    const key = `${symbol}:${range}`;
+    const hit = this.charts.get(key);
+    if (hit && this.now() - hit.at < this.ttl.chartMs) return hit.value;
+    const value = await this.chartsFrom.getChart(symbol, range);
+    this.charts.set(key, { value, at: this.now() });
+    if (this.charts.size > 300) this.charts.delete(this.charts.keys().next().value as string);
+    return value;
+  }
 
   async getQuotes(symbols: readonly string[]): Promise<MarketQuote[]> {
     const t = this.now();
@@ -337,5 +413,5 @@ export function marketFromEnv(env: Record<string, string | undefined>, fetcher?:
     named('yahoo', new YahooProvider(fetcher)),
     named('stooq', new StooqProvider(fetcher)),
   ];
-  return new CachedMarket(new ChainedQuotes(sources), new FrankfurterProvider(fetcher));
+  return new CachedMarket(new ChainedQuotes(sources), new FrankfurterProvider(fetcher), Date.now, undefined, new YahooProvider(fetcher));
 }

@@ -43,7 +43,46 @@ export interface HistoricalPrice {
   readonly close: string;
 }
 
+export const CHART_RANGES = ['1D', '1W', '1M', '3M', '1Y', '5Y'] as const;
+export type ChartRange = (typeof CHART_RANGES)[number];
+
+export interface ChartPoint {
+  /** Unix seconds. */
+  readonly t: number;
+  readonly c: number;
+  /** Shares traded in the interval, when the provider says. */
+  readonly v?: number;
+}
+
+/** Day statistics the provider reports with the quote (all optional: shown only when present). */
+export interface ChartStats {
+  readonly open: number | null;
+  readonly dayHigh: number | null;
+  readonly dayLow: number | null;
+  readonly previousClose: number | null;
+  readonly yearHigh: number | null;
+  readonly yearLow: number | null;
+  readonly volume: number | null;
+  readonly exchange: string | null;
+  readonly name: string | null;
+}
+
+/** A price series for the chart (GBM-style: the day, week, month… of a stock). */
+export interface PriceChart {
+  readonly symbol: string;
+  readonly currency: string;
+  readonly range: ChartRange;
+  readonly points: readonly ChartPoint[];
+  /** Latest price, and the previous close the day's change is measured against. */
+  readonly price: number;
+  readonly previousClose: number | null;
+  readonly stats: ChartStats;
+  readonly asOf: string;
+  readonly source: string;
+}
+
 export interface MarketDataProvider {
+  getChart?(symbol: string, range: ChartRange): Promise<PriceChart | null>;
   getQuotes(symbols: readonly string[]): Promise<MarketQuote[]>;
   searchSymbol(query: string): Promise<SymbolMatch[]>;
   getExchangeRates(base: string, currencies: readonly string[]): Promise<FxQuote[]>;

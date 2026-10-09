@@ -9,6 +9,7 @@ import { formatDay, formatPercent, formatPrice, formatQuantity, formatTimeAgo } 
 import { useData, useReady } from '../../data/session';
 import { buildLookups, today } from '../../features/lookups';
 import { marketSourceOf } from '../../features/market';
+import { StockChart } from '../../features/stock-chart';
 import { InvestmentRow } from '../../features/rows';
 import { ConfirmSheet, useToast } from '../../ui/feedback';
 import { Amount, QuantityInput } from '../../ui/money';
@@ -59,6 +60,7 @@ export default function AssetDetail() {
     >
       {session.workspace.kind === "PERSONAL" ? <Button label="Ask Siena" onPress={()=>openSienaAgent({source:"ASSET",mode:"ASSET_RESEARCH",workspaceId:session.workspace.id,assetId:asset.id})}/> : null}
       {asset.name !== asset.symbol ? <Text tone="muted">{asset.name}</Text> : null}
+      {asset.assetType === 'STOCK' || asset.assetType === 'ETF' ? <StockChart symbol={asset.symbol} /> : null}
       {positions.map((position) => {
         const quote = currentPrice(position, snapshot.snapshots);
         const v = valuePosition(position, quote);

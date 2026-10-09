@@ -125,6 +125,47 @@ describe('market providers', () => {
   });
 });
 
+describe('gráfica de una acción', () => {
+  const yahoo = {
+    chart: {
+      result: [
+        {
+          meta: { currency: 'USD', regularMarketPrice: 166.26, regularMarketTime: 1_791_000_000, chartPreviousClose: 160.04, previousClose: 160.04, regularMarketDayHigh: 168.1, regularMarketDayLow: 154.02, regularMarketVolume: 11_969_036, fiftyTwoWeekHigh: 217.1, fiftyTwoWeekLow: 132.66, fullExchangeName: 'NYSE', longName: 'Vistra Corp.' },
+          timestamp: [1_790_990_000, 1_790_990_300, 1_790_990_600, 1_790_990_900],
+          indicators: { quote: [{ open: [null, 154.77, 155, 156], close: [155.1, null, 160.5, 166.26], volume: [1000, 0, 2000, 3000] }] },
+        },
+      ],
+    },
+  };
+
+  it('Yahoo: the day series with its statistics; gaps are skipped; bad ranges and answers give nothing', async () => {
+    const calls: string[] = [];
+    const y = new YahooProvider(fakeFetch({ '/v8/finance/chart/VST': yahoo }, calls));
+    const chart = (await y.getChart('VST', '1D'))!;
+    expect(calls[0]).toContain('range=1d&interval=5m');
+    expect(chart.points.map((p) => p.c)).toEqual([155.1, 160.5, 166.26]); // the null close was dropped
+    expect(chart).toMatchObject({ symbol: 'VST', currency: 'USD', price: 166.26, previousClose: 160.04, source: 'yahoo' });
+    expect(chart.stats).toMatchObject({ open: 154.77, dayHigh: 168.1, dayLow: 154.02, volume: 11_969_036, yearHigh: 217.1, yearLow: 132.66, exchange: 'NYSE', name: 'Vistra Corp.' });
+    expect((await y.getChart('VST', '5Y'))!.stats.open).toBeNull(); // the open is the day's: only the 1D chart has it
+    expect(calls[1]).toContain('range=5y&interval=1wk');
+    await expect(y.getChart('NOPE', '1D')).rejects.toThrow(/upstream 404/); // upstream 404 → error, caught by the caller
+  });
+
+  it('CachedMarket keeps each symbol and range for a minute', async () => {
+    const calls: string[] = [];
+    let now = 0;
+    const m = new CachedMarket({ getQuotes: async () => [], searchSymbol: async () => [] }, { getExchangeRates: async () => [] }, () => now, undefined, new YahooProvider(fakeFetch({ '/v8/finance/chart/VST': yahoo }, calls)));
+    await m.getChart('VST', '1D');
+    await m.getChart('VST', '1D');
+    expect(calls).toHaveLength(1);
+    await m.getChart('VST', '1M');
+    expect(calls).toHaveLength(2);
+    now = 61_000;
+    await m.getChart('VST', '1D');
+    expect(calls).toHaveLength(3);
+  });
+});
+
 describe('relay market endpoints', () => {
   async function start(market?: MarketDataProvider) {
     const store = new RelayStore(':memory:');
