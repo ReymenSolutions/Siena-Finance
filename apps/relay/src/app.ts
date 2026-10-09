@@ -953,12 +953,12 @@ export function createRelay(options: RelayOptions) {
       if (ctx && me) ctx.userRef = store.logs.userRef(me.id);
     }
     if (path.startsWith(`${AGENT}/`)) {
-      if (!options.agentEnabled) throw new HttpError(404, 'not_found', 'No encontrado');
+      if (!options.agentEnabled) throw new HttpError(503, 'agent_disabled', 'Siena Agent está deshabilitado en este servidor');
       if (!me || device.space_id) throw new HttpError(403, 'forbidden', 'Agent requiere una cuenta personal');
       if (!limiter.allow(`agent:${me.id}`, 30, 60_000)) throw new HttpError(429, 'rate_limited', 'Demasiadas consultas');
       const evidence = new AgentEvidenceRepository(store, me.id, { seal: sealRow, open: openRow });
       if(path.startsWith(`${AGENT}/advanced/`)&&method==='POST'){
-        if(!options.advanced)throw new HttpError(404,'not_found','Advanced no habilitado');
+        if(!options.advanced)throw new HttpError(503, 'agent_module_disabled', 'Advanced no habilitado');
         const agent=new AdvancedIntelligenceOrchestrator(store,me.id,{seal:sealRow,open:openRow},enforceAgentAI(options.advanced,store,me.id),now),raw=await readJson(req),selection=portfolioRequestSchema.shape.selection;
         try{
           if(path.endsWith('/run'))return send(res,200,await agent.run(raw));
@@ -972,7 +972,7 @@ export function createRelay(options: RelayOptions) {
         throw new HttpError(404,'not_found','Unknown Advanced route');
       }
       if(path.startsWith(`${AGENT}/chat/`)&&method==='POST'){
-        if(!options.chat)throw new HttpError(404,'not_found','Chat no habilitado');
+        if(!options.chat)throw new HttpError(503, 'agent_module_disabled', 'Chat no habilitado');
         const config={...options.chat,domain:enforceAgentAI(options.chat.domain,store,me.id)},cipher={seal:sealRow,open:openRow},agent=new InvestmentChatOrchestrator(store,me.id,cipher,config,now);
         const chatId=z.string().min(1).max(100),version=z.number().int().positive();
         try {
@@ -994,7 +994,7 @@ export function createRelay(options: RelayOptions) {
         throw new HttpError(404,'not_found','Ruta chat desconocida');
       }
       if(path.startsWith(`${AGENT}/monitoring/`)&&method==='POST'){
-        if(!options.monitoring)throw new HttpError(404,'not_found','Monitoring no habilitado');
+        if(!options.monitoring)throw new HttpError(503, 'agent_module_disabled', 'Monitoring no habilitado');
         const config=enforceAgentAI(options.monitoring, store, me.id);
         const agent=new MonitoringOrchestrator(store,me.id,{seal:sealRow,open:openRow},config,now,options.timeZone);
         try {
@@ -1010,7 +1010,7 @@ export function createRelay(options: RelayOptions) {
         throw new HttpError(404,'not_found','Ruta Monitoring desconocida');
       }
       if(path.startsWith(`${AGENT}/opportunities/`)&&method==='POST'){
-        if(!options.scout)throw new HttpError(404,'not_found','Scout no habilitado');
+        if(!options.scout)throw new HttpError(503, 'agent_module_disabled', 'Scout no habilitado');
         const config=enforceAgentAI(options.scout, store, me.id);
         const scout=new OpportunityScoutOrchestrator(store,me.id,{seal:sealRow,open:openRow},config,now);
         const controller=new AbortController();const aborted=()=>controller.abort(),closed=()=>{if(!res.writableEnded)controller.abort();};req.once('aborted',aborted);res.once('close',closed);
@@ -1022,7 +1022,7 @@ export function createRelay(options: RelayOptions) {
         }catch(e){if(isDomainError(e))throw new HttpError(e.code==='CONFLICT'?409:e.code==='FORBIDDEN'?403:e.code==='NOT_FOUND'?404:400,e.code.toLowerCase(),e.message);if(e instanceof AgentProviderError)throw new HttpError(e.code==='RATE_LIMITED'?429:400,e.code.toLowerCase(),e.message);throw e;}finally{req.off('aborted',aborted);res.off('close',closed);}
       }
       if ((path === `${AGENT}/thematic/preview` || path === `${AGENT}/thematic/analyze`) && method === 'POST') {
-        if (!options.thesis) throw new HttpError(404,'not_found','Research temático no habilitado');
+        if (!options.thesis) throw new HttpError(503, 'agent_module_disabled', 'Research temático no habilitado');
         const input=parse(thematicRequestSchema,await readJson(req)), useAI=path.endsWith('/analyze');
         if(useAI&&!limiter.allow(`thematic-ai:${me.id}`,3,60000))throw new HttpError(429,'rate_limited','Demasiados análisis');
         const config=enforceAgentAI(options.thesis, store, me.id);
@@ -1060,7 +1060,7 @@ export function createRelay(options: RelayOptions) {
         catch (e) { if (isDomainError(e)) throw new HttpError(e.code === 'CONFLICT' ? 409 : e.code === 'NOT_FOUND' ? 404 : e.code === 'FORBIDDEN' ? 403 : 400, e.code, e.message); throw e; }
       }
       if (path.startsWith(`${AGENT}/portfolio/`) && method === 'POST') {
-        if (!options.portfolio) throw new HttpError(404, 'not_found', 'Portfolio de evaluación no habilitado');
+        if (!options.portfolio) throw new HttpError(503, 'agent_module_disabled', 'Portfolio de evaluación no habilitado');
         if (!['preview','analyze','history','proposals'].some((n) => path === `${AGENT}/portfolio/${n}`)) throw new HttpError(404, 'not_found', 'No encontrado');
         const raw = await readJson(req);
         const controller = new AbortController(); const abort = () => { if (!res.writableEnded) controller.abort(); }; res.once('close', abort);
@@ -1080,7 +1080,7 @@ export function createRelay(options: RelayOptions) {
         finally { res.off('close', abort); }
       }
       if (path.startsWith(`${AGENT}/research/`) && method === 'POST') {
-        if (!options.research) throw new HttpError(404, 'not_found', 'Research de evaluación no habilitado');
+        if (!options.research) throw new HttpError(503, 'agent_module_disabled', 'Research de evaluación no habilitado');
         if (!['preview', 'analyze', 'history'].some((name) => path === `${AGENT}/research/${name}`)) throw new HttpError(404, 'not_found', 'No encontrado');
         const input = parse(researchRequestSchema, await readJson(req));
         try {

@@ -89,6 +89,10 @@ try {
   console.error(e instanceof Error ? e.message : String(e));
   process.exit(1);
 }
+if (!secretKey && process.env.NODE_ENV === 'production' && process.env.SIENA_AGENT_ENABLED === '1') {
+  console.error('Siena Agent requiere SIENA_SECRET_KEY en producción para cifrar evidencia e historial.');
+  process.exit(1);
+}
 if (!secretKey) console.warn('SIENA_SECRET_KEY no está definido: la verificación en dos pasos queda desactivada.');
 let sendMail;
 if (process.env.SIENA_SMTP_URL) {

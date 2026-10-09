@@ -41,14 +41,14 @@ export class SienaAgentOrchestrator {
       schemaVersion: 2, kind: 'ASSET_RESEARCH', id: randomUUID(), createdAt: at, selection,
       identity: { assetId, symbol: asset.symbol, name: asset.name, quoteCurrency: asset.currency, originalMarket: asset.identity?.originalMarket ?? null, originalTicker: asset.identity?.originalTicker ?? null, underlyingCurrency: asset.identity?.underlyingCurrency ?? null, isin: asset.identity?.isin ?? asset.isin, venues: asset.identity?.holdings.filter((h) => selection.accountIds.includes(h.accountId)) ?? [] },
       sections: {
-        profile: unavailable('Profile unavailable'), history: unavailable('EOD history unavailable'),
-        technical: unavailable('Adjusted OHLCV unavailable; EOD light cannot feed technical-v1'),
-        fundamentals: unavailable('FINANCIALS capability unavailable in FMP Basic'),
-        earnings: unavailable('EARNINGS capability unavailable in FMP Basic'), news: unavailable('NEWS capability unavailable in FMP Basic'), estimates: unavailable('ESTIMATES capability unavailable in FMP Basic'),
-        strategy: refs.strategies.length ? { meta: { ...localMeta, effectiveAt: refs.strategies.map((s) => s.updatedAt).sort().at(-1)! }, data: refs.strategies as ResearchReport['sections']['strategy']['data'] } : unavailable('No strategy recorded'),
-        thesis: refs.theses.length ? { meta: { ...localMeta, effectiveAt: refs.theses.map((s) => s.updatedAt).sort().at(-1)! }, data: refs.theses as ResearchReport['sections']['thesis']['data'] } : unavailable('No thesis recorded'),
+        profile: unavailable('Perfil no disponible'), history: unavailable('Histórico de cierres no disponible'),
+        technical: unavailable('OHLCV ajustado no disponible; el histórico de cierres no alimenta el motor técnico'),
+        fundamentals: unavailable('Estados financieros no disponibles con el proveedor configurado'),
+        earnings: unavailable('Resultados empresariales no disponibles con el proveedor configurado'), news: unavailable('Noticias no disponibles con el proveedor configurado'), estimates: unavailable('Estimaciones no disponibles con el proveedor configurado'),
+        strategy: refs.strategies.length ? { meta: { ...localMeta, effectiveAt: refs.strategies.map((s) => s.updatedAt).sort().at(-1)! }, data: refs.strategies as ResearchReport['sections']['strategy']['data'] } : unavailable('Sin estrategia registrada'),
+        thesis: refs.theses.length ? { meta: { ...localMeta, effectiveAt: refs.theses.map((s) => s.updatedAt).sort().at(-1)! }, data: refs.theses as ResearchReport['sections']['thesis']['data'] } : unavailable('Sin tesis registrada'),
       },
-      ai: null, aiOrigin: 'UNAVAILABLE', aiState: 'NOT_REQUESTED', aiReason: null, recommendation: 'NO_RECOMMENDATION', recommendationReason: 'Insufficient evidence for an asset recommendation.', missingCriticalData: [], dataQualityState: 'PARTIAL',
+      ai: null, aiOrigin: 'UNAVAILABLE', aiState: 'NOT_REQUESTED', aiReason: null, recommendation: 'NO_RECOMMENDATION', recommendationReason: 'Faltan datos críticos para recomendar sobre este activo.', missingCriticalData: [], dataQualityState: 'PARTIAL',
     };
     const mappings = asset.identity?.providerMappings.filter((m) => m.provider === 'fmp-basic-development' && m.representation === 'ORIGINAL');
     const mapping = mappings?.length === 1 ? mappings[0] : null;
@@ -63,7 +63,7 @@ export class SienaAgentOrchestrator {
       const errorReason = (e: unknown) => e instanceof AgentProviderError ? e.code : 'INVALID_DATA';
       if (market.capabilities.has('PROFILE')) {
         try { const r = await market.getProfile(instrument, signal,this.options.beforeMarketDispatch); if (asset.identity?.isin && r.data.isin && asset.identity.isin !== r.data.isin) throw new AgentProviderError('INVALID_DATA', 'research'); report.sections.profile = { meta: meta(r, r.retrievedAt, 86400000), data: r.data }; } catch (e) { report.sections.profile = unavailable(errorReason(e)); }
-      } else report.sections.profile = unavailable('PROFILE not configured/available');
+      } else report.sections.profile = unavailable('Perfil no configurado o no disponible');
       if (market.capabilities.has('ADJUSTED_OHLCV')) {
         try {
           const series = await market.getHistoricalSeries({ symbol: mapping!.symbol, from: new Date(start.getTime() - 400 * 86400000).toISOString().slice(0, 10), to: at.slice(0, 10), ...(signal ? { signal } : {}) });
@@ -79,10 +79,12 @@ export class SienaAgentOrchestrator {
           const prices = r.data.prices.slice(-1000); const last = prices.at(-1);
           report.sections.history = last ? { meta: meta(r, last.date, 4 * 86400000), data: { currency: r.data.instrument.currency, adjustment: 'UNKNOWN', prices: [...prices] } } : unavailable('Empty EOD history');
         } catch (e) { report.sections.history = unavailable(errorReason(e)); }
-      } else report.sections.history = unavailable('EOD_HISTORY not configured/available');
+      } else report.sections.history = unavailable('Histórico de cierres no configurado o no disponible');
     } else {
-      const reason = !market ? 'Development market provider not configured' : 'Explicit ORIGINAL US/USD FMP mapping required; local/SIC quote unavailable';
-      report.sections.profile = unavailable(reason); report.sections.history = unavailable(reason);
+      const reasons: string[] = [];
+      if (!market) reasons.push('Proveedor de datos de mercado no configurado o no habilitado para este entorno.');
+      if (!supported) reasons.push('Falta un mapping explícito del listado original US/USD para FMP; no se infiere desde el ticker local o SIC.');
+      report.sections.profile = unavailable(reasons.join(' ')); report.sections.history = unavailable(reasons.join(' '));
     }
     const quality = researchQuality(report); report.missingCriticalData = quality.missing; report.dataQualityState = quality.state;
     researchReportSchema.parse(report);
@@ -90,7 +92,7 @@ export class SienaAgentOrchestrator {
     const inputSnapshot = structuredClone(report);
     let usage: AgentUsage | null = null;
     let attempted = false;
-    if (this.options.ai.id === 'unconfigured') { report.aiState = 'UNAVAILABLE'; report.aiReason = 'Agent AI key/model not configured; deterministic Research remains available'; }
+    if (this.options.ai.id === 'unconfigured') { report.aiState = 'UNAVAILABLE'; report.aiReason = 'IA del agente no configurada; la investigación determinista sigue disponible'; }
     else if (Object.values(report.sections).some((s) => s.meta.origin === 'MOCK_TEST_DATA')) { report.aiState = 'UNAVAILABLE'; report.aiReason = 'Mock data cannot be used for visible reasoning'; }
     else {
       try {
