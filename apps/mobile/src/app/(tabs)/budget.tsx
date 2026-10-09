@@ -46,6 +46,7 @@ export default function Budgets() {
           ))}
           <WhereItGoes usages={data.usages} breakdown={data.breakdown} categories={data.categories} base={session.workspace.baseCurrency} />
           <Button kind="secondary" icon="spark" label="Recomendar presupuesto" onPress={() => router.push('/budget/recommend' as never)} />
+          <Button kind="secondary" icon="alert" label="Plan de imprevistos" onPress={() => router.push('/imprevistos' as never)} />
           <Button kind="secondary" icon="plus" label="Nuevo presupuesto" onPress={() => router.push('/budget/new')} />
           <Text variant="caption" tone="faint">Los gastos se cuentan en tu moneda principal; los reembolsos restan del gasto.</Text>
         </>

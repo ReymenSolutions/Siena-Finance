@@ -1,4 +1,5 @@
-import { startOfMonth, summarizeGoals, summarizeLoans, summarizeReceivables } from '@siena/domain';
+import type { AccountValuation } from '@siena/domain';
+import { ACCOUNT_TYPE_LABELS, startOfMonth, summarizeGoals, summarizeLoans, summarizeReceivables } from '@siena/domain';
 import { useEffect, useState } from 'react';
 import { router } from 'expo-router';
 import { Pressable, View } from 'react-native';
@@ -42,6 +43,31 @@ function Attention({ items }: { items: readonly AttentionItem[] }) {
         </View>
       ))}
     </Card>
+  );
+}
+
+/** The accounts with their balances, a tap from Inicio: the biggest everyday ones, and «Ver todas» for the rest. */
+function MyAccounts({ valuations, hideNames }: { valuations: readonly AccountValuation[]; hideNames: boolean }) {
+  const everyday = valuations.filter((v) => v.account.purpose === null);
+  const shown = [...everyday].sort((a, b) => Number((b.baseTotalMinor ?? b.totalMinor) - (a.baseTotalMinor ?? a.totalMinor))).slice(0, 4);
+  return (
+    <View style={{ gap: space.sm }}>
+      <SectionTitle title="Mis cuentas" action={{ label: everyday.length > shown.length ? `Ver todas (${valuations.length})` : 'Ver todas', onPress: () => router.push('/accounts') }} />
+      <Card>
+        {shown.map((v, i) => (
+          <View key={v.account.id}>
+            {i > 0 ? <Divider /> : null}
+            <ListItem
+              title={hideNames ? ACCOUNT_TYPE_LABELS[v.account.type] : v.account.name}
+              subtitle={`${ACCOUNT_TYPE_LABELS[v.account.type]}${v.account.last4 && !hideNames ? ` ·${v.account.last4}` : ''} · ${v.account.currency}`}
+              onPress={() => router.push(`/accounts/${v.account.id}` as never)}
+              right={<Amount minor={v.totalMinor} currency={v.account.currency} variant="label" />}
+            />
+          </View>
+        ))}
+        {shown.length === 0 ? <ListItem title="Ver todas mis cuentas" subtitle="Deudas, metas y lo que te deben" onPress={() => router.push('/accounts')} /> : null}
+      </Card>
+    </View>
   );
 }
 
@@ -130,6 +156,7 @@ export default function Home() {
           <TourTarget id="safe">
             <SafeToSpendCard o={data.period} />
           </TourTarget>
+          <MyAccounts valuations={data.overview.netWorth.accounts} hideNames={session.prefs.privacy === 'full'} />
           {data.overview.investments.portfolios.length > 0 ? <InvestmentsCard inv={data.overview.investments} total={data.overview.netWorth.groups.INVESTMENTS} base={base} /> : null}
 
           <Attention

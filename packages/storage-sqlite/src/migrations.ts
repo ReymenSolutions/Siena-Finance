@@ -662,6 +662,22 @@ CREATE INDEX saved_opportunities_visibility ON saved_opportunities(workspace_id,
 CREATE TABLE monitoring_rules(id TEXT PRIMARY KEY,workspace_id TEXT NOT NULL REFERENCES workspaces(id),version INTEGER NOT NULL,body TEXT NOT NULL,updated_at TEXT NOT NULL,deleted_at TEXT);
 CREATE INDEX monitoring_rules_workspace ON monitoring_rules(workspace_id,deleted_at,updated_at);
 `},
+  {
+    version: 20,
+    name: 'quick_accounts',
+    sql: `
+-- Where «Gasto rápido» and «Ingreso rápido» go: {"expenseAccountId":"…","incomeAccountId":"…"} (synced with the account).
+ALTER TABLE workspace_settings ADD COLUMN quick_accounts TEXT NOT NULL DEFAULT '{}';
+`,
+  },
+  {
+    version: 21,
+    name: 'contingency_plans',
+    sql: `
+-- «Plan de imprevistos»: [{"id":…,"adjustments":[{"budgetId":…,"start":…,"end":…,"cutMinor":"…"}]}] (synced with the account).
+ALTER TABLE workspace_settings ADD COLUMN contingency_plans TEXT NOT NULL DEFAULT '[]';
+`,
+  },
 ];
 
 export function migrate(db: SqlDriver, migrations: readonly Migration[] = MIGRATIONS): number[] {

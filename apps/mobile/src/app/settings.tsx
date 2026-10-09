@@ -148,6 +148,20 @@ export default function Settings() {
             onChange={(id) => void update(() => session.services.settings.updateSettings(session.ctx, { defaultAccountId: id }), 'Cuenta predeterminada actualizada')}
           />
         </Field>
+        <Field label="Cuenta del gasto rápido" hint="Donde cae «Gasto rápido» (y los gastos que llegan desde un Atajo sin cuenta). Vacío: la cuenta predeterminada.">
+          <AccountPicker
+            accounts={data.accounts.filter((a) => a.type !== 'BROKERAGE' && a.type !== 'INVESTMENT')}
+            value={data.settings.quickAccounts.expenseAccountId}
+            onChange={(id) => void update(() => session.services.settings.updateSettings(session.ctx, { quickAccounts: { expenseAccountId: id } }), 'Cuenta del gasto rápido actualizada')}
+          />
+        </Field>
+        <Field label="Cuenta del ingreso rápido" hint="Donde se guarda el dinero que recibes con «Ingreso rápido» (actívalo en el menú + → Personalizar).">
+          <AccountPicker
+            accounts={data.accounts.filter((a) => a.type !== 'BROKERAGE' && a.type !== 'INVESTMENT' && a.type !== 'CREDIT_CARD')}
+            value={data.settings.quickAccounts.incomeAccountId}
+            onChange={(id) => void update(() => session.services.settings.updateSettings(session.ctx, { quickAccounts: { incomeAccountId: id } }), 'Cuenta del ingreso rápido actualizada')}
+          />
+        </Field>
       </Card>
 
       <SectionTitle title="Tipos de cambio" />

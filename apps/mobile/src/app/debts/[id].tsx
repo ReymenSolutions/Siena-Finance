@@ -53,6 +53,8 @@ export default function DebtDetail() {
   if (!account || (!r && !l)) return <Screen back title="Deuda"><Text tone="muted">Ya no existe.</Text></Screen>;
   const c = account.currency;
   const s = session.services;
+  // Where this person paid you last time: preselected for the next payment.
+  const lastPaidInto = data.txs.filter((t) => t.type === 'TRANSFER' && t.accountId === account.id && t.destinationAccountId).sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))[0]?.destinationAccountId ?? null;
   const done = (message: string) => {
     hapticSuccess();
     toast({ message });
@@ -170,7 +172,9 @@ export default function DebtDetail() {
         title={`${account.name} te pagó`}
         currency={c}
         accounts={data.accounts}
-        accountLabel="¿A qué cuenta llegó?"
+        hint="El dinero se suma a la cuenta que elijas (nómina, efectivo, otra) y se resta de lo que te debe."
+        accountLabel="¿En qué cuenta lo recibiste?"
+        preferredAccountId={lastPaidInto}
         defaultAmount={r && r.owedMinor > 0n ? formatMinor(r.owedMinor, c) : ''}
         confirmLabel="Registrar pago recibido"
         onSubmit={async (v) => (await transfer(account.id, v.accountId!, v, 'Pago recibido'), done('Pago registrado'))}

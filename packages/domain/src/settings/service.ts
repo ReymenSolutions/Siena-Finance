@@ -14,12 +14,14 @@ import { amountField, currencyField, localDateField } from '../shared/schemas';
 import { newSyncMetadata } from '../shared/sync';
 import { parseInput } from '../shared/validation';
 import type { ExchangeRate, WorkspaceSettings } from './model';
+import { DEFAULT_QUICK_ACCOUNTS } from './model';
 import { DEFAULT_BUDGET_PLAN, normalizeBudgetPlan } from '../budgets/recommend';
 
 const settingsInput = z
   .object({
     protectedReserve: amountField,
     defaultAccountId: z.string().nullable(),
+    quickAccounts: z.object({ expenseAccountId: z.string().nullable().optional(), incomeAccountId: z.string().nullable().optional() }),
     budgetPlan: z.object({
       mode: z.enum(['FULL', 'INCOME_ONLY']).optional(),
       savingsBps: z.number().int().min(0).max(9000).optional(),
@@ -42,13 +44,15 @@ export class SettingsService {
   async getSettings(ctx: AccessContext): Promise<WorkspaceSettings> {
     requireScope(ctx, 'accounts:read');
     const existing = await this.deps.store.forWorkspace(ctx).settings.get();
-    if (existing) return { ...existing, budgetPlan: normalizeBudgetPlan(existing.budgetPlan) };
+    if (existing) return { ...existing, budgetPlan: normalizeBudgetPlan(existing.budgetPlan), quickAccounts: { ...DEFAULT_QUICK_ACCOUNTS, ...existing.quickAccounts }, contingencyPlans: existing.contingencyPlans ?? [] };
     return (
       {
         workspaceId: ctx.workspaceId,
         protectedReserveMinor: 0n,
         defaultAccountId: null,
         budgetPlan: DEFAULT_BUDGET_PLAN,
+        quickAccounts: DEFAULT_QUICK_ACCOUNTS,
+        contingencyPlans: [],
         ...newSyncMetadata(this.deps.clock),
       }
     );
@@ -64,6 +68,13 @@ export class SettingsService {
     if (data.protectedReserve !== undefined) patch.protectedReserveMinor = parseMoney(data.protectedReserve, fx.baseCurrency).amountMinor;
     if (data.defaultAccountId !== undefined) {
       patch.defaultAccountId = data.defaultAccountId ? (await requireAccount(repos, data.defaultAccountId)).id : null;
+    }
+    if (data.quickAccounts !== undefined) {
+      const pick = async (value: string | null | undefined, keep: AccountId | null): Promise<AccountId | null> => (value === undefined ? keep : value ? (await requireAccount(repos, value)).id : null);
+      patch.quickAccounts = {
+        expenseAccountId: await pick(data.quickAccounts.expenseAccountId, current.quickAccounts.expenseAccountId),
+        incomeAccountId: await pick(data.quickAccounts.incomeAccountId, current.quickAccounts.incomeAccountId),
+      };
     }
     if (data.budgetPlan !== undefined) patch.budgetPlan = normalizeBudgetPlan({
         mode: data.budgetPlan.mode ?? current.budgetPlan.mode,

@@ -28,6 +28,8 @@ export const ADD_ACTIONS: readonly AddAction[] = [
   { id: 'buy', label: 'Compra de acción', glyph: '▲', href: '/investment/buy' },
   { id: 'sell', label: 'Venta de acción', glyph: '↗', href: '/investment/sell' },
   { id: 'quickExpense', label: 'Gasto rápido', glyph: 'bolt', href: '/gasto-rapido' },
+  { id: 'quickIncome', label: 'Ingreso rápido', glyph: 'icon:bolt', href: '/ingreso-rapido' },
+  { id: 'contingency', label: 'Imprevisto', glyph: 'icon:alert', href: '/imprevistos' },
   { id: 'quick', label: 'Registro por frase', glyph: '✎', href: '/quick' },
   { id: 'frequent', label: 'Frecuente', glyph: '★', href: '/frequent' },
   { id: 'dividend', label: 'Dividendo', glyph: '✦', href: '/investment/dividend' },

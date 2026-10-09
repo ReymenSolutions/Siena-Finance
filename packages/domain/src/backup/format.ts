@@ -310,6 +310,22 @@ const settingsSchema = z.object({
       businessCategoryIds: z.array(z.string().max(64)).max(50).default([]),
     })
     .default({ mode: 'FULL', savingsBps: 1000, excluded: [], incomeBasis: 'AUTO', businessCategoryIds: [] }),
+  // Where the quick expense / income go; absent in older backups.
+  quickAccounts: z.object({ expenseAccountId: nullableId, incomeAccountId: nullableId }).default({ expenseAccountId: null, incomeAccountId: null }),
+  // «Plan de imprevistos»: budgets trimmed over the next periods; absent in older backups.
+  contingencyPlans: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(64),
+        label: z.string().max(80),
+        amountMinor: z.string().regex(/^\d+$/),
+        createdOn: localDate,
+        periodKind: z.enum(['BIWEEKLY', 'MONTHLY']),
+        adjustments: z.array(z.object({ budgetId: z.string().max(64), start: localDate, end: localDate, cutMinor: z.string().regex(/^\d+$/) })).max(400),
+      }),
+    )
+    .max(20)
+    .default([]),
   ...sync,
 });
 

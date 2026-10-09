@@ -10,6 +10,8 @@ import type { LedgerServiceDeps } from './ledger/deps';
 import { ObligationService } from './ledger/obligation-service';
 import { TagService } from './ledger/tag-service';
 import { QuickExpenseService } from './ledger/quick-expense';
+import { QuickIncomeService } from './ledger/quick-income';
+import { ContingencyService } from './budgets/contingency-service';
 import { TransactionService } from './ledger/transaction-service';
 import { ShortcutIntegrationService, TransactionImportService } from './imports/service';
 import { StatementImportService } from './imports/statement-service';
@@ -34,6 +36,8 @@ export interface SienaServices {
   readonly backup: BackupService;
   readonly notifications: NotificationService;
   readonly quickExpense: QuickExpenseService;
+  readonly quickIncome: QuickIncomeService;
+  readonly contingency: ContingencyService;
   readonly imports: TransactionImportService;
   readonly shortcutIntegrations: ShortcutIntegrationService;
   readonly obligations: ObligationService;
@@ -57,6 +61,8 @@ export function createServices(deps: LedgerServiceDeps): SienaServices {
     backup: new BackupService(deps),
     notifications: new NotificationService(deps),
     quickExpense: new QuickExpenseService(deps),
+    quickIncome: new QuickIncomeService(deps),
+    contingency: new ContingencyService(deps),
     imports: new TransactionImportService(deps),
     shortcutIntegrations: new ShortcutIntegrationService(deps),
     obligations: new ObligationService(deps),
