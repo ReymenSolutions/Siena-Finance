@@ -1,5 +1,6 @@
 import { ChatStore } from './agent/chat-store';
 import { AdvancedStore } from './agent/advanced-store';
+import { LogStore, classifyAuditAction } from './logs';
 import { MonitoringStore } from './agent/monitoring-store';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
@@ -617,6 +618,8 @@ export class RelayStore {
   readonly monitoring: MonitoringStore;
   readonly chat: ChatStore;
   readonly advanced: AdvancedStore;
+  /** Operational logs and the audit trail (see logs.ts). */
+  readonly logs: LogStore;
 
   constructor(path = ':memory:') {
     this.db = new DatabaseSync(path);
@@ -628,6 +631,7 @@ export class RelayStore {
     this.monitoring = new MonitoringStore(this.db);
     this.chat = new ChatStore(this.db);
     this.advanced = new AdvancedStore(this.db);
+    this.logs = new LogStore(this.db);
   }
 
   /** Relay databases created before shared spaces. */
@@ -1083,6 +1087,8 @@ export class RelayStore {
     // The user is the device's owner unless given (a failed login names the account it targeted).
     const userId = ids.userId ?? (ids.deviceId ? (this.device(ids.deviceId)?.user_id ?? null) : null);
     this.db.prepare('INSERT INTO audit (at, action, device_id, integration_id, user_id) VALUES (?, ?, ?, ?, ?)').run(at, action, ids.deviceId ?? null, ids.integrationId ?? null, userId);
+    // The same entry in the new log timeline (never the person's id: a pseudonym).
+    this.logs.record({ ...classifyAuditAction(action), event: `audit.${action.toLowerCase()}`, message: action, userId, context: { deviceId: ids.deviceId ?? null, integrationId: ids.integrationId ?? null } });
   }
 
   auditTrail(): { action: string; device_id: string | null; integration_id: string | null }[] {
