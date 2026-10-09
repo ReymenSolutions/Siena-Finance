@@ -29,8 +29,11 @@ cambio de capacidad de sync (v6) fuerza una descarga completa, así que el error
   pone en riesgo los datos; un fallo así deja al usuario sin sincronizar para siempre.
 - El id que usa Siena Agent se elige en `accountScope()` y se guarda como alias en
   `apps/mobile/src/features/agent-workspace.ts` (`agentWorkspaceBody` traduce local → servidor).
-- Pendiente conocido: el relay del agente todavía filtra por `workspaceId` (ver
-  `docs/siena-agent/KNOWN_ISSUES.md`, «Datos personales con varios workspaceId»).
+- En el relay pasa lo mismo: las filas personales del dueño se re-ubican en el espacio
+  seleccionado con `inPersonalScope()` (`apps/relay/src/agent/account-data-source.ts`) en vez
+  de filtrarse por `workspaceId`. La autorización es el dueño autenticado más `accountIds`,
+  activo y moneda. No vuelvas a filtrar ni rechazar filas personales por `workspaceId`
+  (aprobado por el dueño del proyecto el 2026-10-09; prueba en `apps/relay/test/research.test.ts`).
 
 ### 2. El stack JS de expo-router en web necesita `flex: 1` + `overflow: 'hidden'` (2026-10-09)
 
@@ -47,3 +50,15 @@ escritorio no se nota porque normalmente no entra en ese modo.
 - Si cambias el navegador, las transiciones o el layout raíz, verifica el scroll con
   **toques** (no con la rueda del mouse) en una ventana móvil (`hasTouch`, `isMobile`),
   incluido el caso en que el stack llena la página.
+
+### 3. Comprimir el código de la PWA (2026-10-09)
+
+**Qué pasó:** con Siena Agent el bundle web pasó a ~3.3 MB y nginx no comprimía nada. En
+el teléfono la descarga tardaba más de 10 s y aparecía «Siena está tardando en abrir»
+(`apps/mobile/public/boot.js`).
+
+**Regla:**
+- `deploy/siena/nginx.conf` activa gzip solo en `location ~ ^/(_expo|assets)/` (~0.9 MB).
+  No actives gzip en `/api/`: sus respuestas llevan datos personales y tokens (BREACH).
+- Si agregas una dependencia grande o mucho código, revisa el tamaño de
+  `dist-web/_expo/static/js/web/entry-*.js` (sin y con gzip) antes de subirlo.

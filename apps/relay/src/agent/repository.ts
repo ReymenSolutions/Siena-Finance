@@ -3,7 +3,7 @@ import type { VersionedInvestmentProposal, PortfolioProposal } from '@siena/doma
 import type { AgentRun, InvestmentProposal, ResearchRun, ResearchReport } from '@siena/domain';
 import { agentRunSchema, researchRunSchema, versionedAgentRunSchema, DomainError, investmentProposalSchema } from '@siena/domain';
 import type { RelayStore } from '../store';
-import { PersonalAccountDataSource } from './account-data-source';
+import { inPersonalScope, PersonalAccountDataSource } from './account-data-source';
 
 export interface EvidenceCipher { seal(plain: string): string; open(body: string): string }
 
@@ -125,7 +125,7 @@ export class AgentEvidenceRepository {
     new PersonalAccountDataSource(this.store, this.ownerId, this.cipher.open).validateSelection(selection);
     const rows=this.store.accountRowsForTable(this.ownerId,'savedOpportunities').filter(r=>!r.deleted);
     if(rows.length>500)throw new DomainError('VALIDATION_FAILED','Acota las oportunidades guardadas');
-    return rows.map(r=>savedOpportunitySchema.parse(JSON.parse(this.cipher.open(r.body)))).filter(r=>r.workspaceId===selection.workspaceId);
+    return rows.map(r=>inPersonalScope(savedOpportunitySchema.parse(JSON.parse(this.cipher.open(r.body))),selection.workspaceId));
   }
   savePreparedOpportunity(selection: ResearchReport['selection'], raw: unknown, expectedVersion: number) {
     const saved=savedOpportunitySchema.parse(raw);
