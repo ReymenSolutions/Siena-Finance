@@ -1,7 +1,7 @@
 # Siena Agent Implementation Status
 
 Last updated: 2026-10-08 (America/Mexico_City)
-Current phase: Phase7 — Investment Agent Chat — TESTED / COMPLETED (development/testing). Phases1–6 remain TESTED. Phase8 NOT_STARTED.
+Current phase: Phase7 — Investment Agent Chat — TESTED / COMPLETED (development/testing). Phases1–6 remain TESTED. Phase8 IN_PROGRESS (user approved; not yet tested).
 Branch: feat/siena-agent-phase-1
 
 | Component | Status | Evidence |
@@ -28,7 +28,7 @@ Branch: feat/siena-agent-phase-1
 | Phase7 global chat/runtime | TESTED | Deterministic routing, authorized bounded tools, explicit AI roles, compact memory, cancellation and progress-only SSE |
 | Phase7 persistence/confirmation | TESTED | Server conversation authority, CAS/leases/restart, exact expiring previews, atomic confirmed services and immutable v7 audit |
 | Phase7 UI | TESTED (WEB BROWSER / FIXTURE RELAY) | Global logo, eight contextual sources, drafts/quick actions/resume zero tokens, degraded reads, alert reject/confirm and deletion |
-| Phase8 | NOT_STARTED | Stop after Phase7 |
+| Phase8 | IN_PROGRESS | ADR-025 approved; deterministic analytics, server history and UI pending validation |
 
 Historical Phase6 PASS: pnpm check —662 tests (338 domain,79 SQLite,245 relay), lint and typecheck; relay build; web export; Chromium151 local Monitoring E2E including retained Thesis/thematic/Scout flow. Covers migration18→19/rollback/populated preservation/FK, backup/restore, syncv1–v6 subsets/forged sync rejection, owner isolation/CAS, deterministic adjustments and stale-data preservation, durable recovery/lease fencing/concurrency, dedupe/cooldown/max10 notifications, trigger/resolution/retrigger, shared global FMP quota exhaustion, instrument coalescing, zero AI opening/polling/scheduler, read-only thesis invalidation, actual RiskPolicy cash reserve, saved metadata changes, notification linkage and unchanged financial rows. No tests disabled/skipped; mobile unit script has no tests and is not counted.
 

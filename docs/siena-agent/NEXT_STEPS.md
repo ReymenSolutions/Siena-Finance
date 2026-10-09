@@ -55,3 +55,8 @@ FMP_API_KEY/alias, SIENA_AGENT_AI_KEY/MODEL/FAST_MODEL/REASONING_MODEL ABSENT. F
 Native iOS/Android, actual push delivery and live connected multi-device/browser recovery remain UNRUN. SaaS caching/display/redistribution/exchange rights and commercial costs UNVERIFIED; free/personal plans are not assumed SaaS licensed. Target$100/hard ceiling$150 does not authorize purchase. Monthly AI USD spend guarantee remains deferred; enforced limits are tokens/calls/rolling daily reservations. Expo57 docs fetch remains proxy403; installed APIs were checked by types/export.
 
 Stop after Phase7. Before Phase8, request its assessment/approval; do not begin advanced scenarios/optimization/attribution, broker integration/trading, new providers/plans or production deployment automatically.
+
+
+## Phase8 authorized execution
+
+ADR-025 supersedes the prior STOP-before-Phase8 gate. Execute historical contracts/temporal guards → deterministic engines/tests → relay persistence/auth/history → Advanced/Scenarios UI → explicit explanation → optional deterministic jobs → required full checks. Baseline running; no Phase8 TESTED claim yet. No local migration/provider/plan or post-Phase8 work.
