@@ -16,6 +16,9 @@ const num = (n: number | null | undefined, digits = 2) => (n == null ? '—' : n
 const pct = (n: number | null) => (n == null ? '—' : `${n >= 0 ? '+' : ''}${n.toFixed(2)}%`);
 const volume = (n: number | null) => (n == null ? '—' : n >= 1e6 ? `${(n / 1e6).toFixed(2)} M` : n.toLocaleString('es-MX'));
 
+/** An answer from an older server (or an error body) has no series: treat it as «no chart». */
+const valid = (c: unknown): c is PriceChart => !!c && Array.isArray((c as PriceChart).points) && typeof (c as PriceChart).price === 'number' && !!(c as PriceChart).stats;
+
 /** Area chart of a price series. */
 function Area({ points, color, fill }: { points: readonly number[]; color: string; fill: string }) {
   const [width, setWidth] = useState(0);
@@ -73,7 +76,7 @@ export function StockChart({ symbol }: { symbol: string }) {
   useEffect(() => {
     if (!paired) return;
     let live = true;
-    const get = (r: ChartRange) => marketCall<PriceChart>(`/chart?symbol=${encodeURIComponent(symbol)}&range=${r}`).catch(() => null);
+    const get = (r: ChartRange) => marketCall<PriceChart>(`/chart?symbol=${encodeURIComponent(symbol)}&range=${r}`).then((c) => (valid(c) ? c : null), () => null);
     void get(range).then((chart) => live && setLoaded({ key, chart }));
     return () => {
       live = false;
@@ -83,7 +86,7 @@ export function StockChart({ symbol }: { symbol: string }) {
   useEffect(() => {
     if (!paired || tab !== 'technicals' || year) return;
     let live = true;
-    void marketCall<PriceChart>(`/chart?symbol=${encodeURIComponent(symbol)}&range=1Y`).then((c) => live && setYear(c), () => undefined);
+    void marketCall<PriceChart>(`/chart?symbol=${encodeURIComponent(symbol)}&range=1Y`).then((c) => live && setYear(valid(c) ? c : null), () => undefined);
     return () => {
       live = false;
     };

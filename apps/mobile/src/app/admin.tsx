@@ -65,7 +65,7 @@ export default function Admin() {
   const now = data.fetchedAt;
   const active = data.users.filter((u) => !u.disabled);
   const requests = data.requests?.length ?? 0;
-  const plus = active.filter((u) => u.plan === 'PLUS' && u.role !== 'ADMIN').length;
+  const plus = active.filter((u) => u.plan === 'PLUS').length;
   const aiUsed = data.users.reduce((n, u) => n + (u.aiUsed ?? 0), 0);
   const blocked = data.users.filter((u) => u.aiBlocked).length;
   const nearLimit = active.filter((u) => u.aiLimit !== null && u.aiLimit !== undefined && u.aiLimit > 0 && (u.aiUsed ?? 0) >= u.aiLimit * 0.8).length;
