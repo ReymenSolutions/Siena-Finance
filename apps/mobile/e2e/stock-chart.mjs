@@ -30,10 +30,19 @@ export default async function ({ page, shot, base }) {
   await page.mouse.up();
   await page.waitForTimeout(300);
 
-  await click('Ocultar la gráfica');
-  if ((await page.getByLabel(/Gráfica de precio/).count()) !== 0) throw new Error('La gráfica sigue visible');
+  // A tap pins the cursor; tapping the same spot again lets it go.
+  await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.5);
+  await page.waitForTimeout(300);
+  await shot('02b-fijo');
+  if (!/\d{1,2} \w+\.?, \d{2}:\d{2}/.test(await page.locator('body').innerText())) throw new Error('El toque no dejó el cursor fijo');
+  await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.5);
+  await page.waitForTimeout(300);
+  if (/\d{1,2} \w+\.?, \d{2}:\d{2}/.test(await page.locator('body').innerText())) throw new Error('El segundo toque no soltó el cursor');
+
+  await click('Ocultar la gráfica y las estadísticas');
+  if ((await page.getByLabel(/Gráfica de precio/).count()) !== 0 || (await page.getByText('Cierre anterior').count()) !== 0) throw new Error('La gráfica o las estadísticas siguen visibles');
   await shot('03-oculta');
-  await click('Mostrar la gráfica');
+  await click('Mostrar la gráfica y las estadísticas');
   await click('1S');
   await shot('04-semana');
 }

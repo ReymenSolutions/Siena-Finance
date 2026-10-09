@@ -163,6 +163,14 @@ export function StockChart({ symbol }: { symbol: string }) {
 
   return (
     <Card>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: showChart }} accessibilityLabel={showChart ? 'Ocultar la gráfica y las estadísticas' : 'Mostrar la gráfica y las estadísticas'} onPress={toggleChart} hitSlop={8}>
+        <Row style={{ justifyContent: 'space-between' }}>
+          <Text variant="label">{showChart ? 'Gráfica y estadísticas' : `Gráfica y estadísticas · ${symbol}`}</Text>
+          <Text variant="caption" tone="accent">{showChart ? 'Ocultar ▲' : 'Mostrar ▼'}</Text>
+        </Row>
+      </Pressable>
+      {showChart ? (
+        <>
       <Row style={{ justifyContent: 'space-between', alignItems: 'flex-end' }}>
         <View>
           <Text variant="title">{shown !== null && chart ? `${num(shown)} ${chart.currency}` : '—'}</Text>
@@ -170,14 +178,6 @@ export function StockChart({ symbol }: { symbol: string }) {
         </View>
         {change != null ? <Text style={{ color }}>{`${up ? '+' : ''}${num(change)} (${pct(ratio)})`}</Text> : null}
       </Row>
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded: showChart }} accessibilityLabel={showChart ? 'Ocultar la gráfica' : 'Mostrar la gráfica'} onPress={toggleChart} hitSlop={8}>
-        <Row style={{ justifyContent: 'space-between' }}>
-          <Text variant="label">Gráfica</Text>
-          <Text variant="caption" tone="accent">{showChart ? 'Ocultar ▲' : 'Mostrar ▼'}</Text>
-        </Row>
-      </Pressable>
-      {showChart ? (
-        <>
       {chart && closes.length > 1 ? (
         <>
           <PriceArea points={chart.points} range={range} color={color} previousClose={chart.previousClose} onScrub={setScrub} />
@@ -188,10 +188,8 @@ export function StockChart({ symbol }: { symbol: string }) {
         </>
       ) : <View style={{ height: 190 }} />}
       <ChipGroup>
-        {CHART_RANGES.map((r) => <Chip key={r} label={RANGE_LABELS[r]} selected={range === r} onPress={() => setRange(r)} />)}
+        {CHART_RANGES.map((r) => <Chip key={r} label={RANGE_LABELS[r]} selected={range === r} onPress={() => (setRange(r), setScrub(null))} />)}
       </ChipGroup>
-        </>
-      ) : null}
       <ChipGroup>
         <Chip label="Resumen" selected={tab === 'summary'} onPress={() => setTab('summary')} />
         <Chip label="Técnicos" selected={tab === 'technicals'} onPress={() => setTab('technicals')} />
@@ -208,6 +206,8 @@ export function StockChart({ symbol }: { symbol: string }) {
         </View>
       ))}
       <Text variant="caption" tone="muted">{chart ? `Fuente: ${chart.source}. Datos con posible retraso; no es asesoría.` : 'Cargando…'}</Text>
+        </>
+      ) : null}
     </Card>
   );
 }

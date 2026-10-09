@@ -1,5 +1,5 @@
 import type { ChartPoint, ChartRange } from '@siena/domain';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { GestureResponderEvent, LayoutChangeEvent, ViewStyle } from 'react-native';
 import { Platform, View } from 'react-native';
 import Svg, { Defs, Line, LinearGradient, Path, Rect, Stop, Circle, Text as SvgText } from 'react-native-svg';
@@ -38,7 +38,10 @@ export function pointLabel(t: number, range: ChartRange): string {
 export function PriceArea({ points, range, color, previousClose, onScrub }: { points: readonly ChartPoint[]; range: ChartRange; color: string; previousClose: number | null; onScrub: (point: ChartPoint | null) => void }) {
   const p = usePalette();
   const [width, setWidth] = useState(0);
-  const [cursor, setCursor] = useState<number | null>(null);
+  // The cursor: held while the finger drags (gone on release), or pinned by a tap (stays until tapped again or the range changes).
+  const [sel, setSel] = useState<{ points: readonly ChartPoint[]; i: number; pinned?: boolean } | null>(null);
+  const gesture = useRef<{ startX: number; moved: boolean; pinnedAt: number | null }>({ startX: 0, moved: false, pinnedAt: null });
+  const cursor = sel && sel.points === points ? sel.i : null;
   const plotW = Math.max(0, width - AXIS_W);
   const plotH = HEIGHT - XAXIS_H;
   const n = points.length;
@@ -54,14 +57,41 @@ export function PriceArea({ points, range, color, previousClose, onScrub }: { po
   const yTicks = Array.from({ length: 5 }, (_, i) => min + (span * i) / 4);
   const xTicks = n > 1 ? [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(f * (n - 1))) : [];
 
-  const move = (e: GestureResponderEvent) => {
+  const indexAt = (e: GestureResponderEvent) => Math.max(0, Math.min(n - 1, Math.round((e.nativeEvent.locationX / plotW) * (n - 1))));
+  const grant = (e: GestureResponderEvent) => {
     if (plotW <= 0 || n < 2) return;
-    const i = Math.max(0, Math.min(n - 1, Math.round((e.nativeEvent.locationX / plotW) * (n - 1))));
-    setCursor(i);
+    gesture.current = { startX: e.nativeEvent.pageX, moved: false, pinnedAt: sel?.pinned && sel.points === points ? sel.i : null };
+    const i = indexAt(e);
+    setSel({ points, i });
     onScrub(points[i] ?? null);
   };
-  const end = () => {
-    setCursor(null);
+  const move = (e: GestureResponderEvent) => {
+    if (plotW <= 0 || n < 2) return;
+    if (Math.abs(e.nativeEvent.pageX - gesture.current.startX) > 6) gesture.current.moved = true;
+    const i = indexAt(e);
+    setSel({ points, i });
+    onScrub(points[i] ?? null);
+  };
+  const release = (e: GestureResponderEvent) => {
+    if (gesture.current.moved) {
+      // Dragging only shows the cursor while the finger is down.
+      setSel(null);
+      onScrub(null);
+      return;
+    }
+    // A tap pins the cursor there; tapping the same spot again lets it go.
+    const i = indexAt(e);
+    const pinnedAt = gesture.current.pinnedAt;
+    if (pinnedAt !== null && Math.abs(pinnedAt - i) <= 1) {
+      setSel(null);
+      onScrub(null);
+    } else {
+      setSel({ points, i, pinned: true });
+      onScrub(points[i] ?? null);
+    }
+  };
+  const cancel = () => {
+    setSel(null);
     onScrub(null);
   };
   const at = cursor !== null ? points[cursor] : null;
@@ -74,10 +104,10 @@ export function PriceArea({ points, range, color, previousClose, onScrub }: { po
       onStartShouldSetResponder={() => true}
       onMoveShouldSetResponder={() => true}
       onResponderTerminationRequest={() => false}
-      onResponderGrant={move}
+      onResponderGrant={grant}
       onResponderMove={move}
-      onResponderRelease={end}
-      onResponderTerminate={end}
+      onResponderRelease={release}
+      onResponderTerminate={cancel}
       accessibilityLabel="Gráfica de precio. Desliza el dedo para ver el precio exacto de cada momento."
     >
       {plotW > 0 && n > 1 ? (
