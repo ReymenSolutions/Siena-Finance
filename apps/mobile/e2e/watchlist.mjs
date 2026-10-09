@@ -22,8 +22,18 @@ export default async function ({ page, shot, base }) {
   await click('Agregar a monitorear');
   await page.waitForTimeout(800);
 
+  await page.goto(`${base}/stock/VST`, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(800);
+  await page.getByLabel('País', { exact: true }).fill('EE. UU.');
+  await click('Mediana');
+  await click('Guardar estudio');
+  await page.waitForTimeout(800);
+  await shot('02b-estudio');
+
   await page.goto(`${base}/watchlist`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(800);
+  if ((await page.getByText('Estudio: 2 de 6').count()) === 0) throw new Error('Falta el avance del estudio');
+  if ((await page.getByText('EE. UU. (1)').count()) === 0) throw new Error('Falta el resumen por país');
   if ((await page.getByText('VST').count()) === 0) throw new Error('VST no aparece en la lista');
   if ((await page.getByText('Compra: 120.00').count()) === 0) throw new Error('Falta el precio de compra');
   await shot('02-con-vst');

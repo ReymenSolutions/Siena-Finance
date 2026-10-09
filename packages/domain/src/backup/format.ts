@@ -339,6 +339,7 @@ const settingsSchema = z.object({
         note: z.string().max(300),
         addedOn: localDate,
         notified: z.enum(['BUY', 'SELL']).nullable().default(null),
+        study: z.object({ country: z.string().max(60), sector: z.string().max(60), capTier: z.enum(['LARGE', 'MID', 'SMALL', '']), business: z.string().max(300), growth: z.string().max(300), netWorth: z.string().max(300) }).optional(),
       }),
     )
     .max(60)

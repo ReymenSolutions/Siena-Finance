@@ -24,7 +24,8 @@ const addInput = z.object({
   sellAbove: price.default(null),
   note: optionalText(300).nullish(),
 });
-const patchInput = z.object({ buyBelow: price.optional(), sellAbove: price.optional(), note: optionalText(300).nullish(), notified: z.enum(['BUY', 'SELL']).nullable().optional() });
+const studyInput = z.object({ country: z.string().trim().max(60), sector: z.string().trim().max(60), capTier: z.enum(['LARGE', 'MID', 'SMALL', '']), business: z.string().trim().max(300), growth: z.string().trim().max(300), netWorth: z.string().trim().max(300) });
+const patchInput = z.object({ study: studyInput.optional(),  buyBelow: price.optional(), sellAbove: price.optional(), note: optionalText(300).nullish(), notified: z.enum(['BUY', 'SELL']).nullable().optional() });
 export type WatchItemInput = z.input<typeof addInput>;
 export type WatchItemPatch = z.input<typeof patchInput>;
 
@@ -76,6 +77,7 @@ export class WatchlistService {
       ...(data.buyBelow !== undefined ? { buyBelow: data.buyBelow } : {}),
       ...(data.sellAbove !== undefined ? { sellAbove: data.sellAbove } : {}),
       ...(data.note !== undefined ? { note: data.note ?? '' } : {}),
+      ...(data.study !== undefined ? { study: data.study } : {}),
       notified: data.notified !== undefined ? data.notified : targetsChanged ? null : old.notified,
     };
     this.checkTargets(next.buyBelow, next.sellAbove);

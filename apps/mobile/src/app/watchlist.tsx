@@ -1,10 +1,11 @@
 import type { WatchItem } from '@siena/domain';
-import { distanceToTarget, watchStatus } from '@siena/domain';
+import { distanceToTarget, followedMix, studyProgress, watchStatus } from '@siena/domain';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { useData, useReady } from '../data/session';
 import { checkWatchlist, watchPrices } from '../features/watchlist';
 import { useTickerLookup } from '../features/market';
+import { HowToChoose } from '../features/stock-study';
 import { Banner, Button, Card, EmptyState, Field, Input, Loading, Row, Screen, Text } from '../ui/primitives';
 import { space } from '../ui/theme';
 
@@ -43,6 +44,7 @@ export default function Watchlist() {
   return (
     <Screen back title="Acciones a monitorear">
       <Text tone="muted">Sigue acciones que aún no compras. Pon el precio al que quieres comprar o vender y Siena te avisa en la campana cuando llegue.</Text>
+      <HowToChoose />
       <Card>
         <Field label="Agregar una acción" hint={lookup.paired === false ? 'Conecta tu servidor Siena para ver precios y recibir avisos.' : undefined}>
           <Input value={symbol} onChangeText={(t) => setSymbol(t.toUpperCase().replace(/[^A-Z0-9.\-^=]/g, ''))} placeholder="NVDA, VST, WALMEX.MX" autoCapitalize="characters" accessibilityLabel="Símbolo de la acción" />
@@ -54,6 +56,12 @@ export default function Watchlist() {
       </Card>
       {items.length === 0 ? <EmptyState title="Tu lista está vacía." message="Busca una acción arriba para ver su gráfica, su lectura guiada y fijar tus precios de compra y venta." /> : null}
       {prices.size === 0 && items.length > 0 ? <Banner tone="warning">Sin precios por ahora. Revisa que tu servidor esté conectado.</Banner> : null}
+      {(() => {
+        const mix = followedMix(items);
+        const line = (label: string, rows: [string, number][]) => (rows.length ? `${label}: ${rows.map(([k, n]) => `${k} (${n})`).join(', ')}` : null);
+        const lines = [line('Países', mix.country), line('Sectores', mix.sector), line('Tamaño', mix.capTier)].filter(Boolean);
+        return lines.length ? <Card><Text variant="label">Cómo se reparte tu lista</Text>{lines.map((l) => <Text key={l} variant="caption" tone="muted">{l}</Text>)}</Card> : null;
+      })()}
       {ordered.map((i) => <WatchRow key={i.id} item={i} price={prices.get(i.symbol)} onPress={() => open(i.symbol)} />)}
     </Screen>
   );
@@ -83,6 +91,7 @@ function WatchRow({ item, price, onPress }: { item: WatchItem; price: { price: n
           {item.buyBelow === null && item.sellAbove === null ? <Text variant="caption" tone="faint">Sin precios objetivo: toca para fijarlos.</Text> : null}
         </Row>
       ) : null}
+      <Text variant="caption" tone="faint">Estudio: {studyProgress(item.study).done} de {studyProgress(item.study).total} puntos</Text>
       {status !== 'WATCHING' ? (
         <Row gap={space.sm}>
           <Button label={status === 'BUY_ZONE' ? 'Comprar' : 'Vender'} onPress={() => router.push({ pathname: status === 'BUY_ZONE' ? '/investment/buy' : '/investment/sell', params: { symbol: item.symbol } } as never)} style={{ flex: 1 }} />

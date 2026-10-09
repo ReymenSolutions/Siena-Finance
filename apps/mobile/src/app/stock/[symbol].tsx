@@ -6,6 +6,7 @@ import { errorMessage } from '../../data/errors';
 import { useData, useReady } from '../../data/session';
 import { useTickerLookup } from '../../features/market';
 import { StockChart } from '../../features/stock-chart';
+import { StockStudy } from '../../features/stock-study';
 import { hapticSuccess, useToast } from '../../ui/feedback';
 import { QuantityInput } from '../../ui/money';
 import { Banner, Button, Card, Field, Input, Loading, Row, Screen, Text } from '../../ui/primitives';
@@ -90,6 +91,7 @@ function Body({ symbol, item, quote, session, toast }: { symbol: string; item: W
         <Button label={item ? 'Guardar objetivos' : 'Agregar a monitorear'} busy={busy} onPress={() => void save()} />
         {item ? <Button kind="ghost" label="Quitar de mi lista" onPress={() => void remove()} /> : null}
       </Card>
+      {item ? <StockStudy item={item} session={session} /> : <Text variant="caption" tone="muted">Agrégala a tu lista para estudiarla: país, sector, capitalización, giro, crecimiento y valor neto.</Text>}
     </Screen>
   );
 }

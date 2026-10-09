@@ -73,3 +73,16 @@ describe('WatchlistService.checkPrices', () => {
     expect((await e.services.notifications.list(e.ctx)).filter((n) => n.metadata.watchlist)).toHaveLength(1); // same target: deduped
   });
 });
+
+describe('study checklist', () => {
+  it('counts filled points, saves the study and sums the mix', async () => {
+    const { studyProgress, followedMix, EMPTY_STUDY } = await import('../src/investments/watchlist');
+    const { createTestEnv } = await import('../src/testing/env');
+    expect(studyProgress(undefined)).toEqual({ done: 0, total: 6 });
+    const e = await createTestEnv({ now: '2026-10-05T18:00:00.000Z' });
+    const added = await e.services.watchlist.add(e.ctx, { symbol: 'NVDA' });
+    const saved = await e.services.watchlist.update(e.ctx, added.id, { study: { ...EMPTY_STUDY, country: 'EE. UU.', sector: 'Tecnología', capTier: 'LARGE', business: 'Chips para IA' } });
+    expect(studyProgress(saved.study)).toEqual({ done: 4, total: 6 });
+    expect(followedMix(await e.services.watchlist.list(e.ctx))).toEqual({ country: [['EE. UU.', 1]], sector: [['Tecnología', 1]], capTier: [['Gran capitalización', 1]] });
+  });
+});
