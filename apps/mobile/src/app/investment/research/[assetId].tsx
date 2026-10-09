@@ -1,3 +1,4 @@
+import { agentErrorMessage } from '../../../features/relay-error';
 import { openSienaAgent } from '../../../features/siena-agent';
 import type { ResearchReport, ResearchSectionMeta } from '@siena/domain';
 import { brokerageSelectionSchema, minorUnitExponent } from '@siena/domain';
@@ -11,9 +12,11 @@ import { ChartCard, LineChart } from '../../../ui/charts';
 import { Banner, Button, Card, Loading, Screen, Text } from '../../../ui/primitives';
 import { usePalette } from '../../../ui/theme';
 
+const stateLabels:Record<string,string>={READY:'Disponible',PARTIAL:'Parcial',UNAVAILABLE:'No disponible',STALE:'Desactualizado'};
+const originLabels:Record<string,string>={LIVE_DATA:'Datos reales',CACHED_LIVE_DATA:'Datos reales guardados',MOCK_TEST_DATA:'Datos de prueba',UNAVAILABLE:'Sin datos'};
 const missingMeta: ResearchSectionMeta = { origin: 'UNAVAILABLE', state: 'UNAVAILABLE', source: null, retrievedAt: null, effectiveAt: null, reasons: ['Datos no disponibles'] };
 function Section({ title, meta = missingMeta, children }: { title: string; meta?: ResearchSectionMeta; children?: ReactNode }) {
-  return <Card><Text variant="heading">{title}</Text><Text variant="caption" tone={meta.state === 'READY' ? 'muted' : 'warning'}>{meta.state} · {meta.origin}</Text>
+  return <Card><Text variant="heading">{title}</Text><Text variant="caption" tone={meta.state === 'READY' ? 'muted' : 'warning'}>{stateLabels[meta.state]} · {meta.source?.includes('registros locales')||meta.source==='siena-personal-records'?'Registros locales':originLabels[meta.origin]}</Text>
     {meta.source ? <Text variant="caption" tone="muted">Fuente: {meta.source} · Recuperado: {meta.retrievedAt}{meta.effectiveAt ? ` · Fecha efectiva: ${meta.effectiveAt}` : ''}</Text> : null}
     {meta.reasons.map((reason) => <Text key={reason} variant="caption" tone="muted">{reason}</Text>)}{children}
   </Card>;
@@ -42,19 +45,28 @@ export default function AssetResearch() {
     return { asset, selection, strategies, theses, contextKey: JSON.stringify([s.ctx.workspaceId, assetId, rawAccounts, s.version]) };
   }, [assetId, rawAccounts]);
   const [remote, setRemote] = useState<{ key: string; report: ResearchReport | null; error: string | null }>({ key: '', report: null, error: null });
+  const [loadingKey,setLoadingKey]=useState<string|null>(null),[retry,setRetry]=useState(0);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const key = JSON.stringify([session.ctx.workspaceId, assetId, rawAccounts, session.version]);
   const report = remote.key === key ? remote.report : null;
   useEffect(() => {
     let active = true;
-    if (local?.contextKey === key) loadAssetResearch(local.selection, assetId).then((r) => { if (active) setRemote({ key, report: r, error: null }); }, (e: unknown) => { if (active) setRemote({ key, report: null, error: errorMessage(e) }); });
+    void Promise.resolve().then(() => {
+      if (!active || local?.contextKey !== key) return;
+      setLoadingKey(key); setRemote(prev=>prev.key===key?{...prev,error:null}:prev);
+      return loadAssetResearch(local.selection, assetId);
+    }).then(r => {
+      if (active && r) { setLoadingKey(null); setRemote({ key, report:r, error:null }); }
+    }, (e:unknown) => {
+      if (active) { setLoadingKey(null); setRemote(prev=>({ key, report:prev.key===key?prev.report:null, error:agentErrorMessage(e) })); }
+    });
     return () => { active = false; };
-  }, [local, assetId, key]);
+  }, [local, assetId, key, retry]);
   async function analyze() {
     if (!local || local.contextKey !== key || busyKey) return;
     const requestedKey = key; setBusyKey(requestedKey);
     try { const r = await loadAssetResearch(local.selection, assetId, true); setRemote({ key: requestedKey, report: r, error: null }); }
-    catch (e) { setRemote({ key: requestedKey, report, error: errorMessage(e) }); }
+    catch (e) { setRemote({ key: requestedKey, report, error: agentErrorMessage(e) }); }
     finally { setBusyKey(null); }
   }
   if (session.workspace.kind !== 'PERSONAL') return <Screen back title="Asset Research"><Banner tone="warning">Solo espacios personales.</Banner></Screen>;
@@ -67,13 +79,16 @@ export default function AssetResearch() {
   const metricLabels: Record<string, string> = { revenue: 'Ingresos', eps: 'EPS', freeCashFlow: 'Flujo de caja libre', debt: 'Deuda', cash: 'Caja', grossMarginPct: 'Margen bruto (%)', operatingMarginPct: 'Margen operativo (%)', netMarginPct: 'Margen neto (%)', debtEbitda: 'Deuda / EBITDA', pe: 'P/E', forwardPe: 'Forward P/E', ps: 'P/S', evEbitda: 'EV / EBITDA', roePct: 'ROE (%)', roicPct: 'ROIC (%)', revenueGrowthYoYPct: 'Crecimiento ingresos anual (%)', epsGrowthYoYPct: 'Crecimiento EPS anual (%)', revenueGrowthQoQPct: 'Crecimiento ingresos trimestral (%)', epsGrowthQoQPct: 'Crecimiento EPS trimestral (%)', revenueAccelerationPp: 'Aceleración ingresos (puntos)', peg: 'PEG' };
   const displayMetric = (value: number | null) => value === null ? 'No disponible' : value.toFixed(2);
 
-  return <Screen back title={`${asset.symbol} · Research`}><Button label="Ask Siena" onPress={()=>openSienaAgent({source:"RESEARCH",mode:"ASSET_RESEARCH",workspaceId:session.workspace.id,assetId,accountIds:local.selection.accountIds})}/>
+  return <Screen back title={`${asset.symbol} · Investigación`}><Button label="Consultar Siena" onPress={()=>openSienaAgent({source:"RESEARCH",mode:"ASSET_RESEARCH",workspaceId:session.workspace.id,assetId,accountIds:local.selection.accountIds})}/>
     <Button label="Crear alerta" onPress={()=>router.push({pathname:'/investment/monitoring/edit',params:{assetId}})}/>
-    <Button label="Crear Investment Thesis" onPress={()=>router.push({pathname:"/investment/thesis/edit",params:{assetId}})}/>
+    <Button label="Crear tesis de inversión" onPress={()=>router.push({pathname:"/investment/thesis/edit",params:{assetId}})}/>
     {local.theses.map((t)=><Button key={t.id} label={`Tesis ${t.thesisDetails?.content.lifecycleStatus??t.status}`} onPress={()=>router.push({pathname:"/investment/thesis/[thesisId]",params:{thesisId:t.id}})}/>)}
-    <Button label="Investment Thesis" onPress={()=>router.push('/investment/thesis')}/><Banner>Evaluación de desarrollo · Asset Research. No calcula capital, allocation ni tamaño de posición.</Banner>
+    <Button label="Tesis de inversión" onPress={()=>router.push('/investment/thesis')}/><Banner>Investigación del activo. No calcula capital, asignación ni tamaño de posición.</Banner>
     {remote.key === key && remote.error ? <Banner tone="warning">{remote.error} Los registros locales siguen disponibles.</Banner> : null}
-    <Section title="Overview" meta={report?.sections.profile.data ? report.sections.profile.meta : { ...localMeta, state: 'PARTIAL', reasons: ['Profile/reference no disponible; identidad registrada en Siena'] }}>
+    {loadingKey===key?<Banner>Consultando disponibilidad de datos… Los registros locales siguen disponibles.</Banner>:null}
+    <Button label="Reintentar datos de investigación" kind="secondary" busy={loadingKey===key} disabled={busyKey!==null||loadingKey===key} onPress={()=>setRetry(v=>v+1)}/>
+    {!asset.identity?<Banner tone="warning">Falta resolver el listado original y su mapping de proveedor. El símbolo local por sí solo no identifica el activo; no se consultarán datos de mercado con una identidad ambigua.</Banner>:null}
+    <Section title="Resumen" meta={report?.sections.profile.data ? report.sections.profile.meta : { ...localMeta, state: 'PARTIAL', reasons: ['Profile/reference no disponible; identidad registrada en Siena'] }}>
       <Text variant="heading">{report?.sections.profile.data?.name ?? asset.name}</Text>
       <Text>{asset.symbol} · moneda de cotización {asset.currency}</Text>
       <Text>Original: {asset.identity?.originalTicker ?? 'sin resolver'} / {asset.identity?.originalMarket ?? 'sin resolver'} / {asset.identity?.underlyingCurrency ?? 'sin resolver'}</Text>
@@ -87,20 +102,20 @@ export default function AssetResearch() {
         <LineChart labels={history.data.prices.map((v) => v.date)} currency={history.data.currency} series={[{ label: 'EOD', color: p.accentInk, values: history.data.prices.map((v) => chartPrice(v.price, history.data!.currency)) }]} accessibilityLabel="Histórico de precios de cierre EOD" />
       </ChartCard> : null}
     </Section>
-    <Section title="Technical" meta={report?.sections.technical.meta}>{tech ? <><Text>Tendencia: {tech.primaryTrend}</Text><Text>SMA 20 / 50 / 200: {displayMetric(tech.sma20)} / {displayMetric(tech.sma50)} / {displayMetric(tech.sma200)}</Text><Text>RSI: {displayMetric(tech.rsi14)} · MACD: {displayMetric(tech.macd)} · ATR: {displayMetric(tech.atr14)}</Text>{ai?.technicalAssessment ? <Text>{ai.technicalAssessment}</Text> : null}</> : <Text>Requiere OHLCV ajustado suficiente. EOD light no es compatible.</Text>}</Section>
-    <Section title="Fundamentals" meta={report?.sections.fundamentals.meta}>{report?.sections.fundamentals.data ? <><Text variant="caption">{report.sections.fundamentals.data.currency} · periodo {report.sections.fundamentals.data.periodEnd} · {report.sections.fundamentals.data.basis}</Text>{Object.entries(report.sections.fundamentals.data.metrics).map(([name, value]) => <Text key={name}>{metricLabels[name] ?? name}: {displayMetric(value)}</Text>)}</> : <Text>Estados financieros no disponibles con el proveedor configurado.</Text>}</Section>
-    <Section title="Valuation" meta={report?.sections.fundamentals.meta}><Text>{ai?.valuationAssessment ?? 'Sin evidencia suficiente para valoración.'}</Text></Section>
-    <Section title="Growth" meta={report?.sections.fundamentals.meta}><Text>{ai?.fundamentalAssessment ?? 'Datos comparables de crecimiento no disponibles.'}</Text></Section>
-    <Section title="Risk" meta={ai ? { ...localMeta, origin: report!.aiOrigin, state: report!.dataQualityState, source: 'Siena · análisis AI de evidencia', reasons: [] } : missingMeta}>{ai?.risks.map((v) => <Text key={v}>{v}</Text>)}</Section>
-    <Section title="Catalysts" meta={report?.sections.news.meta}>{ai?.catalysts.map((v) => <Text key={v}>{v}</Text>)}</Section>
-    <Section title="News" meta={report?.sections.news.meta} />
-    <Section title="Investment Cases" meta={ai && (ai.bullCase || ai.baseCase || ai.bearCase) ? { ...localMeta, origin: report!.aiOrigin, state: 'PARTIAL', source: 'Siena · escenarios condicionales', reasons: ['Hipótesis, no predicciones'] } : missingMeta}>
+    <Section title="Análisis técnico" meta={report?.sections.technical.meta}>{tech ? <><Text>Tendencia: {tech.primaryTrend}</Text><Text>SMA 20 / 50 / 200: {displayMetric(tech.sma20)} / {displayMetric(tech.sma50)} / {displayMetric(tech.sma200)}</Text><Text>RSI: {displayMetric(tech.rsi14)} · MACD: {displayMetric(tech.macd)} · ATR: {displayMetric(tech.atr14)}</Text>{ai?.technicalAssessment ? <Text>{ai.technicalAssessment}</Text> : null}</> : <Text>Requiere OHLCV ajustado suficiente. El histórico de cierres sin ajuste no es compatible.</Text>}</Section>
+    <Section title="Fundamentos" meta={report?.sections.fundamentals.meta}>{report?.sections.fundamentals.data ? <><Text variant="caption">{report.sections.fundamentals.data.currency} · periodo {report.sections.fundamentals.data.periodEnd} · {report.sections.fundamentals.data.basis}</Text>{Object.entries(report.sections.fundamentals.data.metrics).map(([name, value]) => <Text key={name}>{metricLabels[name] ?? name}: {displayMetric(value)}</Text>)}</> : <Text>Estados financieros no disponibles con el proveedor configurado.</Text>}</Section>
+    <Section title="Valoración" meta={report?.sections.fundamentals.meta}><Text>{ai?.valuationAssessment ?? 'Sin evidencia suficiente para valoración.'}</Text></Section>
+    <Section title="Crecimiento" meta={report?.sections.fundamentals.meta}><Text>{ai?.fundamentalAssessment ?? 'Datos comparables de crecimiento no disponibles.'}</Text></Section>
+    <Section title="Riesgos" meta={ai ? { ...localMeta, origin: report!.aiOrigin, state: report!.dataQualityState, source: 'Siena · análisis AI de evidencia', reasons: [] } : missingMeta}>{ai?.risks.map((v) => <Text key={v}>{v}</Text>)}</Section>
+    <Section title="Catalizadores" meta={report?.sections.news.meta}>{ai?.catalysts.map((v) => <Text key={v}>{v}</Text>)}</Section>
+    <Section title="Noticias" meta={report?.sections.news.meta} />
+    <Section title="Escenarios de inversión" meta={ai && (ai.bullCase || ai.baseCase || ai.bearCase) ? { ...localMeta, origin: report!.aiOrigin, state: 'PARTIAL', source: 'Siena · escenarios condicionales', reasons: ['Hipótesis, no predicciones'] } : missingMeta}>
       {ai?.bullCase ? <Text>Bull: {ai.bullCase}</Text> : null}{ai?.baseCase ? <Text>Base: {ai.baseCase}</Text> : null}{ai?.bearCase ? <Text>Bear: {ai.bearCase}</Text> : null}
     </Section>
-    <Section title="AI Analysis" meta={ai ? { ...localMeta, origin: report!.aiOrigin, state: report!.dataQualityState, source: 'Siena Agent', reasons: [] } : { ...missingMeta, reasons: [report?.aiReason ?? 'Solo se ejecuta al pulsar Analizar con Siena'] }}>
+    <Section title="Análisis con Siena" meta={ai ? { ...localMeta, origin: report!.aiOrigin, state: report!.dataQualityState, source: 'Siena Agent', reasons: [] } : { ...missingMeta, reasons: [report?.aiReason ?? 'Solo se ejecuta al pulsar Analizar con Siena'] }}>
       <Button label="Analizar con Siena" busy={busyKey === key} disabled={!report} onPress={() => void analyze()} />
       {ai ? <><Text>{ai.summary}</Text>{ai.positives.map((v) => <Text key={v}>{v}</Text>)}<Text>{ai.thesisImpact ?? 'Sin evaluación de tesis disponible.'}</Text></> : null}
-      <Text variant="heading">{report?.recommendation ?? 'NO_RECOMMENDATION'}</Text><Text>{report?.recommendationReason ?? 'Faltan datos críticos para una recomendación.'}</Text>
+      <Text variant="heading">{!report?.recommendation||report.recommendation==='NO_RECOMMENDATION'?'Sin recomendación':report.recommendation}</Text><Text>{report?.recommendationReason ?? 'Faltan datos críticos para una recomendación.'}</Text>
       {report?.missingCriticalData.map((v) => <Text key={v} variant="caption" tone="warning">{v}</Text>)}
     </Section>
   </Screen>;

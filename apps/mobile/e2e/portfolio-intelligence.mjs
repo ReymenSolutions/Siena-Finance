@@ -21,7 +21,7 @@ export default async function ({ page, shot, base }) {
   if ((await page.getByLabel('Máximo por posición (%)', { exact: true }).inputValue()) !== '12') throw new Error('Policy did not survive reload');
   if (analyses !== 0) throw new Error('Policy editing invoked AI');
   await shot('portfolio-policy-persisted');
-  await click('Asset Research', true); await page.getByText('AI Analysis', { exact: true }).waitFor();
+  await click('Asset Research', true); await page.getByText('Análisis con Siena', { exact: true }).waitFor();
   if (analyses !== 0) throw new Error('Opening asset research invoked AI');
   console.log('Portfolio Intelligence degraded UI: accounting cash, explicit selection, policy persistence, zero AI calls');
 }
