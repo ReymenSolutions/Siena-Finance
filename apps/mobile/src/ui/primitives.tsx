@@ -6,6 +6,7 @@ import { ActivityIndicator, Pressable, ScrollView, Switch, Text as RNText, TextI
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { IconName } from './Icon';
 import { Icon } from './Icon';
+import { pressMotion } from './motion';
 import { cardShadow } from './premium';
 import { usePullToRefresh } from './pull-refresh';
 import { radius, space, usePalette } from './theme';
@@ -123,7 +124,7 @@ export function Card({ children, style, onPress, accessibilityLabel }: { childre
   };
   if (!onPress) return <View style={[base, style]}>{children}</View>;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} onPress={onPress} style={({ pressed }) => [base, style, pressed && { opacity: 0.85 }]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} onPress={onPress} style={({ pressed }) => [base, style, pressMotion(pressed, { scale: 0.985, opacity: 0.88 })]}>
       {children}
     </Pressable>
   );
@@ -170,7 +171,8 @@ export function Button({
           flexDirection: 'row',
           gap: space.sm,
           paddingHorizontal: space.lg,
-          opacity: disabled ? 0.45 : pressed && kind !== 'primary' ? 0.8 : 1,
+          ...pressMotion(pressed, { scale: 0.97, opacity: kind !== 'primary' ? 0.8 : 1 }),
+          ...(disabled ? { opacity: 0.45 } : {}),
           borderWidth: kind === 'danger' ? 1 : 0,
           borderColor: p.negative,
         },
@@ -191,7 +193,7 @@ export function IconButton({ icon, label, onPress, color }: { icon: IconName; la
       accessibilityLabel={label}
       hitSlop={8}
       onPress={onPress}
-      style={({ pressed }) => ({ width: 44, height: 44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? p.surface2 : 'transparent' })}
+      style={({ pressed }) => ({ width: 44, height: 44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? p.surface2 : 'transparent', ...pressMotion(pressed, { scale: 0.9 }) })}
     >
       <Icon name={icon} color={color ?? p.text} />
     </Pressable>
@@ -243,7 +245,8 @@ export function Chip({ label, selected, onPress, icon }: { label: string; select
       aria-selected={!!selected}
       accessibilityLabel={label}
       onPress={onPress}
-      style={{
+      style={({ pressed }) => ({
+        ...pressMotion(pressed, { scale: 0.95 }),
         paddingHorizontal: space.md,
         minHeight: 38,
         justifyContent: 'center',
@@ -251,7 +254,7 @@ export function Chip({ label, selected, onPress, icon }: { label: string; select
         borderWidth: 1,
         borderColor: selected ? p.accent : p.border,
         backgroundColor: selected ? p.accentSoft : p.surface,
-      }}
+      })}
     >
       <RNText style={{ color: selected ? p.accentInk : p.text, fontSize: 14, fontWeight: selected ? '600' : '400' }}>
         {icon ? `${icon} ` : ''}
@@ -277,7 +280,7 @@ export function Segmented<T extends string>({ options, value, onChange }: { opti
             accessibilityRole="tab"
             aria-selected={active}
             onPress={() => onChange(o.value)}
-            style={{ flex: 1, minHeight: 36, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center', backgroundColor: active ? p.surface : 'transparent' }}
+            style={({ pressed }) => ({ flex: 1, minHeight: 36, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center', backgroundColor: active ? p.surface : 'transparent', ...pressMotion(pressed, { scale: 0.96 }) })}
           >
             <RNText style={{ color: active ? p.text : p.textMuted, fontWeight: active ? '600' : '400', fontSize: 14 }}>{o.label}</RNText>
           </Pressable>
@@ -359,7 +362,7 @@ export function ListItem({
       onPress={onPress}
       onLongPress={onLongPress}
       delayLongPress={350}
-      style={({ pressed }) => [style, pressed && { opacity: 0.7 }]}
+      style={({ pressed }) => [style, pressMotion(pressed, { scale: 0.99, opacity: 0.7 })]}
     >
       {content}
     </Pressable>

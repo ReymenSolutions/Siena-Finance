@@ -28,7 +28,7 @@ export default async function ({ page, shot, base }) {
     await page.getByLabel('Escribe tu movimiento').fill(t);
     await page.waitForTimeout(400);
     await page.getByRole('button', { name: /^Registrar/ }).first().click();
-    await page.waitForTimeout(600);
+    await page.waitForTimeout(1500); // the screen slides out and the save settles
   }
   await go('/movements');
   await drag('Costco', -170);

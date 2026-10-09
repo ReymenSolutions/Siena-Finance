@@ -8,6 +8,7 @@ import type { TourTargetId } from '../../features/tour';
 import { TourTarget } from '../../features/tour';
 import type { IconName } from '../../ui/Icon';
 import { Icon } from '../../ui/Icon';
+import { pressMotion } from '../../ui/motion';
 import { Text } from '../../ui/primitives';
 import { usePalette } from '../../ui/theme';
 
@@ -34,7 +35,7 @@ function TabBar({ state, navigation }: BottomTabBarProps) {
         aria-selected={focused}
         accessibilityLabel={tab.label}
         onPress={() => navigation.navigate(name)}
-        style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 8, gap: 2 }}
+        style={({ pressed }) => ({ flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 8, gap: 2, ...pressMotion(pressed, { scale: 0.92 }) })}
       >
         <Icon name={tab.icon} color={color} />
         <Text variant="caption" style={{ color, fontSize: 11 }}>{tab.label}</Text>
@@ -98,7 +99,7 @@ function TabBar({ state, navigation }: BottomTabBarProps) {
 export default function TabsLayout() {
   const p = usePalette();
   return (
-    <Tabs tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: p.bg } }}>
+    <Tabs tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: p.bg }, animation: 'fade' }}>
       <Tabs.Screen name="index" />
       <Tabs.Screen name="movements" />
       <Tabs.Screen name="budget" />

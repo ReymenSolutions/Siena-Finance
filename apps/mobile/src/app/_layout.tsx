@@ -1,5 +1,6 @@
 import "../polyfills";
-import { Redirect, Stack, usePathname } from "expo-router";
+import { Redirect, usePathname } from "expo-router";
+import { Stack } from "expo-router/js-stack";
 import { StatusBar } from "expo-status-bar";
 import { Platform, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -93,13 +94,16 @@ function Gate() {
           <Stack
             screenOptions={{
               headerShown: false,
-              contentStyle: { backgroundColor: p.bg },
+              cardStyle: { backgroundColor: p.bg },
+              // Every screen glides in from the right and back out again; modals rise from the bottom.
+              animation: "slide_from_right",
+              gestureEnabled: true,
             }}
           >
             <Stack.Screen name="(tabs)" />
             <Stack.Screen
               name="onboarding"
-              options={{ gestureEnabled: false }}
+              options={{ gestureEnabled: false, animation: "fade" }}
             />
             {[
               "expense/new",
@@ -116,7 +120,7 @@ function Gate() {
               <Stack.Screen
                 key={name}
                 name={name}
-                options={{ presentation: "modal" }}
+                options={{ presentation: "modal", animation: "slide_from_bottom" }}
               />
             ))}
           </Stack>
