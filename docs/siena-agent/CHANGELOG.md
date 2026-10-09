@@ -1,5 +1,10 @@
 # Siena Agent Changelog
 
+## 2026-10-09 — Datos de otros dispositivos en el agente y carga más rápida
+
+- Relay: las filas personales con el `workspaceId` de otro dispositivo ya entran en los análisis del agente (`inPersonalScope()`); se mantienen los controles de dueño, cuentas, activo y moneda. La prueba que rechazaba un `workspaceId` distinto ahora lo hace con otro dueño, y hay una prueba nueva del caso multi-dispositivo. 317 pruebas del relay pasan.
+- Web: gzip para el código de la PWA en nginx (3.3 MB → ~0.9 MB), para que no aparezca «Siena está tardando en abrir».
+
 ## 2026-10-09 — Correcciones tras integrar Siena Agent a main
 
 - Sincronización: se quitó el `throw` «Scopes personales inconsistentes» de `applyRows`; con varios dispositivos (varios `workspaceId`) la app ya no queda en «No se pudo sincronizar». El id para el agente lo elige `accountScope()`.

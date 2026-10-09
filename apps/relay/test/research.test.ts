@@ -124,9 +124,18 @@ describe('Research evaluation', () => {
     const s = await setup({ ai: mockAI() });
     const foreign = new SienaAgentOrchestrator(s.store, 'bob', s.cipher, s.options);
     await expect(foreign.research(s.selection, s.assetId, true)).rejects.toThrow();
-    await expect(s.agent.research({ ...s.selection, workspaceId: 'wrong' }, s.assetId, true)).rejects.toThrow();
+    await expect(foreign.research({ ...s.selection, workspaceId: 'wrong' }, s.assetId, true)).rejects.toThrow();
     await expect(s.agent.research({ ...s.selection, accountIds: ['missing'] }, s.assetId, true)).rejects.toThrow();
     expect(s.fetcher).not.toHaveBeenCalled(); expect(s.ai.generateStructured).not.toHaveBeenCalled();
+  });
+  it('personal rows synced by another device (another workspaceId) stay in the owner scope', async () => {
+    // Before Siena Agent each device synced with its own local workspaceId: those rows are still the owner's data.
+    const s = await setup(); const otherDevice = { ...s.selection, workspaceId: 'space-of-another-device' };
+    const report = await s.agent.research(otherDevice, s.assetId, false);
+    expect(report.sections.strategy.data?.[0]?.strategy).toBe('LONG_TERM'); expect(report.sections.thesis.data?.[0]?.investmentReasons).toEqual(['Existing user thesis']);
+    // Ownership and the selected accounts are still enforced.
+    await expect(new SienaAgentOrchestrator(s.store, 'bob', s.cipher, s.options).research(otherDevice, s.assetId, false)).rejects.toThrow();
+    await expect(s.agent.research({ ...otherDevice, accountIds: ['missing'] }, s.assetId, false)).rejects.toThrow();
   });
   it('HTTP preview/analyze/history are personal, strict and owner isolated', async () => {
     const s = await setup(); expect((await s.call('preview')).status).toBe(200); expect((await s.call('analyze')).status).toBe(200); expect((await s.call('history')).body.reports).toHaveLength(1);

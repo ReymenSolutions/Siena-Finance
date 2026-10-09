@@ -6,7 +6,7 @@ import type { ThesisEvidence, AgentUsage } from '@siena/domain';
 import type { RelayStore } from '../store';
 import type { EvidenceCipher } from './repository';
 import type { ResearchOptions } from './research-orchestrator';
-import { PersonalAccountDataSource } from './account-data-source';
+import { inPersonalScope, PersonalAccountDataSource } from './account-data-source';
 import { THESIS_PROMPT_VERSION, THESIS_SYSTEM } from './prompts/thesis-v1';
 export { THESIS_PROMPT_VERSION } from './prompts/thesis-v1';
 
@@ -15,10 +15,10 @@ export class ThesisOrchestrator {
   read(selection: z.infer<typeof thesisReviewRequestSchema>['selection'], thesisId: string) {
     const stored = this.store.accountRow(this.owner, 'investmentTheses', thesisId);
     if (!stored || stored.deleted) throw new DomainError('NOT_FOUND', 'Tesis no encontrada');
-    const thesis = investmentThesisRowSchema.parse(JSON.parse(this.cipher.open(stored.body)));
+    const thesis = inPersonalScope(investmentThesisRowSchema.parse(JSON.parse(this.cipher.open(stored.body))), selection.workspaceId);
     new PersonalAccountDataSource(this.store, this.owner, this.cipher.open).validateSelection(selection, thesis.assetId);
     if (thesis.workspaceId !== selection.workspaceId || thesis.accountId && !selection.accountIds.includes(thesis.accountId)) throw new DomainError('FORBIDDEN', 'Tesis fuera de selección');
-    const revisions = this.store.accountRowsForTable(this.owner,'investmentThesisRevisions').filter((r) => !r.deleted).flatMap((r) => { const parsed = thesisRevisionSchema.parse(JSON.parse(this.cipher.open(r.body))); return parsed.thesisId === thesisId && parsed.workspaceId === thesis.workspaceId ? [parsed] : []; }).sort((a, b) => a.revisionNumber - b.revisionNumber);
+    const revisions = this.store.accountRowsForTable(this.owner,'investmentThesisRevisions').filter((r) => !r.deleted).flatMap((r) => { const parsed = thesisRevisionSchema.parse(JSON.parse(this.cipher.open(r.body))); return parsed.thesisId === thesisId ? [inPersonalScope(parsed, thesis.workspaceId)] : []; }).sort((a, b) => a.revisionNumber - b.revisionNumber);
     return { thesis, revisions };
   }
   async review(raw: unknown, signal?: AbortSignal, persist = true) {

@@ -12,7 +12,7 @@ import { ThesisOrchestrator } from './agent/thesis-orchestrator';
 import { decideThesisSuggestion, thesisDecisionSchema } from './agent/thesis-decision';
 import { thesisReviewRequestSchema, investmentStrategyRowSchema } from '@siena/domain';
 import { commitThesisRevision, thesisRelayCommitSchema } from './agent/thesis-commit';
-import { PersonalAccountDataSource } from './agent/account-data-source';
+import { inPersonalScope, PersonalAccountDataSource } from './agent/account-data-source';
 import { PortfolioOrchestrator } from './agent/portfolio-orchestrator';
 import { portfolioRequestSchema, portfolioProposalRequestSchema, portfolioRunSchema, selectionKey } from '@siena/domain';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -1031,8 +1031,8 @@ export function createRelay(options: RelayOptions) {
             const input=parse(z.object({selection:portfolioRequestSchema.shape.selection,strategyId:z.string(),thesisId:z.string().nullable(),expectedThesisId:z.string().nullable()}).strict(),await readJson(req));
             new PersonalAccountDataSource(store,me.id,openRow).validateSelection(input.selection);
             const stored=store.accountRow(me.id,'investmentStrategies',input.strategyId);if(!stored||stored.deleted)throw new HttpError(404,'not_found','Estrategia no encontrada');
-            const strategy=investmentStrategyRowSchema.parse(JSON.parse(openRow(stored.body)));
-            if(strategy.workspaceId!==input.selection.workspaceId||strategy.accountId&&!input.selection.accountIds.includes(strategy.accountId))throw new HttpError(403,'forbidden','Estrategia fuera de selección');
+            const strategy=inPersonalScope(investmentStrategyRowSchema.parse(JSON.parse(openRow(stored.body))),input.selection.workspaceId);
+            if(strategy.accountId&&!input.selection.accountIds.includes(strategy.accountId))throw new HttpError(403,'forbidden','Estrategia fuera de selección');
             if(input.thesisId){const t=agent.read(input.selection,input.thesisId).thesis;if(t.strategyId!==strategy.id||t.thesisDetails?.content.lifecycleStatus==='CLOSED')throw new HttpError(400,'invalid','Tesis incompatible/CLOSED');}
             const row={...strategy,effectiveThesisId:input.thesisId,updatedAt:at,version:strategy.version+1};
             store.accountRowsPut(me.id,[{tbl:'investmentStrategies',rowId:row.id,updatedAt:at,deleted:false,body:sealRow(JSON.stringify(row))}],()=>{const current=investmentStrategyRowSchema.parse(JSON.parse(openRow(store.accountRow(me.id,'investmentStrategies',row.id)!.body)));if((current.effectiveThesisId??null)!==input.expectedThesisId)throw new HttpError(409,'conflict','Asociación cambió');});

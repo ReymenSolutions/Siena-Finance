@@ -7,6 +7,18 @@ import type { RelayStore } from '../store';
 /** Personal account ownership comes ONLY from the authenticated relay owner.
  * Row workspaceId/createdBy are local-device identifiers, not authorization.
  */
+
+/**
+ * Every personal row of the owner belongs to the one personal scope the client selected.
+ * Rows synced before Siena Agent keep the workspaceId of the device that created them, so
+ * an account used on several devices has several ids: never filter personal rows by it
+ * (that silently drops the data entered on the other devices); re-home them instead.
+ * Ownership (the authenticated owner), accountIds, asset and currency checks still apply.
+ */
+export function inPersonalScope<T extends { workspaceId: string }>(row: T, workspaceId: string): T {
+  return row.workspaceId === workspaceId ? row : { ...row, workspaceId };
+}
+
 export class PersonalAccountDataSource {
   constructor(private readonly store: RelayStore, private readonly ownerId: string, private readonly open: (body: string) => string) {}
   assets(workspaceId: string): Asset[] {
@@ -14,7 +26,7 @@ export class PersonalAccountDataSource {
     if (rows.length > 500) throw new DomainError('VALIDATION_FAILED', 'Reduce el catálogo de activos');
     return rows.flatMap(r => {
       const parsed = BACKUP_ROW_SCHEMAS.assets.safeParse(fromWire(JSON.parse(this.open(r.body))));
-      return parsed.success && parsed.data.id === r.row_id && !parsed.data.deletedAt && parsed.data.workspaceId === workspaceId ? [parsed.data as Asset] : [];
+      return parsed.success && parsed.data.id === r.row_id && !parsed.data.deletedAt ? [inPersonalScope(parsed.data as Asset, workspaceId)] : [];
     });
   }
   private row(table: 'accounts' | 'assets', id: string): Account | Asset {
@@ -33,7 +45,7 @@ export class PersonalAccountDataSource {
         const parsed = BACKUP_ROW_SCHEMAS[table].safeParse(fromWire(JSON.parse(this.open(r.body))));
         if (!parsed.success || parsed.data.id !== r.row_id) throw new DomainError('VALIDATION_FAILED', 'Referencia inválida');
         const value = parsed.data;
-        return value.deletedAt === null && value.workspaceId === selection.workspaceId && value.assetId === assetId && (value.accountId === null || selection.accountIds.includes(value.accountId)) ? [value] : [];
+        return value.deletedAt === null && value.assetId === assetId && (value.accountId === null || selection.accountIds.includes(value.accountId)) ? [inPersonalScope(value, selection.workspaceId)] : [];
       });
     };
     return { strategies: read('investmentStrategies'), theses: read('investmentTheses') };
@@ -53,7 +65,7 @@ export class PersonalAccountDataSource {
       if (!parsed.success) throw new DomainError('VALIDATION_FAILED', 'Ledger portfolio inválido');
       const value = parsed.data as { id: string; workspaceId: string; deletedAt: string | null };
       if (value.id !== row.row_id || (value.deletedAt !== null) !== !!row.deleted) throw new DomainError('VALIDATION_FAILED', 'Metadata de sync inconsistente');
-      if (value.workspaceId === selection.workspaceId) (data[row.tbl] ??= []).push(value);
+      (data[row.tbl] ??= []).push(inPersonalScope(value, selection.workspaceId));
     }
     if (!baseCurrency) throw new DomainError('VALIDATION_FAILED', 'Perfil FX no sincronizado');
     const list = <K extends keyof BackupData>(key: K) => (data[key] ?? []) as unknown as BackupData[K];
@@ -62,12 +74,11 @@ export class PersonalAccountDataSource {
   validateSelection(selection: z.infer<typeof brokerageSelectionSchema>, assetId?: string): { accounts: Account[]; asset: Asset | null } {
     const input = brokerageSelectionSchema.parse(selection);
     const accounts = input.accountIds.map((id) => {
-      const account = this.row('accounts', id) as Account;
-      if (account.workspaceId !== input.workspaceId || account.type !== 'BROKERAGE' || account.archivedAt !== null) throw new DomainError('NOT_FOUND', 'Cuenta de inversión no encontrada');
+      const account = inPersonalScope(this.row('accounts', id) as Account, input.workspaceId);
+      if (account.type !== 'BROKERAGE' || account.archivedAt !== null) throw new DomainError('NOT_FOUND', 'Cuenta de inversión no encontrada');
       return account;
     });
-    const asset = assetId === undefined ? null : this.row('assets', assetId) as Asset;
-    if (asset && asset.workspaceId !== input.workspaceId) throw new DomainError('NOT_FOUND', 'Activo fuera del espacio seleccionado');
+    const asset = assetId === undefined ? null : inPersonalScope(this.row('assets', assetId) as Asset, input.workspaceId);
     return { accounts, asset };
   }
 }
