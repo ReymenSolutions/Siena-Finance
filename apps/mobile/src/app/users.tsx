@@ -36,7 +36,9 @@ interface Subscription {
 /** «3 de octubre de 2026»: Siena+ periods can span years. */
 const dayWithYear = (d: string) => `${formatShortDate(d)} de ${d.slice(0, 4)}`;
 const SOURCE_LABEL: Record<Subscription['source'], string> = { ADMIN: 'Dado por un admin', PROMO: 'Código', APP_STORE: 'App Store', STRIPE: 'Pago con tarjeta', MERCADO_PAGO: 'Mercado Pago' };
-type Filter = 'all' | 'active' | 'inactive';
+type Filter = 'all' | 'active' | 'inactive' | 'plus';
+/** People shown at a time: a server with hundreds of accounts is searched and paged, never one endless list. */
+const PAGE = 25;
 
 /**
  * «Usuarios» (administrators): everyone with an account on this server, the
@@ -45,13 +47,16 @@ type Filter = 'all' | 'active' | 'inactive';
  */
 export default function Users() {
   const toast = useToast();
-  const params = useLocalSearchParams<{ tab?: string }>();
+  const params = useLocalSearchParams<{ tab?: string; filter?: string }>();
   const [version, setVersion] = useState(0);
   const { data, error } = useData(() => authCall<UsersResponse>('/users'), [version]);
   const { data: me } = useData(() => authCall<{ user: RemoteUser | null }>('/me'), []);
   const [picked, setTab] = useState<Tab | null>(null);
-  const [filter, setFilter] = useState<Filter>('all');
-  const [query, setQuery] = useState('');
+  const [filter, setFilterRaw] = useState<Filter>(params.filter === 'plus' ? 'plus' : 'all');
+  const [query, setQueryRaw] = useState('');
+  const [pages, setPages] = useState(1);
+  const setFilter = (f: Filter) => (setFilterRaw(f), setPages(1));
+  const setQuery = (v: string) => (setQueryRaw(v), setPages(1));
   const session = useReady();
   const saved = useSavedFilters<{ filter: Filter; query: string }>('users', session.workspace.id);
   const activeSaved = saved.filters.find((f) => f.value.filter === filter && (f.value.query ?? '') === query.trim()) ?? null;
@@ -103,7 +108,12 @@ export default function Users() {
   const tab: Tab = picked ?? (params.tab === 'requests' || params.tab === 'invites' ? params.tab : requests.length > 0 ? 'requests' : 'users');
   const active = data.users.filter((u) => !u.disabled);
   const q = query.trim().toLowerCase();
-  const shown = data.users.filter((u) => (filter === 'all' ? true : filter === 'active' ? !u.disabled : u.disabled) && (!q || u.name.toLowerCase().includes(q) || u.email.includes(q)));
+  const plus = data.users.filter((u) => u.plan === 'PLUS' && !u.disabled);
+  const matching = data.users
+    .filter((u) => (filter === 'all' ? true : filter === 'active' ? !u.disabled : filter === 'plus' ? u.plan === 'PLUS' : u.disabled) && (!q || u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q)))
+    // Siena+ first (the one that ends soonest first), then by name.
+    .sort((a, b) => (filter === 'plus' ? (a.planUntil ?? '9999').localeCompare(b.planUntil ?? '9999') : 0) || a.name.localeCompare(b.name));
+  const shown = matching.slice(0, pages * PAGE);
 
   return (
     <Screen back title="Usuarios">
@@ -123,19 +133,20 @@ export default function Users() {
         <>
           <ChipGroup>
             <Chip label={`Todos (${data.users.length})`} selected={filter === 'all'} onPress={() => setFilter('all')} />
+            <Chip label={`Siena+ (${plus.length})`} selected={filter === 'plus'} onPress={() => setFilter('plus')} />
             <Chip label={`Activos (${active.length})`} selected={filter === 'active'} onPress={() => setFilter('active')} />
             <Chip label={`Inactivos (${data.users.length - active.length})`} selected={filter === 'inactive'} onPress={() => setFilter('inactive')} />
           </ChipGroup>
-          {data.users.length > 3 ? <Input value={query} onChangeText={setQuery} placeholder="Buscar por nombre o correo" autoCapitalize="none" accessibilityLabel="Buscar usuarios" /> : null}
+          {data.users.length > 8 ? <Input value={query} onChangeText={setQuery} placeholder="Buscar por nombre o correo" autoCapitalize="none" accessibilityLabel="Buscar usuarios" /> : null}
           <SavedFiltersBar
             saved={saved}
             current={(filter !== 'all' || q) && !activeSaved ? { filter, query: query.trim() } : null}
             activeId={activeSaved?.id ?? null}
             onApply={(f) => (f.id === activeSaved?.id ? (setFilter('all'), setQuery('')) : (setFilter(f.value.filter ?? 'all'), setQuery(f.value.query ?? '')))}
-            suggestName={[filter === 'active' ? 'Activos' : filter === 'inactive' ? 'Inactivos' : null, query.trim() || null].filter(Boolean).join(' · ')}
+            suggestName={[filter === 'active' ? 'Activos' : filter === 'inactive' ? 'Inactivos' : filter === 'plus' ? 'Siena+' : null, query.trim() || null].filter(Boolean).join(' · ')}
           />
           {shown.length === 0 ? (
-            <Text tone="muted">{q ? 'Nadie coincide con la búsqueda.' : filter === 'inactive' ? 'No hay cuentas inactivas.' : 'No hay cuentas.'}</Text>
+            <Text tone="muted">{q ? 'Nadie coincide con la búsqueda.' : filter === 'inactive' ? 'No hay cuentas inactivas.' : filter === 'plus' ? 'Todavía nadie tiene Siena+.' : 'No hay cuentas.'}</Text>
           ) : (
             <Card>
               {shown.map((u, i) => (
@@ -146,6 +157,11 @@ export default function Users() {
               ))}
             </Card>
           )}
+          {matching.length > shown.length ? (
+            <Button kind="secondary" label={`Ver más (${shown.length} de ${matching.length})`} onPress={() => setPages((n) => n + 1)} />
+          ) : matching.length > PAGE ? (
+            <Text variant="caption" tone="faint">Mostrando las {matching.length}.</Text>
+          ) : null}
           <Button icon="plus" label="Invitar a alguien" onPress={() => setInviting(true)} />
           {data.aiQuotas ? (
             <Card>

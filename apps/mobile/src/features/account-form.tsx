@@ -29,6 +29,8 @@ export function AccountForm({ existing, initialType }: { existing?: Account; ini
   const [limit, setLimit] = useState(existing?.creditLimitMinor != null ? formatMinor(existing.creditLimitMinor, existing.currency) : '');
   const [statementDay, setStatementDay] = useState(existing?.statementDay ? String(existing.statementDay) : '');
   const [dueDay, setDueDay] = useState(existing?.paymentDueDay ? String(existing.paymentDueDay) : '');
+  // For a card, the account's «regular payment» field holds the minimum payment of the statement (optional).
+  const [minPayment, setMinPayment] = useState(existing?.type === 'CREDIT_CARD' && existing.installmentMinor != null ? formatMinor(existing.installmentMinor, existing.currency) : '');
   const [liquid, setLiquid] = useState(existing?.includeInLiquidity ?? isLiquidByDefault(type));
   const [liquidTouched, setLiquidTouched] = useState(!!existing);
   const [tiers, setTiers] = useState<TierDraft[]>(() => draftsFrom(existing));
@@ -49,6 +51,7 @@ export function AccountForm({ existing, initialType }: { existing?: Account; ini
       creditLimit: isCard && limit ? limit : null,
       statementDay: isCard ? day(statementDay) : null,
       paymentDueDay: isCard ? day(dueDay) : null,
+      ...(isCard ? { installment: minPayment || null } : {}),
       ...(earns ? { yieldTiers: tiersInput(tiers) } : {}),
     };
     try {
@@ -124,6 +127,9 @@ export function AccountForm({ existing, initialType }: { existing?: Account; ini
               <Field label="Día límite de pago"><Input accessibilityLabel="Día límite de pago" value={dueDay} onChangeText={(t) => setDueDay(t.replace(/\D/g, '').slice(0, 2))} keyboardType="number-pad" placeholder="5" /></Field>
             </View>
           </Row>
+          <Field label="Pago mínimo del estado de cuenta" hint="Opcional. Cópialo de tu banco: aparece como opción cuando pagas la tarjeta.">
+            <MoneyInput value={minPayment} onChange={setMinPayment} currency={currency} accessibilityLabel="Pago mínimo" />
+          </Field>
         </>
       ) : null}
       {!isCard ? (

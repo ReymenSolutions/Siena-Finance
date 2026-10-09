@@ -7,6 +7,7 @@ import { errorMessage } from '../../data/errors';
 import { useData, useReady } from '../../data/session';
 import { AutoContributions } from '../../features/auto-contributions';
 import { CardStatementCard } from '../../features/card-statement';
+import { PayCardSheet } from '../../features/pay-card';
 import { canCountAsAvailable, LiquidityToggle } from '../../features/liquidity';
 import { AccountForm } from '../../features/account-form';
 import { buildLookups, today } from '../../features/lookups';
@@ -24,6 +25,7 @@ export default function AccountDetail() {
   const toast = useToast();
   const day = today();
   const [editing, setEditing] = useState(false);
+  const [paying, setPaying] = useState(false);
   const [adjusting, setAdjusting] = useState(false);
   const [newBalance, setNewBalance] = useState('');
   const [confirm, setConfirm] = useState<'archive' | 'delete' | null>(null);
@@ -107,10 +109,7 @@ export default function AccountDetail() {
         {isCard ? (
           <Button
             label="Pagar tarjeta"
-            onPress={() => {
-              const due = data.statement?.payToAvoidInterestMinor;
-              router.push({ pathname: '/transfer/new', params: { to: account.id, ...(due ? { amount: formatMinor(due, account.currency) } : {}) } } as never);
-            }}
+            onPress={() => setPaying(true)}
             style={{ flex: 1 }}
           />
         ) : null}
@@ -140,6 +139,7 @@ export default function AccountDetail() {
       <Button kind="ghost" label={account.archivedAt ? 'Reactivar cuenta' : 'Archivar cuenta'} onPress={() => setConfirm('archive')} />
       <Button kind="danger" label="Eliminar cuenta" onPress={() => setConfirm('delete')} />
 
+      {isCard ? <PayCardSheet key={`${account.id}:${paying}`} visible={paying} onClose={() => setPaying(false)} statement={data.statement} card={account} accounts={data.accounts} /> : null}
       <Sheet visible={adjusting} onClose={() => setAdjusting(false)} title="Ajustar saldo">
         <Text tone="muted">Escribe el {isCard ? 'saldo utilizado' : 'saldo'} real. Siena registrará la diferencia como un ajuste; tu historial no se reescribe.</Text>
         <MoneyInput value={newBalance} onChange={setNewBalance} currency={account.currency} allowNegative={!isCard} autoFocus />

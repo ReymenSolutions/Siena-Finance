@@ -86,12 +86,14 @@ export default function Admin() {
         <Stat icon="users" label="Cuentas activas" value={String(active.length)} detail={`${active.filter((u) => recent(u, now)).length} entraron este mes`} onPress={() => users()} />
         <Stat icon="bell" label="Solicitudes" value={String(requests)} detail={`${data.invites.length} invitaciones pendientes`} highlight={requests > 0} onPress={() => users('requests')} />
         <Stat icon="spark" label="IA este mes" value={String(aiUsed)} detail={paused ? 'En pausa para todos' : data.aiResetsOn ? `Se reinicia el ${formatShortDate(data.aiResetsOn)}` : 'usos'} warning={paused} />
-        <Stat icon="spark" label="Siena+" value={String(plus)} detail={plus === 1 ? 'cuenta con Siena+' : 'cuentas con Siena+'} onPress={() => router.push('/promo-codes' as never)} />
+        <Stat icon="spark" label="Siena+" value={String(plus)} detail={plus === 1 ? 'cuenta con Siena+' : 'cuentas con Siena+'} onPress={() => router.push('/users?filter=plus' as never)} />
       </View>
 
       <SectionTitle title="Personas" />
       <Card>
         <ListItem title="Usuarios" subtitle="Editar, dar Siena+, bloquear la IA, inactivar o eliminar" leading={<Icon name="users" color={p.accentInk} />} onPress={() => users()} />
+        <Divider />
+        <ListItem title="Usuarios con Siena+" subtitle={`${plus} ${plus === 1 ? 'cuenta' : 'cuentas'} · quién, hasta cuándo y de dónde viene`} leading={<Icon name="spark" color={p.accentInk} />} onPress={() => router.push('/users?filter=plus' as never)} />
         <Divider />
         <ListItem
           title="Solicitudes de acceso"
