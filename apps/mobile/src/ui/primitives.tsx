@@ -1,4 +1,3 @@
-import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 import { createContext, useContext, useState } from 'react';
 import type { StyleProp, TextInputProps, TextStyle, ViewStyle } from 'react-native';
@@ -6,7 +5,9 @@ import { ActivityIndicator, Pressable, ScrollView, Switch, Text as RNText, TextI
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { IconName } from './Icon';
 import { Icon } from './Icon';
+import { goBack } from '../features/navigation';
 import { pressMotion } from './motion';
+import { MotionCard } from './MotionCard';
 import { cardShadow } from './premium';
 import { usePullToRefresh } from './pull-refresh';
 import { radius, space, usePalette } from './theme';
@@ -80,7 +81,7 @@ export function Screen({
     title || back || right ? (
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.md, gap: space.sm }}>
         {back ? (
-          <IconButton icon="back" label="Volver" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
+          <IconButton icon="back" label="Volver" onPress={goBack} />
         ) : null}
         <View style={{ flex: 1 }}>{title ? <Text variant="title" accessibilityRole="header">{title}</Text> : null}</View>
         {right}
@@ -103,11 +104,13 @@ export function Screen({
     <View style={{ flex: 1, paddingHorizontal: space.lg }}>{children}</View>
   );
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: p.bg }} edges={['top', 'left', 'right']}>
-      {header}
-      {body}
-      {footer ? <View style={{ padding: space.lg, borderTopWidth: 1, borderTopColor: p.border, backgroundColor: p.bg }}>{footer}</View> : null}
-    </SafeAreaView>
+    <MotionCard kind={back ? 'stack' : 'tab'}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: p.bg }} edges={['top', 'left', 'right']}>
+        {header}
+        {body}
+        {footer ? <View style={{ padding: space.lg, borderTopWidth: 1, borderTopColor: p.border, backgroundColor: p.bg }}>{footer}</View> : null}
+      </SafeAreaView>
+    </MotionCard>
   );
 }
 

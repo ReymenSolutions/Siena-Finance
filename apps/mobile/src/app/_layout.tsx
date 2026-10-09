@@ -97,7 +97,9 @@ function Gate() {
               headerShown: false,
               cardStyle: { backgroundColor: p.bg },
               // Every screen glides in from the right and back out again; modals rise from the bottom.
-              animation: "slide_from_right",
+              // On the web the screens move with CSS (ui/MotionCard); the native app uses the stack's own motion.
+              animation: Platform.OS === "web" ? "none" : "slide_from_right",
+              detachPreviousScreen: Platform.OS !== "web",
               gestureEnabled: true,
             }}
           >
@@ -122,7 +124,7 @@ function Gate() {
               <Stack.Screen
                 key={name}
                 name={name}
-                options={{ presentation: "modal", animation: "slide_from_bottom" }}
+                options={{ presentation: "modal", animation: Platform.OS === "web" ? "none" : "slide_from_bottom" }}
               />
             ))}
           </Stack>

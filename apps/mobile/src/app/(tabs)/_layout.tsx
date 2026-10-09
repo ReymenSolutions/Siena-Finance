@@ -1,7 +1,7 @@
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
 import Tabs from 'expo-router/js-tabs';
-import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { useContext, useState } from 'react';
+import { Platform, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AddMenu } from '../../features/add-menu';
 import type { TourTargetId } from '../../features/tour';
@@ -10,6 +10,8 @@ import type { IconName } from '../../ui/Icon';
 import { Icon } from '../../ui/Icon';
 import { pressMotion } from '../../ui/motion';
 import { Text } from '../../ui/primitives';
+import { PullRefreshContext } from '../../ui/pull-refresh';
+import { useToast } from '../../ui/feedback';
 import { usePalette } from '../../ui/theme';
 
 const TABS: Record<string, { label: string; icon: IconName }> = {
@@ -19,10 +21,37 @@ const TABS: Record<string, { label: string; icon: IconName }> = {
   more: { label: 'Más', icon: 'grid' },
 };
 
+/** When «Inicio» was last tapped while already open (a double tap refreshes). */
+let lastHomeTap = 0;
+
+/** True on the second tap within 450 ms; otherwise remembers this tap. */
+function doubleTapHome(): boolean {
+  const now = Date.now();
+  if (now - lastHomeTap < 450) {
+    lastHomeTap = 0;
+    return true;
+  }
+  lastHomeTap = now;
+  return false;
+}
+
 function TabBar({ state, navigation }: BottomTabBarProps) {
   const p = usePalette();
   const insets = useSafeAreaInsets();
   const [menu, setMenu] = useState(false);
+  // Tapping «Inicio» twice while already there refreshes the app, like pulling down from the top.
+  const refresh = useContext(PullRefreshContext);
+  const toast = useToast();
+  const press = (name: string, focused: boolean) => {
+    if (name === 'index' && focused && refresh) {
+      if (doubleTapHome()) {
+        toast({ message: 'Actualizando…' });
+        void refresh();
+        return;
+      }
+    }
+    navigation.navigate(name);
+  };
   const routes = state.routes.filter((r) => TABS[r.name]);
   const item = (name: string) => {
     const index = state.routes.findIndex((r) => r.name === name);
@@ -34,7 +63,7 @@ function TabBar({ state, navigation }: BottomTabBarProps) {
         accessibilityRole="tab"
         aria-selected={focused}
         accessibilityLabel={tab.label}
-        onPress={() => navigation.navigate(name)}
+        onPress={() => press(name, focused)}
         style={({ pressed }) => ({ flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 8, gap: 2, ...pressMotion(pressed, { scale: 0.92 }) })}
       >
         <Icon name={tab.icon} color={color} />
@@ -99,7 +128,7 @@ function TabBar({ state, navigation }: BottomTabBarProps) {
 export default function TabsLayout() {
   const p = usePalette();
   return (
-    <Tabs tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: p.bg }, animation: 'fade' }}>
+    <Tabs tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: p.bg }, animation: Platform.OS === 'web' ? 'none' : 'fade' }}>
       <Tabs.Screen name="index" />
       <Tabs.Screen name="movements" />
       <Tabs.Screen name="budget" />
