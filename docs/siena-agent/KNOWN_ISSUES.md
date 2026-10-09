@@ -1,6 +1,6 @@
 # Known Issues
 
-Last updated: 2026-10-08 (America/Mexico_City)
+Last updated: 2026-10-09 (America/Mexico_City)
 Phases1–8 are TESTED within development/testing scope; checks below are not live-provider certification.
 
 - FMP_API_KEY / SIENA_MARKET_FMP_KEY absent: profile/reference/EOD live smoke NOT RUN. SIENA_AGENT_AI_KEY / MODEL absent: live structured reasoning, token usage and costs NOT VALIDATED. Mocked tests do not certify live integrations.
@@ -20,6 +20,13 @@ Phases1–8 are TESTED within development/testing scope; checks below are not li
 - Chromium 151 local Portfolio flow PASSED, including policy persistence and Research link. Native runtime and connected AI/relay/browser live workflows UNRUN. Mobile unit script has no tests. Browser harness waits for existing deferred SQLite/IndexedDB flush before hard reload; immediate forced reload can race that preexisting delay.
 - Expo 57 documentation/llms index proxy 403; installed Router declarations/patterns verified via typecheck/export.
 - Shared/E2E excluded. Phase7 chat/launcher below supersedes historical no-chat statements; trading and automatic thesis edits remain forbidden. Phase6 Monitoring below supersedes historical no-monitoring limits. No production migration/deployment; server Agent evidence remains outside editable local backup/sync.
+
+## Datos personales con varios workspaceId (abierto, 2026-10-09)
+
+- Una cuenta usada en varios dispositivos tiene en el servidor filas con distintos `workspaceId` (cada dispositivo guardaba con el id de su espacio local). Es normal y no es un error: la autorización es el dueño autenticado, no ese campo.
+- Corregido en el cliente (2026-10-09): `applyRows` ya no rechaza la sincronización cuando hay varios ids; `accountScope()` elige uno para el agente (el ya elegido; si no, el de las tablas de inteligencia; si no, el más común). Ver `AGENTS.md` en la raíz.
+- **Sigue abierto en el relay:** `PersonalAccountDataSource` (`assets`, `researchReferences`, `portfolioInput`, `validateSelection`), `ThesisOrchestrator.read`, `commitThesisRevision`, `AgentRepository.saved`, monitoring, advanced y `/associate` comparan o filtran filas personales por `selection.workspaceId`. Lo guardado desde otro dispositivo antes de la actualización (cuentas de inversión, movimientos, activos, tesis) puede quedar fuera de los análisis del agente, o una cuenta de inversión de otro dispositivo puede dar «Cuenta de inversión no encontrada».
+- Propuesta (pendiente de aprobación porque toca verificaciones de autorización): tratar todas las filas personales del dueño como del espacio seleccionado (re-ubicarlas al leer en lugar de filtrarlas) y quitar la comparación de `workspaceId` en filas personales guardadas, manteniendo intactos los controles de dueño, `accountIds`, activo y moneda. Alternativa sin tocar autorización: una migración en el servidor que unifique el `workspaceId` de las filas personales de cada usuario.
 
 ## Phase 4 specific limits
 
