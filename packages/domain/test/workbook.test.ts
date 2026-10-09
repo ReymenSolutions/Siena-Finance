@@ -29,3 +29,19 @@ describe('workspaceToXlsx with data', () => {
     expect(sheet).toContain('<v>15000</v>');
   });
 });
+
+describe('Por cuenta', () => {
+  it('separates income from transfers and adjustments', async () => {
+    const { createTestEnv } = await import('../src/testing/env');
+    const e = await createTestEnv({ now: '2026-10-05T18:00:00.000Z' });
+    const a = await e.services.accounts.createAccount(e.ctx, { name: 'Nómina X', type: 'DEBIT', currency: 'MXN', openingBalance: '0' });
+    const b = await e.services.accounts.createAccount(e.ctx, { name: 'Ahorro Y', type: 'SAVINGS', currency: 'MXN', openingBalance: '1000' });
+    await e.services.transactions.recordIncome(e.ctx, { accountId: a.id, amount: '16000', occurredOn: '2026-10-01' });
+    await e.services.transactions.recordTransfer(e.ctx, { fromAccountId: b.id, toAccountId: a.id, amount: '500', occurredOn: '2026-10-02' });
+    const files = unzipSync(workspaceToXlsx({ snapshot: await e.services.finance.snapshot(e.ctx), baseCurrency: 'MXN', today: '2026-10-09', workspaceName: 'P', displayName: 'A', periodLabel: 'Todo' }));
+    const sheet = strFromU8(files['xl/worksheets/sheet1.xml']!);
+    expect(sheet).toContain('<v>16000</v>');
+    expect(sheet).toContain('<v>500</v>');
+    expect(sheet).toContain('Otras entradas');
+  });
+});

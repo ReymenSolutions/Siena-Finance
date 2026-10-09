@@ -1,5 +1,5 @@
 import type { WorkspaceSnapshot } from '../engine/finance-service';
-import { calculateAccountBalance } from '../engine/balances';
+import { balanceDelta, calculateAccountBalance } from '../engine/balances';
 import { currentPrice, valuePosition } from '../investments/engine';
 import type { Transaction } from '../ledger/model';
 import { ACCOUNT_TYPE_LABELS, TRANSACTION_SOURCE_LABELS } from '../ledger/model';
@@ -76,13 +76,19 @@ export function workspaceToXlsx(o: WorkbookOptions): Uint8Array {
   }
   const base = o.baseCurrency;
   // Per account, in the account's own currency: what came in, what went out and what it holds now.
-  const flow = new Map<string, { income: bigint; expense: bigint }>();
+  const flow = new Map<string, { income: bigint; otherIn: bigint; expense: bigint; otherOut: bigint }>();
   for (const t of txs) {
-    if (t.type !== 'INCOME' && t.type !== 'EXPENSE') continue;
-    const f = flow.get(t.accountId) ?? { income: 0n, expense: 0n };
-    if (t.type === 'INCOME') f.income += t.amountMinor;
-    else f.expense += t.amountMinor;
-    flow.set(t.accountId, f);
+    for (const id of new Set([t.accountId as string, ...(t.destinationAccountId ? [t.destinationAccountId as string] : [])])) {
+      if (!accounts.has(id)) continue;
+      const delta = balanceDelta(t, id as never);
+      if (delta === 0n) continue;
+      const f = flow.get(id) ?? { income: 0n, otherIn: 0n, expense: 0n, otherOut: 0n };
+      if (t.type === 'INCOME') f.income += delta;
+      else if (t.type === 'EXPENSE') f.expense -= delta;
+      else if (delta > 0n) f.otherIn += delta;
+      else f.otherOut -= delta;
+      flow.set(id, f);
+    }
   }
   const liveAccounts = s.accounts.filter((a) => a.deletedAt === null && a.archivedAt === null && inScope(a.id));
   const balances = liveAccounts.map((a) => ({ a, balance: calculateAccountBalance(a, s.transactions.filter((t) => t.deletedAt === null), s.investmentTransactions.filter((t) => t.deletedAt === null)) }));
@@ -91,11 +97,11 @@ export function workspaceToXlsx(o: WorkbookOptions): Uint8Array {
 
   const summary: XlsxSheet = {
     name: 'Resumen',
-    widths: [34, 20, 20, 10, 20],
+    widths: [34, 18, 18, 18, 18, 10, 18],
     grid: false,
     tab: LIME,
     landscape: false,
-    merges: ['A1:E1', 'A2:E2'],
+    merges: ['A1:G1', 'A2:G2'],
     rows: [
       [cell('Siena Finance', 'title')],
       [cell(`${o.workspaceName}${o.displayName ? ` · ${o.displayName}` : ''} · Generado el ${o.today} · Periodo: ${o.periodLabel}`, 'subtitle')],
@@ -107,9 +113,13 @@ export function workspaceToXlsx(o: WorkbookOptions): Uint8Array {
       [cell(`${txs.length} movimientos · ${ops.length} operaciones de inversión`, 'note')],
       ...(unconverted > 0 ? [[cell(`${unconverted} movimientos en otra moneda sin tipo de cambio no están sumados arriba (sí aparecen en Movimientos).`, 'note')]] : []),
       [],
-      [cell('Por cuenta', 'section'), cell(null, 'section'), cell(null, 'section'), cell(null, 'section'), cell(null, 'section')],
-      [cell('Cuenta', 'header'), cell('Ingresos', 'header'), cell('Gastos', 'header'), cell('Moneda', 'header'), cell('Saldo actual', 'header')],
-      ...balances.map(({ a, balance }) => [cell(a.name), cell(money(flow.get(a.id)?.income ?? 0n, a.currency), 'money'), cell(money(flow.get(a.id)?.expense ?? 0n, a.currency), 'money'), cell(a.currency), cell(money(balance, a.currency), 'money')]),
+      [cell('Por cuenta', 'section'), ...Array.from({ length: 6 }, () => cell(null, 'section'))],
+      [cell('Cuenta', 'header'), cell('Ingresos', 'header'), cell('Otras entradas', 'header'), cell('Gastos', 'header'), cell('Otras salidas', 'header'), cell('Moneda', 'header'), cell('Saldo actual', 'header')],
+      ...balances.map(({ a, balance }) => {
+        const f = flow.get(a.id);
+        return [cell(a.name), cell(money(f?.income ?? 0n, a.currency), 'money'), cell(money(f?.otherIn ?? 0n, a.currency), 'money'), cell(money(f?.expense ?? 0n, a.currency), 'money'), cell(money(f?.otherOut ?? 0n, a.currency), 'money'), cell(a.currency), cell(money(balance, a.currency), 'money')];
+      }),
+      [cell('«Otras entradas/salidas»: transferencias, ajustes de saldo y reembolsos. Solo se cuentan movimientos dentro del periodo elegido.', 'note')],
       [],
       [cell('Saldos por moneda', 'section'), cell(null, 'section'), cell(null, 'section')],
       ...[...totalsByCurrency].map(([c, v]) => [cell(`Total en ${c}`, 'label'), cell(money(v, c), 'money'), cell(c, 'text')]),
