@@ -108,3 +108,5 @@ export * from './investments/intelligence/scout-engine';
 
 export * from './investments/intelligence/monitoring-schemas';
 export * from './investments/intelligence/monitoring-engine';
+
+export * from './agent/chat';
