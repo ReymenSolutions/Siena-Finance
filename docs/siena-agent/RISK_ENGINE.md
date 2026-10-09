@@ -1,6 +1,6 @@
 # Risk Engine
 
-Last updated: 2026-10-08 (America/Mexico_City)
+Last updated: 2026-10-09 (America/Mexico_City)
 Phase 2 asset-research policies retained. Phase 3 deterministic portfolio Risk/Decision/Position Sizing engines TESTED within development scope.
 
 ## Research boundary
@@ -77,3 +77,7 @@ NAV performance requires distinct compatible complete valuations, ready quote/FX
 Recommendation outcomes use original decision reference separately from normalized adjusted outcome evidence, exact calendar 1D/1W/1M endpoints without holiday substitution, explicit horizon when retained, close-based MFE/MAE PARTIAL and compatible targets only. Mature missing endpoints are UNAVAILABLE, immature PENDING. SELL/REDUCE/EXIT are avoided exposure, not short P&L. ACCEPTED intention is not execution; only explicit recorded links yield separately labeled partial FIFO outcomes, not broker-certified performance.
 
 Original thesis revision/conditions/targets are fixed at decisionAsOf; later evidence/status observations are cut at evaluationAsOf. Age/price alone cannot invalidate or modify a thesis. Counterfactuals require explicit dated source evidence of no interval corporate actions (adjusted series alone is insufficient), original FIFO ordering, actual terminal quote/currency and declared proceeds-held-as-cash assumptions; later account/corporate/flow operations or missing historical FX prevent blind replay. Confidence stays null; legacy is REPORTED_UNCALIBRATED. Future >=200 independent evaluable real outcomes plus sufficient bins is only a prerequisite for separately approved calibration, not automatic permission; fixtures never count.
+
+## 2026-10-09 — Availability correction boundaries
+
+HTTP availability repair does not weaken Technical/Risk/Decision contracts. No adjusted OHLCV, fundamentals, verified identity, freshness, capital, concentration or portfolio evidence is fabricated. Missing financial inputs still produce unavailable/partial analysis and NO_RECOMMENDATION. A relay route404 is not financial insufficiency, and enabling a module does not grant FMP entitlement. Agent actions still require online server validation and exact user confirmation; failed connections preserve drafts/local accounting, never trigger automatic retries of paid turns or mutations.

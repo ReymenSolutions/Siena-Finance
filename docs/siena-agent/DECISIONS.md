@@ -242,3 +242,15 @@ Status: IMPLEMENTED / TESTED; technical consequences of ADR-025, no provider/met
 - Attribution deliberately bounded to unchanged-ledger/matched-position NAV intervals; external-flow TWR lacks boundary valuations. Counterfactual reproduces only an explicit same-currency no-later-operations branch using existing FIFO and actual terminal quote plus dated explicit absence-of-corporate-actions evidence; adjusted prices alone never prove no splits/dividends. Missing inputs/later cash effects yield UNAVAILABLE. Temporal cuts compare parsed instants, including timezone offsets. This follows approved historical honesty, not fabricated full accounting or forecasts.
 - All Advanced persistence is relay authority outside local editable backup/sync; migrations remain1–19. Immutable audit is retained independently of chat and removed by existing account erasure. No generic Monitoring queue, provider, dependency or local migration added.
 - Confidence:null; >=200 real independent evaluable outcomes and sufficient bins is a future prerequisite only. No calibration implemented; fixtures not empirical evidence.
+
+## ADR-027 — Separate relay availability from market-provider entitlements
+
+Date:2026-10-09. Status:IMPLEMENTED / TESTED locally; VPS validation pending.
+
+Evidence: deployed nginx template omitted /api/agent/ and generic /api/ returned404; Compose omitted module flags/Agent AI settings; update.sh required deploy/siena/.env but did not pass it to Compose; every module factory rejected NODE_ENV=production. Frontend paths already matched backend handlers.
+
+Decision: reuse the existing proxy, relay, credentials, orchestrators and stores. Modules remain off by default; development opt-in is accepted only outside production, production opt-in only in production. Production Agent requires the existing SIENA_SECRET_KEY to encrypt evidence/history. Pass module flags and separate AI settings only to relay. No new providers or auth client. Preserve FMP Basic's production rejection and omit its key/mode from VPS Compose. Empty optional reasoning model uses the explicitly configured Agent model; FAST never inherits it. Disabled settings return503 agent_disabled/agent_module_disabled after authentication; personal resource misses remain404.
+
+This supersedes only historical blanket production rejection of Agent module factories in earlier phase notes. It does not supersede development-only FMP Basic, licensing restrictions, explicit AI actions/confirmations, personal workspace scope, account isolation, risk/decision rules, or phase closure scope. No commercial provider selected or live certification granted. A proxy404 must not erase cached history; replace cache only after server opening succeeds.
+
+Reconciled with main4be70f2 before final validation: preserve personal scope re-homing by authenticated owner (AGENTS.md §1), existing centralized logging/Request IDs and quick-account/contingency migrations. Report sanitized Agent failures through existing diag/reportClientError, with no recursive reporting for log endpoint failures.

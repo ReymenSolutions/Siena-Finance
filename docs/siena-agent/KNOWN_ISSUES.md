@@ -3,7 +3,7 @@
 Last updated: 2026-10-09 (America/Mexico_City)
 Phases1–8 are TESTED within development/testing scope; checks below are not live-provider certification.
 
-- FMP_API_KEY / SIENA_MARKET_FMP_KEY absent: profile/reference/EOD live smoke NOT RUN. SIENA_AGENT_AI_KEY / MODEL absent: live structured reasoning, token usage and costs NOT VALIDATED. Mocked tests do not certify live integrations.
+- En este entorno FMP_API_KEY / SIENA_MARKET_FMP_KEY absent: profile/reference/EOD live smoke NOT RUN. SIENA_AGENT_AI_KEY / MODEL absent: live structured reasoning, token usage and costs NOT VALIDATED. Mocked tests do not certify live integrations.
 - FMP Basic remains profile/EOD evaluation only. Full adjusted OHLCV, normalized fundamentals, earnings, news and estimates unavailable at runtime. Sector/industry are not fabricated from the current profile contract. Unknown classifications can block increased exposure; no complete Research evidence means no actionable BUY/ADD/HOLD. Fixtures only tests, never visible recommendation fallback.
 - Commercial prices, exchange coverage, retention/cache/display/redistribution rights UNVERIFIED; public documentation reads encountered proxy 403. Free/personal plans are not assumed SaaS licensed. No new providers or paid plans.
 - Legacy identity may be unresolved. No automatic SIC or global ticker mapping/identity editing added. Only verified original identity groups economic exposure; account/venue holdings stay separate. Underlying US quote converted to MXN is not an executable SIC quote.
@@ -94,3 +94,15 @@ Phases1–8 are TESTED within development/testing scope; checks below are not li
 - Allocation heuristic can return UNAVAILABLE even where a better search might find a feasible solution. Unselected targets are frozen; current UI edits one explicit position target while API supports bounded multiple targets. Missing classification/strategy horizon/Research prevents unsupported analytical/actionable results. No statistically optimized covariance, expected returns, VaR or probabilities.
 - Immutable Advanced audit retention is separate from editable chat retention; no automatic truncation policy was introduced. Account erasure removes Advanced tables/quotas. Server state is outside local financial backup/sync; no migration20/21. Daily NAV opt-in only: no automatic matured evaluations/index worker/evidence-triggered thesis jobs.
 - Explanation uses one30s local generation bound; an upstream provider ignoring AbortSignal may still finish its own request. Unknown transport usage/model/cost stays null and failed reservations count conservatively. Zod/ref/numeric/action guards cannot prove every qualitative sentence true. Shared Agent30/min HTTP limit remains; UI avoids duplicate opening reads and offers retry.
+
+## 2026-10-09 — iOS404 incident and remaining external validation
+
+| Screen | Consumed route | Repository evidence | Pending external check |
+|---|---|---|---|
+| Siena Agent | POST chat/open or chat/read under /api/agent/v1 | nginx omitted Agent prefix; Compose omitted CHAT_MODE; factory rejected production | Actual VPS image/config and authenticated iOS response |
+| Scenarios | POST advanced/run, operation=DASHBOARD | Same proxy omission; ADVANCED_MODE not forwarded; production factory rejection | Synced selected accounts and authenticated dashboard/scenario |
+| IONQ Research | POST research/preview | Same proxy omission; RESEARCH_MODE not forwarded; production rejection. Screenshot additionally shows unresolved original identity | Verified original identity/mapping; approved provider capabilities |
+
+update.sh also omitted --env-file for the documented deploy/siena/.env; corrected. These code/config failures are reproduced locally, not proof of the exact deployed image/version. Public probes to https://siena.reymen.mx never reached the VPS: this environment's CONNECT proxy returned403, including after user/network permission update. No claim that this403 is VPS auth or feature disabling.
+
+Code fixes are locally tested. Actual VPS deploy, authenticated iOS/PWA recovery and native binary/OTA remain pending. FMP Basic remains unavailable in production by design; original listing/mapping absent, missing adjusted OHLCV/fundamentals/news/estimates and missing live keys are separate causes of financial UNAVAILABLE, not fixed by removing404. Local FMP/AI keys absent; no live smoke, paid call, provider contract or commercial license validated. No change to SIC identity rules, E2E exclusions or financial backup/sync/migrations.

@@ -163,3 +163,13 @@ Branch: feat/siena-agent-phase-1. Starting commit: f3d77fa.
 - Final checks PASS: 500 tests (domain 251, SQLite 62, relay 187), lint/typecheck, relay build, web export; includes existing migration upgrade/rollback/repeatability/backup and authorization/isolation suites. No tests disabled/skipped; mobile unit script has no tests. Browser/native runtime unrun.
 - Commits: 5aa51b6 (contracts/fundamentals), 3efdf08 (integration/versioned evidence), 071db8f (authorized orchestration/audit), 62b007f (Research UI); final documentation handoff committed separately.
 - Logs: /tmp/siena-phase2-completion-check.log, /tmp/siena-phase2-final-relay-build.log, /tmp/siena-phase2-final-web-export.log (temporary). All eleven continuity documents updated. Phase 2 TESTED / COMPLETED within approved development/testing scope; stop before Phase 3. No dependencies/subscriptions/new providers/migrations/deployment/push/PR.
+
+## 2026-10-09 — Agent relay routing/configuration and error recovery
+
+- Added existing-relay nginx forwarding for /api/agent/ with rate/body/time limits and unbuffered SSE; generic unknown API remains404.
+- update.sh passes deploy/siena/.env to Compose. Allowlisted module modes and separate Agent AI settings reach relay only. Explicit production opt-ins reuse existing services; development flags and FMP Basic remain blocked in production. Require existing encryption key when production Agent is enabled.
+- Distinguish authenticated disabled global/module503 codes from real404/auth401/403/quota/conflict. Preserve exported RelayError identity and existing HTTP client; retain safe diagnostics and handle malformed/non-JSON error responses.
+- Spanish availability/loading/retry in Agent, Scenarios and Asset Research; no implicit AI on retry. Preserve local accounting, cached conversation and drafts through proxy404; clear recovered errors. Research distinguishes missing original mapping and unavailable provider without invented data or relaxed indicators.
+- Added production-mode HTTP/contract/owner/account/shared tests, deployment wrapper/Compose/proxy checks, typed-error tests and browser regressions for404/401/503/502 with real relay recovery. No migrations/dependencies/providers/trades or live certification.
+
+Reconciled with latest main4be70f2: retain multi-device personal scope/sync, gzip/static transitions, central redacted logs and migrations20–21. Client diagnostics reuse existing diag/reportClientError with safe Request IDs.

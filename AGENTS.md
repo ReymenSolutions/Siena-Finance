@@ -69,3 +69,23 @@ el teléfono la descarga tardaba más de 10 s y aparecía «Siena está tardando
   No actives gzip en `/api/`: sus respuestas llevan datos personales y tokens (BREACH).
 - Si agregas una dependencia grande o mucho código, revisa el tamaño de
   `dist-web/_expo/static/js/web/entry-*.js` (sin y con gzip) antes de subirlo.
+
+
+### 4. Disponibilidad de Siena Agent: proxy, env y flags (2026-10-09)
+
+La plantilla nginx omitía `/api/agent/`: sus rutas caían en el 404 genérico aunque
+existieran en el relay. `update.sh` tampoco pasaba `deploy/siena/.env` a Compose,
+Compose omitía los modos de módulos y las factories bloqueaban toda producción.
+La corrección se reproduce localmente; el estado efectivo del VPS debe verificarse.
+
+- Mantén `/api/agent/` en el proxy existente con auth en el relay, límites y SSE sin buffering.
+- Usa `--env-file deploy/siena/.env`, pasa los flags solo al relay y conserva la clave
+  `SIENA_SECRET_KEY` existente. Global enabled + modo explícito `production` habilitan
+  módulos en producción; `development` nunca los habilita allí.
+- Esto **no** habilita FMP Basic en producción ni concede licencia comercial de datos.
+- Feature deshabilitada: 503 con `agent_disabled` / `agent_module_disabled`; recurso
+  inexistente o ajeno: 404. No borres historial/borradores por un 404 del proxy.
+- Diagnósticos: reutiliza `diag`, `reportClientError` y Request ID; registra solo
+  ruta conocida, status/código y referencia segura, nunca secretos ni datos financieros.
+- Regresión: `apps/mobile/e2e/agent-availability.mjs` y tests `agent-availability` /
+  `agent-deployment` del relay. Abrir o reintentar no ejecuta IA.
