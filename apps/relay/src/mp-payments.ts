@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { opLog } from './logs';
 import {
   grantFromPayment,
   ONE_TIME_DAYS,
@@ -72,7 +73,10 @@ export function createMercadoPago(deps: MpDeps) {
     deps.client ??
     (config ? createMercadoPagoClient(config, deps.fetchImpl) : null);
   const available = !!config && !!client && !!origin;
-  const log = (message: string) => console.warn(`Mercado Pago: ${message}`);
+  const log = (message: string) => {
+    console.warn(`Mercado Pago: ${message}`);
+    opLog({ category: 'AUTOMATION', severity: 'WARN', event: 'mercadopago', message });
+  };
   const lifetimePrice = deps.lifetimePrice ?? null;
   const price = (term: OneTimeTerm) => oneTimePrice(term, lifetimePrice);
   const TITLES: Record<OneTimeTerm, string> = {

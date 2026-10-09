@@ -234,8 +234,8 @@ const PENDING_MAX = 500;
 export class LogStore {
   private readonly pending: Parameters<LogStore['insert']>[0][] = [];
   private salt: string | null = null;
-  /** Called with each line that is also worth the process output (WARN and above): docker logs keep a copy. */
-  mirror: ((line: string) => void) | null = (line) => process.stdout.write(`${line}\n`);
+  /** Called with each line worth the process output (WARN and above): the server sets it so docker logs keep a copy. */
+  mirror: ((line: string) => void) | null = null;
 
   constructor(
     private readonly db: DatabaseSync,
@@ -330,16 +330,31 @@ export class LogStore {
   query(q: LogQuery): LogRow[] {
     const where: string[] = [];
     const args: (string | number)[] = [];
-    if (q.category) (where.push('category = ?'), args.push(q.category));
+    if (q.category) {
+      where.push('category = ?');
+      args.push(q.category);
+    }
     if (q.minSeverity) {
       const allowed = LOG_SEVERITIES.filter((s) => SEVERITY_RANK[s] >= SEVERITY_RANK[q.minSeverity!]);
       where.push(`severity IN (${allowed.map(() => '?').join(',')})`);
       args.push(...allowed);
     }
-    if (q.since) (where.push('ts >= ?'), args.push(q.since));
-    if (q.until) (where.push('ts <= ?'), args.push(q.until));
-    if (q.requestId) (where.push('request_id = ?'), args.push(q.requestId));
-    if (q.beforeId) (where.push('id < ?'), args.push(q.beforeId));
+    if (q.since) {
+      where.push('ts >= ?');
+      args.push(q.since);
+    }
+    if (q.until) {
+      where.push('ts <= ?');
+      args.push(q.until);
+    }
+    if (q.requestId) {
+      where.push('request_id = ?');
+      args.push(q.requestId);
+    }
+    if (q.beforeId) {
+      where.push('id < ?');
+      args.push(q.beforeId);
+    }
     if (q.q) {
       const like = `%${q.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
       where.push("(message LIKE ? ESCAPE '\\' OR event LIKE ? ESCAPE '\\' OR context LIKE ? ESCAPE '\\')");

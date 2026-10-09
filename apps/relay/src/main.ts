@@ -9,6 +9,7 @@ import { createRelay } from './app';
 import { parseSmtpUrl, smtpMailer } from './mailer';
 import { ClaudeAi } from './ai';
 import { monthKey } from './ai-quota';
+import { setActiveLogs, stackSummary } from './logs';
 import { marketFromEnv } from './market';
 import { advancedFromEnv, researchFromEnv, portfolioFromEnv, thesisFromEnv, thesisBudgetFromEnv, scoutFromEnv, monitoringFromEnv, chatFromEnv } from './agent/research-config';
 import { RelayStore } from './store';
@@ -174,7 +175,12 @@ const market = process.env.SIENA_MARKET_ENABLED === '0' ? undefined : marketFrom
 // Siena AI only when the server has an Anthropic API key (never on the phone).
 const ai = process.env.ANTHROPIC_API_KEY ? new ClaudeAi(process.env.ANTHROPIC_API_KEY, process.env.SIENA_AI_MODEL || 'claude-sonnet-5-5', process.env.ANTHROPIC_WORKSPACE_ID || undefined) : undefined;
 const aiTimeZone = process.env.SIENA_TIMEZONE || 'America/Mexico_City';
-if (ai) ai.onUsage = (u) => store.addAiTokens(monthKey(new Date(), aiTimeZone), u.model, u.input, u.output);
+if (ai)
+  ai.onUsage = (u) => {
+    store.addAiTokens(monthKey(new Date(), aiTimeZone), u.model, u.input, u.output);
+    // Technical trace only: model and tokens, never what was asked or answered.
+    store.logs.record({ category: 'AI_AGENT', severity: 'INFO', event: 'ai.usage', message: `IA: ${u.model} ${u.input}+${u.output} tokens`, context: { model: u.model, inputTokens: u.input, outputTokens: u.output } });
+  };
 const research = researchFromEnv(process.env, store);
 const advanced = advancedFromEnv(process.env,store);
 const monitoring = monitoringFromEnv(process.env,store,research);
@@ -211,6 +217,32 @@ const handle = createRelay({
 
 const stopMonitoring=monitoring&&process.env.SIENA_AGENT_ENABLED==='1'?new MonitoringScheduler(store,{seal:plain=>secretKey?sealSecret(plain,secretKey):`p.${plain}`,open:body=>body.startsWith('p.')?body.slice(2):secretKey?openSecret(body,secretKey):(()=>{throw new Error('Missing server key');})()},monitoring,()=>new Date(),aiTimeZone,sendPush).start():()=>undefined;
 
+setActiveLogs(store.logs);
+store.logs.mirror = (line) => void process.stdout.write(`${line}\n`);
+// Anything that escapes every other handler still leaves a trace (with its redacted cause) before the process decides.
+process.on('uncaughtException', (error) => {
+  store.logs.record({ category: 'APPLICATION', severity: 'FATAL', event: 'process.uncaught', message: error instanceof Error ? `${error.name}: ${error.message}` : String(error), context: { stack: stackSummary(error) } });
+  process.exitCode = 1;
+  setTimeout(() => process.exit(1), 200).unref();
+});
+process.on('unhandledRejection', (reason) => {
+  store.logs.record({ category: 'APPLICATION', severity: 'ERROR', event: 'process.unhandled_rejection', message: reason instanceof Error ? `${reason.name}: ${reason.message}` : String(reason), context: { stack: stackSummary(reason) } });
+});
+// Log retention (docs/logging.md): every 6 hours, and shortly after starting. Idempotent and guarded by a lock.
+const runLogMaintenance = () => {
+  try {
+    const result = store.logs.runMaintenance({ dryRun: false, trigger: 'SCHEDULED' });
+    const removed = Object.values(result.deleted).reduce((a, b) => a + b, 0);
+    store.logs.record({ category: 'AUTOMATION', severity: result.result === 'ERROR' ? 'ERROR' : 'INFO', event: 'logs.maintenance', message: `Limpieza de logs: ${result.result}, ${removed} eliminados${result.error ? ` (${result.error})` : ''}`, context: { deleted: result.deleted, held: result.held, runId: result.runId } });
+  } catch (error) {
+    store.logs.record({ category: 'AUTOMATION', severity: 'ERROR', event: 'logs.maintenance', message: `La limpieza de logs falló: ${error instanceof Error ? error.message : String(error)}` });
+  }
+};
+const logTimer = setInterval(runLogMaintenance, 6 * 3_600_000);
+logTimer.unref();
+setTimeout(runLogMaintenance, 120_000).unref();
+store.logs.record({ category: 'APPLICATION', severity: 'INFO', event: 'process.started', message: 'Siena relay iniciado' });
+
 const server = createServer((req, res) => {
   const started = Date.now();
   res.on('finish', () => {
@@ -230,6 +262,7 @@ const stopAdvanced=advanced&&process.env.SIENA_AGENT_ENABLED==='1'?new AdvancedS
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {
+    clearInterval(logTimer);
     stopMonitoring();
     stopAdvanced();
     store.close();

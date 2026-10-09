@@ -1,3 +1,4 @@
+import { opLog } from './logs';
 import { z } from 'zod';
 import {
   emailField,
@@ -126,7 +127,10 @@ export function createAccounts(deps: AccountDeps) {
       .sendMail({ to, subject, text, html })
       .then(
         () => void process.stdout.write(`Correo enviado a ${who}: «${subject}»\n`),
-        (e: unknown) => console.warn(`No se pudo enviar el correo a ${who} («${subject}»): ${e instanceof Error ? e.message : String(e)}`),
+        (e: unknown) => {
+          console.warn(`No se pudo enviar el correo a ${who} («${subject}»): ${e instanceof Error ? e.message : String(e)}`);
+          opLog({ category: 'AUTOMATION', severity: 'ERROR', event: 'mail.failed', message: `Correo «${subject}»: ${e instanceof Error ? e.message : String(e)}` });
+        },
       );
   };
   /** «Enviar invitaciones por correo» (Administración): off, the admin shares each link by hand. */

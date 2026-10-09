@@ -1,3 +1,4 @@
+import { opLog } from './logs';
 import type { FxQuote, MarketDataProvider, MarketQuote, SymbolMatch } from '@siena/domain';
 
 /**
@@ -150,6 +151,7 @@ export class FrankfurterProvider implements Pick<MarketDataProvider, 'getExchang
       } catch (error) {
         // Skip this currency; the others still update.
         console.warn(`market: frankfurter ${currency}/${base} failed: ${error instanceof Error ? error.message : String(error)}`);
+        opLog({ category: 'AUTOMATION', severity: 'WARN', event: 'market.fx_failed', message: `frankfurter ${currency}/${base}: ${error instanceof Error ? error.message : String(error)}` });
       }
     }
     return out;
@@ -239,7 +241,10 @@ type QuoteSource = Pick<MarketDataProvider, 'getQuotes' | 'searchSymbol'> & { re
 export class ChainedQuotes implements Pick<MarketDataProvider, 'getQuotes' | 'searchSymbol'> {
   constructor(
     private readonly sources: readonly QuoteSource[],
-    private readonly log: (message: string) => void = (m) => console.warn(m),
+    private readonly log: (message: string) => void = (m) => {
+      console.warn(m);
+      opLog({ category: 'AUTOMATION', severity: 'WARN', event: 'market.quote_failed', message: m });
+    },
   ) {}
 
   private fail(label: string, what: string, error: unknown) {

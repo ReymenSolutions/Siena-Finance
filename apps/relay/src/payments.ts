@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { opLog } from './logs';
 import {
   coverage,
   grantFromPayment,
@@ -186,7 +187,10 @@ export function createPayments(deps: PaymentsDeps) {
   const client =
     deps.client ?? (config ? createStripeClient(config, deps.fetchImpl) : null);
   const available = !!config && !!client && !!origin;
-  const log = (message: string) => console.warn(`Pagos: ${message}`);
+  const log = (message: string) => {
+    console.warn(`Pagos: ${message}`);
+    opLog({ category: 'AUTOMATION', severity: 'WARN', event: 'stripe', message });
+  };
 
   // --- Prices shown in the app: the ones configured in Stripe, so what is shown is what is charged.
   type PriceInfo = { amount: number; currency: string } | null;

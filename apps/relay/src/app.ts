@@ -21,6 +21,7 @@ import { ACCOUNT_INTELLIGENCE_CAPABILITY, ACCOUNT_THESIS_CAPABILITY, ACCOUNT_POR
 import { z } from 'zod';
 import type { AiEngine } from './ai';
 import { describeAiFailure, estimateCostUsd } from './ai';
+import { AUDIT_MIN_PURGE_DAYS, CATEGORY_LABELS, LOG_CATEGORIES, LOG_SEVERITIES, newRequestContext, requestContext, stackSummary } from './logs';
 import { AI_COSTS, aiPaused, monthKey, quotas, resetsOn, setAiPaused, setQuotas, usageOf } from './ai-quota';
 import { entitlementsOf, PLANS, publicSubscription } from './billing';
 import { AiRefusal } from './ai';
@@ -172,6 +173,13 @@ const AUTH = '/api/auth/v1';
 const SHORTCUT_INSTALL_URL = 'shortcut_install_url';
 const ICLOUD_SHORTCUT = /^https:\/\/www\.icloud\.com\/shortcuts\/[0-9a-f]{32}$/;
 const eraseBody = z.object({ confirm: z.literal('ELIMINAR') });
+const clientLogBody = z.object({
+  kind: z.enum(['error', 'unhandledrejection', 'boundary', 'warning']),
+  message: z.string().trim().min(1).max(500),
+  stack: z.string().max(2000).optional(),
+  route: z.string().max(120).optional(),
+  version: z.string().max(40).optional(),
+});
 const VAULT_MAX = 25 * 1024 * 1024;
 /** Account sync: one push carries at most this many rows and bytes; each row at most 64 KB. */
 const DATA_MAX_BODY = 12 * 1024 * 1024;
@@ -644,6 +652,7 @@ export function createRelay(options: RelayOptions) {
         const reason = `${message}${describeAmountField(body)}`;
         store.updateIntegration(integration.id, { lastError: { message: reason, at } });
         console.warn(`Atajo «${integration.name}» rechazado: ${reason}`);
+        store.logs.record({ category: 'AUTOMATION', severity: 'WARN', event: 'shortcut.rejected', message: `Atajo rechazado: ${reason}` });
         throw new HttpError(422, 'invalid_payload', message);
       }
       // Minimal, validated copy. Location only if this integration allows it.
@@ -939,6 +948,10 @@ export function createRelay(options: RelayOptions) {
 
     // --- The signed-in account.
     const me = device.user_id ? store.user(device.user_id) : undefined;
+    {
+      const ctx = requestContext.getStore();
+      if (ctx && me) ctx.userRef = store.logs.userRef(me.id);
+    }
     if (path.startsWith(`${AGENT}/`)) {
       if (!options.agentEnabled) throw new HttpError(404, 'not_found', 'No encontrado');
       if (!me || device.space_id) throw new HttpError(403, 'forbidden', 'Agent requiere una cuenta personal');
@@ -1167,7 +1180,7 @@ export function createRelay(options: RelayOptions) {
     if (path === `${AUTH}/me` && method === 'GET') {
       return send(res, 200, { user: me ? publicUser(me) : null, accounts: store.userCount() > 0, twoFactorAvailable: !!options.secretKey, mail: !!options.sendMail });
     }
-    if (path.startsWith(`${AUTH}/account`) || path.startsWith(`${AUTH}/users`) || path === `${AUTH}/settings/shortcut` || path.startsWith(`${AUTH}/settings/ai`) || path.startsWith(`${AUTH}/promo-codes`) || path.startsWith(`${AUTH}/group-invites`) || path === `${AUTH}/server-status` || path.startsWith(`${AUTH}/billing`) || path === `${AUTH}/settings/signup` || path === `${AUTH}/settings/mail` || path.startsWith(`${AUTH}/feedback`)) {
+    if (path.startsWith(`${AUTH}/account`) || path.startsWith(`${AUTH}/users`) || path === `${AUTH}/settings/shortcut` || path.startsWith(`${AUTH}/settings/ai`) || path.startsWith(`${AUTH}/promo-codes`) || path.startsWith(`${AUTH}/group-invites`) || path === `${AUTH}/server-status` || path.startsWith(`${AUTH}/billing`) || path === `${AUTH}/settings/signup` || path === `${AUTH}/settings/mail` || path.startsWith(`${AUTH}/feedback`) || path.startsWith(`${AUTH}/logs`) || path === `${AUTH}/client-log`) {
       if (!me) throw new HttpError(403, 'forbidden', 'Este dispositivo no está asociado a una cuenta. Inicia sesión con tu correo.');
       if (path === `${AUTH}/account/password` && method === 'POST') {
         await accounts.changePassword(me, await readJson(req), at, device.id);
@@ -1189,6 +1202,21 @@ export function createRelay(options: RelayOptions) {
       // The guided tour was seen or skipped (on any device): it is not shown again on the others.
       if (path === `${AUTH}/account/tour-done` && method === 'POST') {
         if (!me.tour_done_at) store.updateUser(me.id, { tourDoneAt: at });
+        return send(res, 200, { ok: true });
+      }
+      // Errors the app itself hits (the PWA): any signed-in person may report them; small, rate limited and redacted.
+      if (path === `${AUTH}/client-log` && method === 'POST') {
+        if (!limiter.allow(`client-log:${me.id}`, 30, 600_000)) throw new HttpError(429, 'rate_limited', 'Demasiados reportes');
+        const b = clientLogBody.safeParse(await readJson(req));
+        if (!b.success) throw new HttpError(400, 'invalid_payload', 'Reporte inválido');
+        store.logs.record({
+          category: 'APPLICATION',
+          severity: b.data.kind === 'warning' ? 'WARN' : 'ERROR',
+          event: `client.${b.data.kind}`,
+          message: b.data.message,
+          context: { route: b.data.route ?? null, stack: b.data.stack ?? null, version: b.data.version ?? null, userAgent: (req.headers['user-agent'] ?? '').toString().slice(0, 160) },
+          userId: me.id,
+        });
         return send(res, 200, { ok: true });
       }
       // Siena+ with a promo code (at most 10 tries an hour per account: codes cannot be guessed).
@@ -1263,6 +1291,71 @@ export function createRelay(options: RelayOptions) {
       if (path === `${AUTH}/billing/portal` && method === 'POST') return send(res, 200, await payments.portal(me));
       // --- Administration: only admins, and never across the data itself (it stays encrypted per user).
       if (me.role !== 'ADMIN') throw new HttpError(403, 'forbidden', 'Solo un administrador puede hacer esto');
+      // --- Logs: only administrators read them (nobody else, not even their own lines).
+      if (path === `${AUTH}/logs` && method === 'GET') {
+        const q = url.searchParams;
+        const category = LOG_CATEGORIES.find((c) => c === q.get('category'));
+        const minSeverity = LOG_SEVERITIES.find((v) => v === q.get('severity'));
+        const limit = Number(q.get('limit') ?? 50);
+        const before = Number(q.get('before') ?? 0);
+        return send(res, 200, {
+          events: store.logs.query({
+            ...(category ? { category } : {}),
+            ...(minSeverity ? { minSeverity } : {}),
+            ...(q.get('since') ? { since: q.get('since')! } : {}),
+            ...(q.get('q') ? { q: q.get('q')!.slice(0, 80) } : {}),
+            ...(q.get('request') ? { requestId: q.get('request')!.slice(0, 64) } : {}),
+            ...(Number.isInteger(before) && before > 0 ? { beforeId: before } : {}),
+            limit: Number.isFinite(limit) ? limit : 50,
+          }),
+        });
+      }
+      if (path === `${AUTH}/logs/stats` && method === 'GET') return send(res, 200, { ...store.logs.stats(), labels: CATEGORY_LABELS });
+      if (path === `${AUTH}/logs/runs` && method === 'GET') return send(res, 200, { runs: store.logs.runs(30) });
+      if (path === `${AUTH}/logs/maintenance` && method === 'POST') {
+        if (!limiter.allow(`logs-maint:${me.id}`, 20, 3_600_000)) throw new HttpError(429, 'rate_limited', 'Demasiadas ejecuciones seguidas');
+        const b = z.object({ dryRun: z.boolean().default(true) }).safeParse(await readJson(req));
+        if (!b.success) throw new HttpError(400, 'invalid_payload', 'Solicitud inválida');
+        const result = store.logs.runMaintenance({ dryRun: b.data.dryRun, trigger: 'MANUAL', actorRef: store.logs.userRef(me.id) });
+        if (!b.data.dryRun) store.audit('LOGS_MAINTENANCE_RUN', at, { userId: me.id });
+        return send(res, 200, { ok: result.result !== 'ERROR', ...result });
+      }
+      if (path === `${AUTH}/logs/retention` && method === 'PUT') {
+        const b = z.object({ category: z.enum(LOG_CATEGORIES), days: z.number().int().min(1).max(3650) }).safeParse(await readJson(req));
+        if (!b.success) throw new HttpError(400, 'invalid_payload', 'Elige una categoría y entre 1 y 3650 días');
+        if (b.data.category === 'AUDIT') throw new HttpError(400, 'invalid_payload', 'La auditoría no tiene vencimiento automático.');
+        store.logs.setRetention(b.data.category, b.data.days);
+        store.audit('LOGS_RETENTION_CHANGED', at, { userId: me.id });
+        return send(res, 200, { ok: true, retention: store.logs.retention() });
+      }
+      if (path === `${AUTH}/logs/holds` && method === 'POST') {
+        const b = z.object({ category: z.enum(LOG_CATEGORIES).nullable(), from: z.string().datetime(), to: z.string().datetime(), reason: z.string().trim().min(3).max(200) }).safeParse(await readJson(req));
+        if (!b.success) throw new HttpError(400, 'invalid_payload', 'Indica el rango y el motivo');
+        try {
+          const id = store.logs.addHold({ ...b.data, actorRef: store.logs.userRef(me.id) });
+          store.audit('LOGS_HOLD_CREATED', at, { userId: me.id });
+          return send(res, 201, { ok: true, id });
+        } catch (error) {
+          throw new HttpError(400, 'invalid_payload', error instanceof Error ? error.message : 'Rango inválido');
+        }
+      }
+      const holdMatch = new RegExp(`^${AUTH}/logs/holds/(\\d{1,9})$`).exec(path);
+      if (holdMatch && method === 'DELETE') {
+        if (!store.logs.releaseHold(Number(holdMatch[1]))) throw new HttpError(404, 'not_found', 'Retención no encontrada');
+        store.audit('LOGS_HOLD_RELEASED', at, { userId: me.id });
+        return send(res, 200, { ok: true });
+      }
+      if (path === `${AUTH}/logs/export` && method === 'GET') {
+        const category = LOG_CATEGORIES.find((c) => c === url.searchParams.get('category'));
+        if (!category) throw new HttpError(400, 'invalid_payload', 'Elige una categoría');
+        store.audit('LOGS_EXPORTED', at, { userId: me.id });
+        return send(res, 200, { ok: true, category, events: store.logs.export(category, { limit: 5000 }) });
+      }
+      if (path === `${AUTH}/logs/audit-purge` && method === 'POST') {
+        const b = z.object({ olderThanDays: z.number().int().min(AUDIT_MIN_PURGE_DAYS).max(3650), confirm: z.literal('ELIMINAR AUDITORÍA') }).safeParse(await readJson(req));
+        if (!b.success) throw new HttpError(400, 'invalid_payload', `Solo auditoría de más de ${AUDIT_MIN_PURGE_DAYS} días y con la confirmación escrita.`);
+        return send(res, 200, { ok: true, deleted: store.logs.purgeAudit({ olderThanDays: b.data.olderThanDays, actorRef: store.logs.userRef(me.id) }) });
+      }
       // The sales dashboard: money in and out, recurring revenue, new and leaving customers. Only counts and names the
       // administrator already sees in Usuarios; nobody's finances.
       if (path === `${AUTH}/billing/sales` && method === 'GET') {
@@ -1425,6 +1518,7 @@ export function createRelay(options: RelayOptions) {
         } catch (error) {
           const failure = describeAiFailure(error, ai.modelId ?? 'desconocido');
           console.warn(`IA: la prueba falló (${failure.reason}).`);
+          store.logs.record({ category: 'AI_AGENT', severity: 'WARN', event: 'ai.test_failed', message: `Prueba de IA fallida: ${failure.reason}`, userId: me.id });
           return send(res, 200, { ok: false, ...failure });
         }
       }
@@ -1819,15 +1913,58 @@ export function createRelay(options: RelayOptions) {
     throw new HttpError(404, 'not_found', 'No encontrado');
   }
 
+  store.logs.setClock(now);
   return async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    try {
-      await route(req, res);
-    } catch (error) {
-      if (error instanceof HttpError || error instanceof AccountError || error instanceof PaymentError) return send(res, error.status, { ok: false, error: error.code, message: error.message });
-      // Sanitised: no stack traces, no payload echoes.
-      return send(res, 500, { ok: false, error: 'internal', message: 'Error interno' });
-    }
+    // Every request has a Request ID (the caller's, if it is a safe value) that the response and the logs share.
+    const ctx = newRequestContext({ requestId: headerOf(req, 'x-request-id'), correlationId: headerOf(req, 'x-correlation-id') });
+    res.setHeader('x-request-id', ctx.requestId);
+    const started = Date.now();
+    res.once('finish', () => logRequest(store, req, res, Date.now() - started));
+    return requestContext.run(ctx, async () => {
+      try {
+        await route(req, res);
+      } catch (error) {
+        if (error instanceof HttpError || error instanceof AccountError || error instanceof PaymentError) return send(res, error.status, { ok: false, error: error.code, message: error.message });
+        // The person sees a generic message; the administrator gets the cause (redacted) with this Request ID.
+        store.logs.record({ category: 'APPLICATION', severity: 'ERROR', event: 'http.unhandled', message: error instanceof Error ? `${error.name}: ${error.message}` : String(error), context: { method: req.method, path: normalizePath(req.url), stack: stackSummary(error) } });
+        return send(res, 500, { ok: false, error: 'internal', message: 'Error interno', requestId: ctx.requestId });
+      }
+    });
   };
+}
+
+const headerOf = (req: IncomingMessage, name: string): string | undefined => {
+  const v = req.headers[name];
+  return typeof v === 'string' ? v : undefined;
+};
+
+/** The path without its query and without anything that identifies a record or a secret. */
+export function normalizePath(url: string | undefined): string {
+  const path = (url ?? '').split('?')[0]!.slice(0, 200);
+  return path
+    .split('/')
+    .map((seg) => (/^(?:sst|sdk|sws|inv|spr|sui|pkc|ssu|sgi)_/.test(seg) || /^[0-9a-f]{8}-[0-9a-f-]{20,}$/i.test(seg) || /^\d{4,}$/.test(seg) || seg.length > 40 ? ':id' : seg))
+    .join('/');
+}
+
+/** What an administrator needs of the traffic: failures, denials, throttling, slow calls and every AI/agent call. */
+function logRequest(store: RelayStore, req: IncomingMessage, res: ServerResponse, durationMs: number): void {
+  const path = normalizePath(req.url);
+  if (!path.startsWith('/api/')) return;
+  const status = res.statusCode;
+  const base = { event: 'http.request', message: `${req.method} ${path} ${status}`, status, durationMs, context: { method: req.method, path } } as const;
+  const ai = path.startsWith(AGENT) || path.startsWith(AI);
+  if (ai) {
+    store.logs.record({ ...base, category: 'AI_AGENT', severity: status >= 500 ? 'ERROR' : status >= 400 && status !== 404 ? 'WARN' : 'INFO' });
+  } else if (status === 401 || status === 403) {
+    store.logs.record({ ...base, category: 'SECURITY', severity: 'WARN', event: 'http.access_denied' });
+  } else if (status === 429) {
+    store.logs.record({ ...base, category: 'SECURITY', severity: 'WARN', event: 'http.rate_limited' });
+  } else if (status >= 500) {
+    store.logs.record({ ...base, category: 'API', severity: 'ERROR' });
+  } else if (durationMs > 2000) {
+    store.logs.record({ ...base, category: 'API', severity: 'WARN', event: 'http.slow' });
+  }
 }
 
 function labelFor(amount: string, currency: string | null): string {
