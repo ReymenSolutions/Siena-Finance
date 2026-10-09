@@ -95,7 +95,7 @@ function Gate() {
   return (
     <LockGate>
       <StatusBar style={p.scheme === "dark" ? "light" : "dark"} />
-      <ToastProvider>
+      <ToastProvider aboveTabBar={showsTabBar(path) || Object.values(TAB_PATHS).includes(path)}>
         <AppRefreshProvider>
           <TourProvider>
           <View style={{ flex: 1 }}>

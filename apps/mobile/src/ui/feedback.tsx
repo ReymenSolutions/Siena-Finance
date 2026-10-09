@@ -14,7 +14,8 @@ interface ToastState {
 const ToastContext = createContext<(t: ToastState) => void>(() => {});
 
 /** Non-blocking confirmation with optional Undo (spec §155). */
-export function ToastProvider({ children }: { children: ReactNode }) {
+/** `aboveTabBar`: the bottom bar is on screen, so the message floats over it; otherwise it sits at the bottom edge. */
+export function ToastProvider({ children, aboveTabBar = true }: { children: ReactNode; aboveTabBar?: boolean }) {
   const [toast, setToast] = useState<ToastState | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const insets = useSafeAreaInsets();
@@ -35,7 +36,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             position: 'absolute',
             left: space.lg,
             right: space.lg,
-            bottom: insets.bottom + 96,
+            bottom: insets.bottom + (aboveTabBar ? 96 : 24),
             backgroundColor: p.scheme === 'dark' ? p.surface2 : '#1D2125',
             borderRadius: radius.md,
             padding: space.md,
