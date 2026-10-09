@@ -95,7 +95,10 @@ function Gate() {
           <Stack
             screenOptions={{
               headerShown: false,
-              cardStyle: { backgroundColor: p.bg },
+              // flex + overflow: on the web, when the stack fills the whole page (the PWA on iPhone) the JS
+              // stack would otherwise let each screen grow to its content and hand scrolling to <body>,
+              // which never scrolls here, so nothing below the fold could be reached.
+              cardStyle: { backgroundColor: p.bg, flex: 1, overflow: "hidden" },
               // Every screen glides in from the right and back out again; modals rise from the bottom.
               animation: "slide_from_right",
               gestureEnabled: true,
