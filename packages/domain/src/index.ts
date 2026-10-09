@@ -110,3 +110,10 @@ export * from './investments/intelligence/monitoring-schemas';
 export * from './investments/intelligence/monitoring-engine';
 
 export * from './agent/chat';
+export * from './investments/intelligence/advanced-schemas';
+export * from './investments/intelligence/historical-data';
+export * from './investments/intelligence/correlation-engine';
+export * from './investments/intelligence/scenario-engine';
+export * from './investments/intelligence/optimization-engine';
+export * from './investments/intelligence/outcome-engine';
+export * from './investments/intelligence/attribution-engine';
