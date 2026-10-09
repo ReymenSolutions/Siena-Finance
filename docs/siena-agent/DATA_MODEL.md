@@ -1,7 +1,7 @@
 # Siena Agent Data Model
 
 Last updated: 2026-10-08
-Status: Phases1–7 TESTED in development/testing. Local migrations1–19 retained; Phase7 adds relay DDL only, no local migration20 or production migration.
+Status: Phases1–8 TESTED in development/testing. Local migrations1–19 retained; Phases7–8 add relay DDL only, no local migration20 or production migration.
 
 ## Identity and portfolio
 No Portfolio table. Selection contains authorized workspace, explicit brokerage IDs and base currency. Relay owner user_id derives from session/device; local workspaceId/createdBy are not relay identity. Position stays derived by accountId + assetId/FIFO. Exact monetary values retain bigint/Fixed8 or decimal minor-unit strings; indicators use floats only for analysis.
@@ -98,3 +98,20 @@ agent_pending_actions: id PK, owner/conversation composite FK/cascade, status, e
 AgentRun schemaVersion7/kind CHAT_TURN extends the existing immutable encrypted agent_runs union, preserving v1–v6. conversationId/turnId/intent/contextVersion, bounded tool input/output hashes/state, domainRunRefs, provider/model/promptVersion, nullable tokens/cached/cost, validation/Risk overrides/final response/pending refs/error/cancel/time. No invented legacy portfolio/position/price fields. Conversation deletion/expiry does not remove the audit; account erasure removes owned chat/budgets and existing personal audit according to prior behavior.
 
 No local SQL migration20. Account-scoped KV cache retains at most10 contexts/100 messages each/20 action previews and bounded4000-character drafts; cached age90 days is not server retention authority. Dedicated APIs handle multi-device chat; generic financial syncv6 and backup arrays remain unchanged. Existing financial entities written by explicitly accepted actions retain their normal backup/sync/CAS policies. Additive DDL tests reopen a populated pre-chat relay database and preserve financial rows/cursor; restart tests preserve messages/action receipts/daily reservations.
+
+## Phase8 server-authoritative additive persistence
+
+| Table / contract | Contents and safeguards |
+|---|---|
+| advanced_nav / NavSnapshot v8 | owner, workspace, sorted BROKERAGE selection/base, valuation/capture times, ledger cursor, immutable PortfolioReport positions/quantities/cash/quote/FX/provenance, identities, flow classification, coverage, known subtotal vs nullable complete total, fingerprint; encrypted body and owner/selection/time index; UPDATE rejected |
+| agent_runs / AgentRun v8 | CORRELATION_RUN, SCENARIO_RUN, OPTIMIZATION_RUN, ATTRIBUTION_SNAPSHOT, OUTCOME_EVALUATION, COUNTERFACTUAL_RUN, ADVANCED_EXPLANATION; decisionAsOf/evaluationAsOf, engine version, input fingerprint/snapshot, output, refs, quality, confidence:null; deterministic calls=[]; explicit explanation max1 call |
+| advanced_execution_events | ProposalExecutionLink LINK/UNLINK, owner/proposal/recorded transaction, linked positive quantity, record version/fingerprint, confirming owner/time, previous event; immutable event receipt; partial/multiple links cannot exceed recorded quantity across proposals |
+| advanced_run_index / advanced_index_cursor | metadata history indexes, bounded resumable v1–v8 decoding; source audit is unchanged; legacy role/latency gaps remain unknown |
+| advanced_ai_claims / server_settings | durable explanation deduplication/cache and rolling owner reservations, including unknown failed attempts |
+| advanced_nav_jobs | encrypted authorized selection, explicit enabled state, due time, fenced token/expiry and last error; no generic financial/Monitoring queue |
+
+Scenario/Optimization/Attribution/RecommendationOutcome are immutable v8 run kinds, not duplicated editable local tables. ProposalExecutionLink requires ACCEPTED intention plus explicit confirmation and server validation of original account/asset/action/time, current quantity/version and scope. A client confirmation UUID makes retries idempotent; differing intent conflicts. UNLINK appends a correction referencing the original event even after the recorded trade changes. Changed/deleted executions display STALE_RECORD rather than retaining a false certified outcome. No automatic matching, proposal creation, ledger writes or broker certification.
+
+New call metadata records actual operation/provider/model or null, FAST/REASONING role, prompt, bounded start/end, token/cost/latency or null and validation. Deterministic runs have no fake model. V1–v7 unions stay readable. Existing proposal statuses are retained; an expired pending intention can be displayed as derived EXPIRED without mutating history.
+
+Local migrations remain1–19, financial backup/syncv1–v6 unchanged. Advanced NAV/results/link receipts/jobs are relay-owned operational/audit state, outside portable editable backups and generic account_rows sync. Reopening populated relay DBs initializes additive tables/indexes; no financial migration, destructive downgrade or production migration run. No automatic audit truncation; account erasure is the explicit existing removal path. Historical reads currently require retained active authorized brokerage references; archived/deleted selection browsing is not added.

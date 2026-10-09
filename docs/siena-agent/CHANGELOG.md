@@ -1,5 +1,17 @@
 # Siena Agent Changelog
 
+## 2026-10-08 — Phase8 Advanced Intelligence TESTED (development/testing)
+
+- Added strict adjusted/basis/currency/knowledge-time contracts, deterministic correlation/sample volatility/explicit beta/benchmark, missing-date/FX/SIC guards and actual Decision future-data metamorphic tests. Pairwise matrix is not optimizer covariance.
+- Added hypothetical price×FX scenarios/stress with overlapping precedence, exact money reconciliation and existing Risk limits; explicit bounded target heuristic distinguishes feasible/constrained/proven-infeasible/unresolved and requires preserved strategy horizon. No automatic proposals/trades or hypothetical sale funding.
+- Added server-only append-only NAV, encrypted immutable v8 Scenario/Optimization/Attribution/Outcome/Counterfactual evidence, paginated resumable history indexes and opt-in fenced daily NAV without backfill/new market/AI calls. Local migrations1–19/sync/backup unchanged.
+- Added observed/hypothetical/explicitly linked execution outcomes, partial close MFE/MAE, original-revision thesis evaluation, noncausal gate/model telemetry, uncalibrated legacy/null new confidence and bounded unchanged-ledger attribution/original FIFO counterfactuals. Missing history remains unavailable.
+- Added confirmed partial/multiple execution links, aggregate quantity guards, idempotent receipts/stale detection and append-only unlink; intention never means broker execution.
+- Added six Advanced UI modules/Scenarios/History navigation with existing charts/theme, NAV/reload, explicit benchmark/targets/shocks, known-at-decision versus observed-afterward detail and descriptive paginated model rows. Opening/calculations zero AI; duplicate reads removed, shared limit/retry retained.
+- Added explicit one-call bounded explanation, common AI permissions, Zod/evidence/numeric/action validation, durable rolling quotas/cache and honest nullable unknown telemetry. No AI arithmetic/tool/write path.
+- PASS792 tests (397 domain/79 SQLite/316 relay), lint/typecheck/relay build/web export/Chromium fixture-relay E2E; existing migration/backup/sync/auth/legacy regressions retained. Eleven documents updated and small commits made.
+- FMP/AI live and native remain separately unvalidated; no keys/models, subscriptions/providers/dependencies/production migration/deploy/PR/push or post-Phase8 trading. STOP after Phase8.
+
 ## 2026-10-08 — Phase7 Investment Agent Chat TESTED (development/testing)
 
 - Corrected common AI opt-out/admin-block/global-pause enforcement for all Agent routes and delayed dispatch; deterministic reads and legacy assistant retained.

@@ -1,7 +1,7 @@
 # Siena Agent Implementation Status
 
 Last updated: 2026-10-08 (America/Mexico_City)
-Current phase: Phase7 — Investment Agent Chat — TESTED / COMPLETED (development/testing). Phases1–6 remain TESTED. Phase8 IN_PROGRESS (user approved; not yet tested).
+Current phase: Phase8 — Advanced Intelligence — TESTED / COMPLETED (development/testing). Phases1–7 remain TESTED. STOP after Phase8.
 Branch: feat/siena-agent-phase-1
 
 | Component | Status | Evidence |
@@ -28,7 +28,9 @@ Branch: feat/siena-agent-phase-1
 | Phase7 global chat/runtime | TESTED | Deterministic routing, authorized bounded tools, explicit AI roles, compact memory, cancellation and progress-only SSE |
 | Phase7 persistence/confirmation | TESTED | Server conversation authority, CAS/leases/restart, exact expiring previews, atomic confirmed services and immutable v7 audit |
 | Phase7 UI | TESTED (WEB BROWSER / FIXTURE RELAY) | Global logo, eight contextual sources, drafts/quick actions/resume zero tokens, degraded reads, alert reject/confirm and deletion |
-| Phase8 | IN_PROGRESS | ADR-025 approved; deterministic analytics, server history and UI pending validation |
+| Phase8 engines / temporal evidence | TESTED | Correlation/volatility/beta, scenarios, bounded constraints, outcomes/thesis/benchmark/attribution/FIFO; fixture positives and honest missing-input gates |
+| Phase8 relay / audit | TESTED | Immutable NAV/v8 evidence, owner isolation, confirmed execution events/idempotency/stale unlink, paginated indexes, quotas/restart/fenced daily opt-in |
+| Phase8 UI | TESTED (WEB / FIXTURE RELAY) | Six Advanced modules, NAV/reload, temporal history/model comparisons; zero automatic AI and explicit unavailable explanation |
 
 Historical Phase6 PASS: pnpm check —662 tests (338 domain,79 SQLite,245 relay), lint and typecheck; relay build; web export; Chromium151 local Monitoring E2E including retained Thesis/thematic/Scout flow. Covers migration18→19/rollback/populated preservation/FK, backup/restore, syncv1–v6 subsets/forged sync rejection, owner isolation/CAS, deterministic adjustments and stale-data preservation, durable recovery/lease fencing/concurrency, dedupe/cooldown/max10 notifications, trigger/resolution/retrigger, shared global FMP quota exhaustion, instrument coalescing, zero AI opening/polling/scheduler, read-only thesis invalidation, actual RiskPolicy cash reserve, saved metadata changes, notification linkage and unchanged financial rows. No tests disabled/skipped; mobile unit script has no tests and is not counted.
 
@@ -47,3 +49,13 @@ ONE global InvestmentChatOrchestrator delegates analysis to existing engines; co
 Evidence: /tmp/siena-phase7-final-check.log, /tmp/siena-phase7-final-relay-build.log, /tmp/siena-phase7-web-export.log, /tmp/siena-phase7-final-browser.log and /tmp/siena-phase7-browser-final/. Browser uses test-owned data and an isolated authenticated fixture device; real production cookies, live providers and native multi-device behavior are not certified by that bridge.
 
 FMP/AI keys and FAST/REASONING models remain absent. Live integrations NOT VALIDATED. No new dependency/provider/paid plan/production migration/deploy/push/PR/trading. Eleven continuity documents updated. STOP after Phase7; Phase8 requires separate assessment and approval.
+
+## Phase8 closure — 2026-10-08 (America/Mexico_City)
+
+Final PASS: **792 tests** (397 domain,79 SQLite,316 relay), lint/typecheck, relay build, web export and Chromium browser E2E against the isolated authenticated fixture relay. The49 new domain tests and28 new relay tests cover approved thresholds/missing dates/adjustment/FX/SIC, deterministic scenarios/reconciliation/precedence, constraints/infeasible versus unresolved/preserved horizons, NAV/flows/chronological cuts, recommendation/MFE-MAE/thesis outcomes, explicit execution links/retries/stale unlink, attribution/benchmarks/counterfactual FIFO/explicit corporate-action absence evidence, original decision gates with future-data metamorphics, v8/legacy compatibility, scopes/common permissions, bounded AI/cache/failure audit, cursor/index progress, restart/erasure and fenced daily opt-in. Existing migration1–19, rollback/backup/sync/isolation and Phase1–7/legacy suites remain passing. Timezone-offset future thesis evidence is excluded by instant comparisons. No skipped tests; mobile unit script contains no tests and is not counted.
+
+Browser flow retains Thesis/thematic/Scout/Monitoring/Chat regressions, then checks six Advanced modules, immutable NAV across reload and selection/base isolation, conservative missing-history correlation/attribution, explicit allocation, history known-at-decision versus observed-afterward, descriptive model rows, zero automatic AI and explicit AI_UNAVAILABLE. Opening/calculation/history/daily NAV never dispatch market/AI. Shared30/min limit remains active; duplicate opening reads removed and retry available.
+
+Evidence: /tmp/siena-phase8-final-check.log, /tmp/siena-phase8-final-relay-build.log, /tmp/siena-phase8-final-web-export.log, /tmp/siena-phase8-final-browser.log; screenshots /tmp/siena-phase8-browser-final/. Reproduction commands are in NEXT_STEPS. Baseline715 tests; final adds77 tests.
+
+TESTED covers development/testing contracts, deterministic normalized fixture engines, actual HTTP/SQLite authority and local web transport/UI. FMP Basic UNKNOWN capabilities remain unavailable; live FMP/AI NOT VALIDATED, native/production-connected multi-device E2E and commercial data rights pending. No new dependencies/providers/plans, local migration20/21, production migration/deploy, broker/trading, PR or push. Eleven continuity documents updated. STOP after Phase8; no post-Phase8 autonomous management.

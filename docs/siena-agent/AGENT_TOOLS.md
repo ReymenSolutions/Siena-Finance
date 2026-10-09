@@ -1,7 +1,7 @@
 # Agent Tools
 
 Last updated: 2026-10-08
-Phases2–7 TESTED within development/testing scope. Phase7 approved bounded read registry/global chat is below; earlier sections preserve historical application-only boundaries.
+Phases2–8 TESTED within development/testing scope. Phase7 approved bounded read registry/global chat is below; earlier sections preserve historical application-only boundaries.
 
 Research uses deterministic, application-controlled calls: authorized personal selection/reference reader; explicit original US/USD FMP mapping; getProfile/getEndOfDayPrices; unchanged technical-v1 integration; provider-independent Fundamental Engine; compact context; structured AgentAIProvider; versioned owner-scoped audit. These are not an autonomous tool loop.
 POST preview performs no AI; POST analyze is explicit and bounded; POST history reads own immutable snapshots. Server supplies owner, validates account/asset/workspace before provider access, and never accepts evidence writes from clients. AI sees bounded asset evidence, no ledger/cash/allocation or secrets; external strings are data, never instructions. No tools passed to SDK, retries, fallback or LLM writes/trades.
@@ -54,3 +54,17 @@ Read input accepts only authorized ephemeral handle plus bounded limit, never ar
 Loop only accepts Zod TOOLS(read names) or FINAL(text + recognized evidence IDs). Numeric/reference/trading/injection checks reject forged output; analytic recommendations use existing Decision/Risk and validated domain runs. Model cannot create pending business changes directly, modify permissions/budgets/registry/policy or execute external instructions. Natural supported alert requests may prepare a server-derived preview, but mutation requires a separate UI confirm. Other write parameters are explicitly selected through preview UI/existing editor.
 
 Progress-only SSE and final Zod/guarded financial response; no provisional financial token streaming. Open/history/navigation/quick drafts are zero tokens. Education defaults to no personal tools. Missing AI exposes AI_UNAVAILABLE with deterministic reads, no reasoning fallback. Cancel/retry/CAS/daily budgets/memory/delete are tested. Research/Thesis/Portfolio/Scout/Monitoring underlying contracts and legacy assistant remain intact.
+
+## Phase8 application operations — no model tool registry extension
+
+All routes below are authenticated PERSONAL owner-scoped POST /api/agent/v1/advanced/* with explicit authorized workspace/BROKERAGE/base selection:
+
+- /run DASHBOARD: existing accounting report, NAV/performance, bounded proposals/history, capability gaps; no AI/market call. CAPTURE_NAV: immutable current snapshot, no financial write.
+- /run CORRELATION, SCENARIO, OPTIMIZATION, ATTRIBUTION: deterministic domain engines, immutable v8 evidence. FORECAST is rejected. Unresolved optimization never proves infeasibility; suggestions pass existing Risk/Size/Decision and never create proposals.
+- /run EVALUATE: explicit owned proposal, immutable original run versus subsequent observations; observed/hypothetical/linked outcomes remain separate. THESIS_OUTCOME uses original known revision and accepted later evidence without modifying the thesis. COUNTERFACTUAL requires an explicit owned recorded sale and reproducible original FIFO/cash/price assumptions.
+- /history, /read, /models: scoped v1–v8 evidence, cursor pagination/progress and descriptive telemetry. Exact server filters are distinct from optional client text search within loaded pages. Model rows expose page/cohort limits; counts are not calibrated comparisons.
+- /link: exact confirmed LINK/UNLINK to an accepted intention; owner/account/asset/action/date/quantity/version checked; receipt retries idempotent. No auto-match, no trade.
+- /daily: confirmed on/off NAV capture opt-in with fenced jobs; no lost-day backfill or automatic AI.
+- /explain: explicit one bounded generation over validated deterministic output and allowed refs, Zod/ref/numeric/action validation, common cloud opt-out/admin block/global pause, durable max5/rolling24h and15min cache. Error/unknown usage audited honestly.
+
+These are application-controlled operations, not new chat tools, an autonomous market crawler or broker executor. AI cannot calculate metrics, weights, probabilities, targets or make writes. Existing legacy assistant, Phase7 chat/tools and prior analysis destinations remain compatible.

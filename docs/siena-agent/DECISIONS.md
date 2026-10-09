@@ -219,7 +219,7 @@ Central openSienaAgent supports eight entry sources; initialPrompt stays draft. 
 ## ADR-025 — Phase 8 deterministic Advanced Intelligence
 
 Date: 2026-10-08
-Status: USER APPROVED; implementation IN_PROGRESS
+Status: USER APPROVED; implemented and TESTED (development/testing)
 
 Approved methodology: correlation/beta minimum60 aligned returns, preferred252, rolling60; volatility minimum20 sample standard deviation; explicit benchmark/frequency/annualization/PRICE_RETURN or TOTAL_RETURN. UNKNOWN adjustments, missing FX/NAV/benchmark/corporate context never certify compatible metrics. No interpolation, zero-filled gaps or future inputs. DecisionAsOf and evaluationAsOf are separate; metamorphic future-data tests mandatory. SIC economic grouping requires verified identity and never merges local/original/converted price series.
 
@@ -228,3 +228,17 @@ Scenarios/stress are HYPOTHETICAL, multiplicative price×FX with explicit overla
 Server-authoritative append-only NAV (on-demand first; daily opt-in only if implemented), v8 Advanced evidence, outcomes and explicit confirmed ProposalExecutionLink/events. Local migrations remain1–19 unless a real portable-config requirement arises; no reserved21. Historical NAV never backfilled with today's ledger/prices. Outcomes separate observed asset, hypothetical recommendation and linked recorded execution; ACCEPTED != execution; close MFE/MAE PARTIAL. Thesis outcomes reference original revisions.
 
 Confidence stays null; legacy REPORTED_UNCALIBRATED. Future >=200 independent evaluable outcomes plus adequate bins does not automatically enable calibration. Model comparisons descriptive, per-call telemetry additive and legacy gaps explicit; no chat/domain double counting. AI only explains deterministic validated reports through explicit bounded action and common permissions/durable limits. No new providers/plans/premium probes/brokers/dependencies/autonomous management. PERSONAL owner/explicit accounts retained. All eleven continuity documents and full validation required before TESTED closure.
+
+## ADR-026 — Phase8 bounded history, execution and recovery details
+
+Date: 2026-10-08
+Status: IMPLEMENTED / TESTED; technical consequences of ADR-025, no provider/methodology decision reopened
+
+- Original immutable run/revision is decision context. Current mutable ledger is never substituted for missing legacy strategy horizon, price, target, policy or thesis history. Outcome-adjusted reference normalization is observed-afterward only. Exact calendar endpoints leave holidays/missing mature dates unavailable; immature horizons pending. Compatible targets are mandatory before target/invalidation crossing calculations.
+- Allocation receives contemporaneous stored strategy/horizon. Unspecified targets are frozen; current UI edits one target and API accepts bounded multiple targets. FX shocks are foreign-quote-to-analysis-base changes; USD/MXN preset requires explicit MXN base, never silently converts a USD-base scenario.
+- NAV capture and lease completion share one transaction, preventing an obsolete worker committing after opt-out/reclaim. No automatic backfill. Duplicate/reversed valuation cuts cannot certify performance.
+- Explicit execution confirmation IDs provide idempotent receipts. Quantity aggregation spans proposals; unlink appends the historical correction even when the recorded transaction became stale. Accepted is intention, not trade; partial linked FIFO/native currency P&L is not broker-certified performance.
+- Server history pages100, index rebuild200 with explicit progress and cursor-based continuation. Additional exact filters scan bounded decoded server pages; an empty filtered page is not end-of-history when next exists. Model comparisons disclose current page/max500 proposal references per run and deduplicated recommendation maturity, not independent/calibrated outcomes. Unknown legacy role/model/latency stays null.
+- Attribution deliberately bounded to unchanged-ledger/matched-position NAV intervals; external-flow TWR lacks boundary valuations. Counterfactual reproduces only an explicit same-currency no-later-operations branch using existing FIFO and actual terminal quote plus dated explicit absence-of-corporate-actions evidence; adjusted prices alone never prove no splits/dividends. Missing inputs/later cash effects yield UNAVAILABLE. Temporal cuts compare parsed instants, including timezone offsets. This follows approved historical honesty, not fabricated full accounting or forecasts.
+- All Advanced persistence is relay authority outside local editable backup/sync; migrations remain1–19. Immutable audit is retained independently of chat and removed by existing account erasure. No generic Monitoring queue, provider, dependency or local migration added.
+- Confidence:null; >=200 real independent evaluable outcomes and sufficient bins is a future prerequisite only. No calibration implemented; fixtures not empirical evidence.
