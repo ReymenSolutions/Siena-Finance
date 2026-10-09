@@ -9,7 +9,7 @@ import { parseSmtpUrl, smtpMailer } from './mailer';
 import { ClaudeAi } from './ai';
 import { monthKey } from './ai-quota';
 import { marketFromEnv } from './market';
-import { researchFromEnv, portfolioFromEnv, thesisFromEnv, thesisBudgetFromEnv, scoutFromEnv, monitoringFromEnv } from './agent/research-config';
+import { researchFromEnv, portfolioFromEnv, thesisFromEnv, thesisBudgetFromEnv, scoutFromEnv, monitoringFromEnv, chatFromEnv } from './agent/research-config';
 import { RelayStore } from './store';
 import { hashPassword, isPasswordHash } from './web-auth';
 
@@ -180,6 +180,7 @@ const scout = scoutFromEnv(process.env,store,research);
 const thesis = thesisFromEnv(process.env, store, research);
 const portfolio = portfolioFromEnv(process.env, store, research);
 const handle = createRelay({
+  chat: chatFromEnv(process.env,store,research),
   agentEnabled: process.env.SIENA_AGENT_ENABLED === '1',
   ...(research ? { research } : {}),
   ...(portfolio ? { portfolio } : {}),
