@@ -392,3 +392,22 @@ docker exec siena-relay node -e 'for (const k of ["SIENA_AGENT_ENABLED","SIENA_A
 ```
 
 En iOS/PWA: cerrar y volver a abrir Siena, comprobar el servidor configurado, entrar en la sesión vigente, sincronizar las cuentas personales, y reintentar las tres pantallas. La app nativa requiere un build o actualización OTA compatible que incluya las correcciones de UI; actualizar el VPS solo cambia relay/web. No activar ninguna integración live sin validarla por separado.
+
+
+### Scout, tesis, monitoreo y configuración de IA
+
+El bloque mínimo Research/Portfolio/Chat/Advanced no activa los demás módulos. Para habilitarlos explícitamente, agrega o actualiza en el `.env` existente (sin duplicados):
+
+```ini
+SIENA_AGENT_SCOUT_MODE=production
+SIENA_AGENT_THESIS_MODE=production
+SIENA_AGENT_MONITORING_MODE=production
+```
+
+Conserva la clave de cifrado y las demás variables. Monitoring mantiene las activaciones de usuario/regla; no implica AI automática. Aplica con el script existente `./deploy/siena/update.sh`, que reconstruye web y relay.
+
+Para IA, configura de forma segura `SIENA_AGENT_AI_KEY` y `SIENA_AGENT_AI_MODEL`; `SIENA_AGENT_REASONING_MODEL` es un override opcional y `SIENA_AGENT_FAST_MODEL` debe configurarse explícitamente para las tareas FAST del chat. No hay herencia desde el asistente legacy. No sustituyas modelos por nombres no verificados, no muestres claves en logs/comandos compartidos y conserva el consentimiento IA en la nube de cada cuenta.
+
+Salud `ok` y probes sin credenciales `401` JSON prueban enrutamiento y auth gates, no una sesión del iPhone ni IA live. Para Ask Siena, reintenta recuperar conversación y revisa el error autenticado/Request ID antes de asumir falta de key o conectividad.
+
+Research y Opportunities permiten registrar candidatas sin compras desde el catálogo local. El registro declara bolsa/ticker/moneda originales, sin precios ni provider mapping verificado; sync es necesario antes de usar relay. Selecciona MANUAL/KNOWN_ASSETS; HOLDINGS corresponde a posiciones. Global discovery permanece NO DISPONIBLE por falta de proveedor y licencia adecuados. Mantén market mode off; FMP Basic no se habilita para producción ni por activar Scout.

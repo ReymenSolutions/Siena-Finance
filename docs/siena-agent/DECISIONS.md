@@ -254,3 +254,15 @@ Decision: reuse the existing proxy, relay, credentials, orchestrators and stores
 This supersedes only historical blanket production rejection of Agent module factories in earlier phase notes. It does not supersede development-only FMP Basic, licensing restrictions, explicit AI actions/confirmations, personal workspace scope, account isolation, risk/decision rules, or phase closure scope. No commercial provider selected or live certification granted. A proxy404 must not erase cached history; replace cache only after server opening succeeds.
 
 Reconciled with main4be70f2 before final validation: preserve personal scope re-homing by authenticated owner (AGENTS.md §1), existing centralized logging/Request IDs and quick-account/contingency migrations. Report sanitized Agent failures through existing diag/reportClientError, with no recursive reporting for log endpoint failures.
+
+
+## ADR-028 — Research candidates independent of holdings; global discovery gated
+
+Date: 2026-10-09. User requested both manual candidates without purchases and discovery beyond the owned portfolio.
+
+Reuse InvestmentService.upsertAsset, the existing asset catalog, audit, backup and sync. Add a shared personal-workspace registration form to Research and Opportunities. Require original ticker/listing/currency; ISIN is optional. Provider mappings and account holdings remain empty; user-declared identity is not provider-verified financial evidence. Reject an already registered matching listing (including unresolved legacy matches) without rewriting it. Original listings with different market/currency retain separate stable assetIds. SIC is not accepted as an original exchange.
+
+Global discovery is requested but BLOCKED, not implemented or tested: no approved SaaS-licensed discovery provider exists in this deployment. Keep FMP Basic development-only and market mode off in production. Show explicit unavailable state rather than a simulated scan, fabricated ranking or provider purchase. No new providers, dependencies, migrations, broker integration or automatic AI.
+
+
+Reconciliation with main d1e9d86: preserve existing watchlist/stock pages, chart/study/export/navigation changes and migrations. Research/Opportunities link to the existing /watchlist. WatchItem currently stores symbol/currency/targets without original exchange or assetId: do not infer a registered asset or SIC underlying from ticker alone, or duplicate its list/service. Candidate entry registers the explicit catalog identity only; no automatic watchlist conversion or alert target generation.

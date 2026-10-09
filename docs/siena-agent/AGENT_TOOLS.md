@@ -74,3 +74,8 @@ These are application-controlled operations, not new chat tools, an autonomous m
 Opening routes: Agent POST /api/agent/v1/chat/open (or chat/read); Scenarios POST /api/agent/v1/advanced/run operation=DASHBOARD; Research POST /api/agent/v1/research/preview. All already existed in backend. Retry uses these same authenticated routes, consumes zero AI tokens and does not execute a turn/analyze/explain. Explicit turn and mutation confirmation contracts remain unchanged. Global/module disabled config returns authenticated503 with agent_disabled/agent_module_disabled; session401, permission403, missing/cross-owner resource404, conflict409 and quota429 stay distinct. Native JSON and web SSE retain optional error codes and sanitized diagnostics. Production module opt-ins do not grant provider capabilities or automatically execute tools.
 
 HTTP failures retain validated x-request-id for correlation with existing AI_AGENT request logs. Browser diagnostics/reporting reuse diag/reportClientError; production proxy misses can be reported without leaking request payloads or credentials.
+
+
+## 2026-10-09 — Candidate registration boundaries
+
+Manual candidate registration is an explicit local user action through the existing InvestmentService, not a chat tool or autonomous market scan. It creates no trade, proposal, price or verified provider mapping. Research/Scout continue requiring authorized synced assets and explicit brokerage selection. Global discovery is unavailable; no tool or endpoint claims to scan the market. Existing Agent model key/roles and account cloud consent remain independent of module activation.
