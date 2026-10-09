@@ -27,7 +27,7 @@ export class OpportunityScoutOrchestrator{
  async action(raw:unknown,mode:'screen'|'analyze'|'enrich',signal?:AbortSignal):Promise<ScoutReport>{
   const input=scoutActionSchema.parse(raw);const source=new PersonalAccountDataSource(this.store,this.owner,this.cipher.open);for(const id of input.request.assetIds)source.validateSelection(input.request.selection,id);
   const key=`scout.request.${this.owner}.${input.idempotencyKey}`,fingerprint=hash({request:input.request,mode,runId:input.runId??null});const pending=inflight.get(this.store)??new Map<string,Promise<ScoutReport>>();inflight.set(this.store,pending);const existing=this.store.setting(key);if(pending.has(key)){if(!existing||JSON.parse(this.cipher.open(existing)).fingerprint!==fingerprint)throw new DomainError('CONFLICT','Idempotency key reused');return pending.get(key)!;}if(existing){const value=JSON.parse(this.cipher.open(existing));if(value.fingerprint!==fingerprint)throw new DomainError('CONFLICT','Idempotency key reused');if(value.runId)return this.read(value.runId,input.request).validatedOutput;throw new DomainError('CONFLICT','Scout action already claimed; refresh history, no duplicate dispatch');}
-  
+
   const work=this.execute(input,mode,key,fingerprint,signal);pending.set(key,work);try{return await work;}finally{pending.delete(key);}
  }
  private async execute(input:z.infer<typeof scoutActionSchema>,mode:'screen'|'analyze'|'enrich',key:string,fingerprint:string,signal?:AbortSignal){
