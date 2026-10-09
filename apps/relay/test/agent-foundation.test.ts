@@ -101,6 +101,6 @@ describe('Agent Foundation evidence', () => {
   });
   it('keeps the feature disabled by default', async () => {
     const { call } = await setup(false);
-    expect((await call('/api/agent/v1/proposals')).status).toBe(404);
+    expect((await call('/api/agent/v1/proposals')).status).toBe(503);
   });
 });

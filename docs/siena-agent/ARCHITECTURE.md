@@ -1,6 +1,6 @@
 # Siena Agent Architecture
 
-Last updated: 2026-10-08
+Last updated: 2026-10-09
 
 ## Existing architecture reused
 TypeScript/Zod domain with AccessContext and workspace-scoped repositories; SQLite native (expo-sqlite) and web (sql.js + IndexedDB); Expo Router/SessionProvider/usePalette/Animated unchanged. Node HTTP/node:sqlite relay owns authenticated personal account_rows, sessions/devices and encrypted evidence. Shared spaces remain E2E and outside Intelligence v1. No new database runtime, Redis, queue, vector DB or dependencies.
@@ -112,3 +112,11 @@ AdvancedStore uses the same relay node:sqlite connection/cipher with owner-scope
 AdvancedScheduler is a dedicated opt-in NAV job table, not Monitoring as a generic queue. It reuses SQLite lease/idempotency patterns (120s lease, fenced atomic capture/completion, batch20, timer60s, failure retry1h, next capture24h). It captures current evidence only; downtime is not backfilled. No scheduled AI, market dispatch, automatic horizon/thesis reevaluation or trading.
 
 Advanced/Scenarios/Recommendation History reuse Expo Router, session/useData, primitives, palette and existing BarList/LineChart. Opening, deterministic actions, history and model comparisons consume zero AI. Responses/results/history/model pages are tagged to their request selection; stale previous-selection content is hidden and confirmation drafts reset after scope reload. Opening reuses dashboard history instead of duplicate reads; recovery can retry under the retained30/min Agent limit. One explicit explanation uses compact validated output, approved refs, a30s local bound, existing reasoning provider,7k input/5k context/1.2k output ceilings, persisted max5 attempts/rolling24h and15min fingerprint cache/deduplication. Unknown model/usage/cost stays null. No model tools or writes.
+
+## 2026-10-09 — Availability reconciliation (ADR-027)
+
+Earlier development-only runtime notes are historical. Modules now accept a separate explicit production mode without enabling commercial market data. nginx /api/agent/ forwards through the existing relay snippet with body/rate/timeout limits and SSE buffering disabled. Compose passes allowlisted module modes and server-only AI settings, and update.sh uses the documented env file. Existing authenticated account_rows, server encryption, authorization, tool registry, evidence and schedulers are reused. Scheduler jobs still require existing per-user opt-ins. Production Agent fails startup without SIENA_SECRET_KEY.
+
+The same RelayError identity/status remains exported by shortcuts-relay; optional server error code is retained. A pure display classifier distinguishes connection, timeout/cancel, expired session, permissions, disabled modules, missing resource/route, rate limits and outages in Spanish. Logs retain sanitized known module/action, status/code only (no host, identifiers, bodies or credentials). Three screens use the existing transport and local data; retry never runs AI. Research keeps no-provider and unresolved original-identity gaps separate from relay failure. Cache survives proxy404. No new data model or service.
+
+Latest main reconciliation retained inPersonalScope owner-based multi-device authorization, migrations20–21 and centralized store.logs/Request IDs. Client failures reuse existing diag + reportClientError best-effort redacted reporting; native keeps existing console diagnostics. No parallel logger or HTTP/auth service was added.

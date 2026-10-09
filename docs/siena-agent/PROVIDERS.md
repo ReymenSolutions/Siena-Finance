@@ -1,6 +1,6 @@
 # Siena Agent Providers
 
-Actualizado: 2026-10-08 (America/Mexico_City)
+Actualizado: 2026-10-09 (America/Mexico_City)
 Estado: FMP Basic seleccionado únicamente para desarrollo/testing (ADR-010). Provider comercial PENDING_APPROVAL; ningún plan contratado. Adapter de evaluación implementado y probado con mocks; sin validación live.
 
 ## Presupuesto y prioridades aprobados
@@ -215,3 +215,9 @@ Historical calculations require declared PRICE_RETURN/SPLIT_ADJUSTED or TOTAL_RE
 Advanced explanation reuses the existing Anthropic Agent provider/reasoning model only, via explicit user action. SIENA_AGENT_ADVANCED_MODE=development + SIENA_AGENT_ENABLED=1 enable the optional feature; production mode refuses the development factory. Opening and all financial arithmetic are zero AI. Key/model absence returns AI_UNAVAILABLE without blocking deterministic reports. No retry or additional provider/tool call.
 
 At Phase8 validation, FMP_API_KEY/actual configured alias SIENA_MARKET_FMP_KEY and SIENA_AGENT_AI_KEY/MODEL/FAST_MODEL/REASONING_MODEL are absent; no authenticated market/AI request was performed. Live FMP/AI NOT VALIDATED; fixtures certify tests only. Existing 250/day evaluation cap/caching/rate limits and commercial target$100/hard ceiling$150 remain unchanged. Retention/cache/display/redistribution/exchange rights remain UNVERIFIED; server snapshots do not confer SaaS licensing.
+
+## 2026-10-09 — Production module availability is not provider enablement
+
+ADR-027 supersedes the blanket production factory refusal in historical phase notes. SIENA_AGENT_*_MODE=production explicitly enables relay functionality only; SIENA_AGENT_ENABLED must also be1. FMP Basic remains development/testing-only and is still rejected by developmentMarketFromEnv in production, even with a key. Its env vars are not passed in VPS Compose. No premium capability, provider, entitlement, market price or mock fallback was added.
+
+Absent approved provider/mapping leaves Research profile/EOD unavailable; missing adjusted OHLCV prevents indicators, and missing fundamentals/news/estimates remain explicit. Original instrument mapping must be verified independently of ticker/local SIC representation. Optional Agent AI key/model are passed only to relay, independently of legacy ClaudeAi. Blank reasoning model uses explicitly selected Agent model; blank FAST remains unavailable. Keys absent in this workspace: live FMP/AI validation still NOT RUN. Public VPS smoke could not reach the domain due environment proxy403; no response attributed to FMP or auth without evidence.

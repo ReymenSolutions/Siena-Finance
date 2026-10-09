@@ -36,7 +36,13 @@ const newDevice = async () => {
   devices.push(p);
   p.on('pageerror', (e) => errors.push(e.message));
   // 4xx answers the app handles (e.g. a reused invitation) are logged by the browser, not app errors.
-  p.on('console', (m) => m.type() === 'error' && !/status of 4\d\d/.test(m.text()) && errors.push(m.text()));
+  p.on('console', (m) => {
+    if (m.type() !== 'error' || /status of 4\d\d/.test(m.text())) return;
+    const status = Number(/status of (5\d\d)/.exec(m.text())?.[1]);
+    // Availability flows deliberately inject HTTP failures only on the Agent API.
+    if (flow.expectedAgentHttpFailures?.includes(status) && new URL(m.location().url || base).pathname.startsWith('/api/agent/v1/')) return;
+    errors.push(m.text());
+  });
   p.on('console', (m) => m.type() === 'warning' && m.text().startsWith('[siena]') && warnings.push(m.text()));
   if (process.env.E2E_DEBUG) p.on('console', (m) => console.log(`[${m.type()}]`, m.text()));
   return p;

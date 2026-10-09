@@ -1,6 +1,6 @@
 # Next Steps
 
-Last updated: 2026-10-08 (America/Mexico_City)
+Last updated: 2026-10-09 (America/Mexico_City)
 Branch: feat/siena-agent-phase-1
 Current phase: Phase8 — Advanced Intelligence TESTED / COMPLETED (development/testing). STOP after Phase8.
 
@@ -74,3 +74,14 @@ History pages100 and index rebuild200 expose next/progress. Continue filtered cu
 Next permissible checks, once separately authorized/configured: minimal original-US profile+EOD FMP smoke; explicit bounded live reasoning smoke; native/connected multi-device E2E; provider commercial retention/display/redistribution evidence. No live certification from fixtures. Further historical FX/corporate-action/flow inputs, archived-selection history UX, exchange calendar conventions, changed-ledger attribution or calibration need separately scoped work/approval. Preserve confidence:null, legacy uncalibrated label and >=200 real independent-outcome future gate.
 
 STOP: Phase8 complete. No broker, execution, autonomous trading/management, new provider/paid plan or post-Phase8 work.
+
+## 2026-10-09 — Apply and verify the availability fix
+
+1. Integrate fix/agent-relay-availability, then use deploy/siena/README.md “Siena Agent: resolver rutas y disponibilidad”. Preserve the existing deploy/siena/.env and SIENA_SECRET_KEY; reconcile any legacy root env/shell values before update.sh uses the explicit file.
+2. Set SIENA_AGENT_ENABLED=1 plus RESEARCH/PORTFOLIO/CHAT/ADVANCED_MODE=production in that file as needed. Keep market mode off. Other modules opt in individually; do not assume development flags enable production.
+3. Run update.sh to rebuild web+relay together; nginx -t; healthz; the three unauthenticated route probes must reach relay401 JSON, not nginx404 HTML. Never put session/device secrets in shared commands or logs.
+4. In the updated iOS/PWA client, reauthenticate if needed, sync selected PERSONAL BROKERAGE accounts, and test Agent cached history/draft/retry, Scenarios dashboard/scenario, Research local profile/identity and honest financial gaps. Native UI changes need a compatible build/OTA; updating VPS alone is insufficient for a native binary.
+5. Resolve IONQ's original listing/currency/provider mapping with verified evidence, retaining SIC venue distinctions. This is independent of the relay404. No inferred ticker mapping or relaxed technical contracts.
+6. FMP Basic live smoke remains development-only when a key exists. Agent AI live validation requires explicit key/model and paid action approval as applicable; neither was present or called here. An approved commercially licensed market provider remains necessary for SaaS financial display. Public URL could not be reached from this workspace (CONNECT proxy403), so VPS and native validation are pending.
+
+Reproduce new checks: pnpm check; relay build; mobile web:export; existing loopback browser bridge followed by e2e/run.mjs e2e/agent-availability.mjs. The availability flow includes prior phase regressions plus deliberate HTTP failures and recovery; no production mocks.

@@ -1,3 +1,6 @@
+import { reportClientError } from './client-log';
+import { diag } from './diag';
+import { RelayError, relayFailureDetails, relayHttpError } from './relay-error';
 import { agentWorkspaceBody, localAgentWorkspaceResponse } from './agent-workspace';
 import type { AccessContext, ImportResult, ShortcutIntegration, SienaServices } from '@siena/domain';
 import { isDomainError } from '@siena/domain';
@@ -63,14 +66,7 @@ export interface RemoteUser {
 
 export const accountRef = (u: RemoteUser): AccountRef => ({ id: u.id, key: u.legacy ? null : u.id, email: u.email, name: u.name });
 
-export class RelayError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
+export { RelayError } from './relay-error';
 
 /**
  * On the web build the credential is an HttpOnly session cookie set by the
@@ -82,9 +78,10 @@ let webSession: Promise<boolean | null> | null = null;
 /** No credential to use: offline on the web (the session is still there), or really not connected. */
 export function notConnected(): RelayError {
   if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.onLine === false) {
-    return new RelayError(0, 'Sin conexión a Internet. Tu sesión sigue abierta; vuelve a intentarlo cuando tengas señal.');
+    return new RelayError(0, 'Sin conexión a Internet. Tu sesión sigue abierta; vuelve a intentarlo cuando tengas señal.', 'offline');
   }
-  return new RelayError(401, 'Este dispositivo aún no está conectado al servidor de Siena');
+  if (Platform.OS === 'web') return new RelayError(401, 'Tu sesión expiró. Vuelve a iniciar sesión en Siena.', 'session_expired');
+  return new RelayError(401, 'Este dispositivo aún no está conectado al servidor de Siena', 'device_not_connected');
 }
 const WEB_CREDENTIALS = (): DeviceCredentials => ({ relayUrl: window.location.origin, deviceId: 'web', deviceSecret: '' });
 const isCookie = (c: DeviceCredentials) => c.deviceSecret === '';
@@ -147,6 +144,17 @@ export function normalizeRelayUrl(input: string): string {
   return url;
 }
 
+/** Existing client log/diag pipeline; only sanitized metadata, never financial payloads. */
+function diagnoseRelayFailure(url: string, status: number, code?: string, requestId?: string): void {
+  const details = relayFailureDetails(url, status, code, requestId);
+  console.warn('[relay] request failure', details);
+  if (details.service === 'agent' && code !== 'cancelled') {
+    const message = JSON.stringify(details);
+    diag('Agent relay failure', message);
+    reportClientError('warning', message, `/api/agent/v1/${details.route}`);
+  }
+}
+
 async function request<T>(url: string, init: RequestInit & { auth?: string; timeoutMs?: number } = {}): Promise<T> {
   const { auth, timeoutMs = 30_000, ...rest } = init;
   // No call may hang forever (a dead network would otherwise block sync or a form).
@@ -168,14 +176,20 @@ async function request<T>(url: string, init: RequestInit & { auth?: string; time
       },
     });
   } catch {
-    throw new RelayError(0, controller.signal.aborted ? 'El servidor de Siena tardó demasiado en responder. Intenta de nuevo.' : 'No pudimos conectar con el servidor de Siena. Revisa tu conexión y la dirección.');
+    const code = rest.signal?.aborted ? 'cancelled' : controller.signal.aborted ? 'timeout' : 'offline';
+    diagnoseRelayFailure(url, 0, code);
+    throw new RelayError(0, controller.signal.aborted ? 'El servidor de Siena tardó demasiado en responder. Intenta de nuevo.' : 'No pudimos conectar con el servidor de Siena. Revisa tu conexión y la dirección.', code);
   } finally {
     clearTimeout(timer);
     rest.signal?.removeEventListener('abort', callerAbort);
   }
-  const body = (await res.json().catch(() => ({}))) as { message?: string };
+  const body = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
   if (res.status === 401 && Platform.OS === 'web') webSession = null;
-  if (!res.ok) throw new RelayError(res.status, body.message ?? `Error ${res.status}`);
+  if (!res.ok) {
+    const error = relayHttpError(res.status, body, res.headers.get('x-request-id'));
+    diagnoseRelayFailure(url, error.status, error.code, error.requestId);
+    throw error;
+  }
   return body as T;
 }
 
@@ -559,8 +573,18 @@ export async function agentProgressTurn<T>(body: unknown, signal: AbortSignal, p
     method: 'POST', signal, ...auth,
     headers: { ...auth.headers, ...(auth.auth ? { authorization: auth.auth } : {}), 'content-type': 'application/json', accept: 'text/event-stream' },
     body: JSON.stringify(agentWorkspaceBody(body)),
+  }).catch(() => {
+    const code = signal.aborted ? 'cancelled' : 'offline';
+    diagnoseRelayFailure(`${creds.relayUrl}/api/agent/v1/chat/turn`, 0, code);
+    throw new RelayError(0, 'No se pudo completar la conexión con Siena', code);
   });
-  if (!res.ok) throw new RelayError(res.status, (await res.json().catch(() => ({})) as { message?: string }).message ?? 'No se pudo iniciar la consulta');
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({})) as { message?: string; error?: string };
+    const error = relayHttpError(res.status, body, res.headers.get('x-request-id'));
+    diagnoseRelayFailure(`${creds.relayUrl}/api/agent/v1/chat/turn`, error.status, error.code, error.requestId);
+    if (res.status === 401) webSession = null;
+    throw error;
+  }
   const reader = res.body?.getReader(), decoder = new TextDecoder();
   let buffer = '', total = 0, final: T | undefined;
   function consume() {

@@ -1,6 +1,6 @@
 # Agent Tools
 
-Last updated: 2026-10-08
+Last updated: 2026-10-09
 Phases2–8 TESTED within development/testing scope. Phase7 approved bounded read registry/global chat is below; earlier sections preserve historical application-only boundaries.
 
 Research uses deterministic, application-controlled calls: authorized personal selection/reference reader; explicit original US/USD FMP mapping; getProfile/getEndOfDayPrices; unchanged technical-v1 integration; provider-independent Fundamental Engine; compact context; structured AgentAIProvider; versioned owner-scoped audit. These are not an autonomous tool loop.
@@ -68,3 +68,9 @@ All routes below are authenticated PERSONAL owner-scoped POST /api/agent/v1/adva
 - /explain: explicit one bounded generation over validated deterministic output and allowed refs, Zod/ref/numeric/action validation, common cloud opt-out/admin block/global pause, durable max5/rolling24h and15min cache. Error/unknown usage audited honestly.
 
 These are application-controlled operations, not new chat tools, an autonomous market crawler or broker executor. AI cannot calculate metrics, weights, probabilities, targets or make writes. Existing legacy assistant, Phase7 chat/tools and prior analysis destinations remain compatible.
+
+## 2026-10-09 — Transport and availability contracts
+
+Opening routes: Agent POST /api/agent/v1/chat/open (or chat/read); Scenarios POST /api/agent/v1/advanced/run operation=DASHBOARD; Research POST /api/agent/v1/research/preview. All already existed in backend. Retry uses these same authenticated routes, consumes zero AI tokens and does not execute a turn/analyze/explain. Explicit turn and mutation confirmation contracts remain unchanged. Global/module disabled config returns authenticated503 with agent_disabled/agent_module_disabled; session401, permission403, missing/cross-owner resource404, conflict409 and quota429 stay distinct. Native JSON and web SSE retain optional error codes and sanitized diagnostics. Production module opt-ins do not grant provider capabilities or automatically execute tools.
+
+HTTP failures retain validated x-request-id for correlation with existing AI_AGENT request logs. Browser diagnostics/reporting reuse diag/reportClientError; production proxy misses can be reported without leaking request payloads or credentials.

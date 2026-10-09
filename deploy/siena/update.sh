@@ -13,7 +13,7 @@ cd "$(dirname "$0")/../.."
 ENV_FILE=deploy/siena/.env
 [ -f "$ENV_FILE" ] || { echo "Falta $ENV_FILE (cópialo de deploy/siena/.env.example)." >&2; exit 1; }
 
-set -- -f deploy/siena/docker-compose.yml
+set -- --env-file "$ENV_FILE" -f deploy/siena/docker-compose.yml
 if grep -Eq '^SIENA_DOMAIN=.+' "$ENV_FILE"; then
   set -- "$@" -f deploy/siena/docker-compose.nginx-proxy.yml
 fi

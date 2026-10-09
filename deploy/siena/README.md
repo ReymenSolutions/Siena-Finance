@@ -19,7 +19,7 @@ En el panel donde administras `reymen.mx`, crea un registro:
 ```sh
 git clone https://github.com/ReymenSolutions/Siena-Finance.git /opt/siena
 cd /opt/siena
-git checkout claude/trusting-davinci-j35r40   # o main cuando se fusione
+git checkout main
 cp deploy/siena/.env.example deploy/siena/.env
 chmod 600 deploy/siena/.env
 ```
@@ -47,14 +47,14 @@ El `.env` nunca entra a git (`.gitignore`) ni a las imágenes Docker (`.dockerig
 Requiere Docker con el plugin Compose.
 
 ```sh
-docker compose -f deploy/siena/docker-compose.yml up -d --build
+docker compose --env-file deploy/siena/.env -f deploy/siena/docker-compose.yml up -d --build
 curl -s http://127.0.0.1:8090/healthz          # debe responder: ok
 ```
 
 **Servidor nuevo: crea tu cuenta de administrador** (la contraseña se escribe sin eco y no queda en el historial; mínimo 12 caracteres):
 
 ```sh
-read -rs P && printf "%s" "$P" | docker compose -f deploy/siena/docker-compose.yml run --rm -T relay node relay.mjs create-user tu@correo.com "Tu nombre" --admin; unset P
+read -rs P && printf "%s" "$P" | docker compose --env-file deploy/siena/.env -f deploy/siena/docker-compose.yml run --rm -T relay node relay.mjs create-user tu@correo.com "Tu nombre" --admin; unset P
 ```
 
 Después, en la app: **Configuración → Mi cuenta → Usuarios → Invitar a alguien**. Cada persona recibe un enlace (por correo o el que tú compartas) para elegir su nombre y contraseña.
@@ -64,10 +64,10 @@ Solo `siena-web` publica un puerto, y solo en `127.0.0.1:8090`: nada queda expue
 Si Docker Hub responde `429 Too Many Requests`, usa los mirrors:
 
 ```sh
-docker compose -f deploy/siena/docker-compose.yml build \
+docker compose --env-file deploy/siena/.env -f deploy/siena/docker-compose.yml build \
   --build-arg NODE_IMAGE=mirror.gcr.io/library/node:22-bookworm-slim \
   --build-arg NGINX_IMAGE=mirror.gcr.io/nginxinc/nginx-unprivileged:1.27-alpine
-docker compose -f deploy/siena/docker-compose.yml up -d
+docker compose --env-file deploy/siena/.env -f deploy/siena/docker-compose.yml up -d
 ```
 
 ## 4. Publicar `https://siena.reymen.mx`
@@ -186,7 +186,7 @@ El proxy publica cada contenedor que tenga `VIRTUAL_HOST` y saca el certificado 
 4. Arranca Siena con los dos archivos (en adelante, úsalos siempre juntos):
 
    ```sh
-   docker compose -f deploy/siena/docker-compose.yml -f deploy/siena/docker-compose.nginx-proxy.yml up -d --build
+   docker compose --env-file deploy/siena/.env -f deploy/siena/docker-compose.yml -f deploy/siena/docker-compose.nginx-proxy.yml up -d --build
    ```
 
    En uno o dos minutos acme-companion obtiene el certificado. Revisa con `docker logs acme-companion --tail 30` y abre `https://siena.tu-dominio`.
@@ -347,3 +347,48 @@ El script hace `git pull` y `docker compose … up -d --build`, agrega `docker-c
 - **Otro proxy delante:** `/api/data/` recibe envíos de hasta 12 MB (el nginx de `siena-web` permite 13 MB); si tu proxy limita el cuerpo, súbelo para esa ruta.
 - **Claves de Anthropic o Finnhub:** rótalas en su consola, actualiza `.env` y reinicia.
 - **Token de un Atajo:** en la app, Integraciones → Regenerar token (el anterior deja de servir al instante).
+
+## Siena Agent: resolver rutas y disponibilidad (2026-10-09)
+
+Las pantallas usan el mismo relay de la sesión/dispositivo: Agent abre `POST /api/agent/v1/chat/open` y recupera `chat/read`; Scenarios abre `POST /api/agent/v1/advanced/run` con `operation=DASHBOARD`; Asset Research abre `POST /api/agent/v1/research/preview`. Ninguna apertura consume tokens de IA. Las rutas ya estaban registradas en el relay, pero faltaba `location /api/agent/` en el nginx del contenedor web. El `location /api/` genérico devolvía 404 antes de autenticar. Además Compose no pasaba los modos de módulos y `update.sh` no le pasaba el archivo `.env` documentado.
+
+El despliegue corregido conserva los módulos apagados por defecto. Para habilitar exclusivamente los módulos de las tres pantallas y sus dependencias, edita **el archivo existente** `deploy/siena/.env`:
+
+```dotenv
+SIENA_AGENT_ENABLED=1
+SIENA_AGENT_RESEARCH_MODE=production
+SIENA_AGENT_PORTFOLIO_MODE=production
+SIENA_AGENT_CHAT_MODE=production
+SIENA_AGENT_ADVANCED_MODE=production
+SIENA_AGENT_MARKET_MODE=off
+```
+
+`production` es un opt-in distinto de `development`: el segundo sigue sin habilitar módulos en un relay de producción. Los demás módulos pueden habilitarse individualmente con su `SIENA_AGENT_*_MODE=production`; no se activan implícitamente. Monitoring y captura diaria siguen requiriendo los opt-ins de usuario existentes. **Conserva SIENA_SECRET_KEY sin cambiarla**; Agent requiere esa clave en producción para cifrar evidencia e historial. No regenerarla ni copiar otro `.env` encima del existente. Si anteriormente exportabas variables en la shell o usabas un `.env` en la raíz, reconcilia primero los valores con `deploy/siena/.env`, especialmente esa clave.
+
+La IA es opcional: `SIENA_AGENT_AI_KEY` y `SIENA_AGENT_AI_MODEL` son independientes de `ANTHROPIC_API_KEY` y del asistente legacy. `SIENA_AGENT_REASONING_MODEL` puede quedar vacío para utilizar el modelo Agent explícito; FAST vacío sigue sin fallback a reasoning. No incluir claves en comandos, logs o frontend. La ausencia de IA deja disponible el contexto local y los cálculos deterministas.
+
+**FMP Basic sigue limitado a desarrollo/testing y no se pasa al contenedor de producción.** Habilitar módulos no concede licencia comercial ni habilita datos financieros faltantes. Research exige identidad original y mapping verificado; ticker local o SIC no bastan. Sin proveedor habilitado, profile/EOD siguen no disponibles. Sin OHLCV ajustado suficiente, no se calculan indicadores; fundamentales/news/estimates ausentes tampoco se inventan.
+
+Después de integrar estas correcciones en la rama desplegada:
+
+```sh
+cd /opt/siena
+git switch main
+./deploy/siena/update.sh
+docker exec siena-web nginx -t
+curl -fsS https://siena.reymen.mx/healthz
+for route in chat/open advanced/run research/preview; do
+  curl -sS -i -X POST "https://siena.reymen.mx/api/agent/v1/$route" \
+    -H 'Content-Type: application/json' --data '{}'
+done
+```
+
+Sin sesión ni credencial, las tres rutas deben responder **401 JSON del relay**, no 404 HTML de nginx. Eso verifica enrutamiento y autenticación, no la ejecución autenticada ni las integraciones FMP/AI. Un 503 JSON `agent_disabled` o `agent_module_disabled` con sesión indica configuración apagada; un 404 de recurso personal conserva aislamiento. Si hay 502/504, revisar salud/conectividad del contenedor relay. El script ya usa `--env-file deploy/siena/.env` y añade el override nginx-proxy cuando corresponde, reconstruyendo web y relay juntos sin borrar el volumen.
+
+Comprobar flags sin imprimir claves:
+
+```sh
+docker exec siena-relay node -e 'for (const k of ["SIENA_AGENT_ENABLED","SIENA_AGENT_RESEARCH_MODE","SIENA_AGENT_PORTFOLIO_MODE","SIENA_AGENT_CHAT_MODE","SIENA_AGENT_ADVANCED_MODE"]) console.log(k + "=" + (process.env[k] || "off"))'
+```
+
+En iOS/PWA: cerrar y volver a abrir Siena, comprobar el servidor configurado, entrar en la sesión vigente, sincronizar las cuentas personales, y reintentar las tres pantallas. La app nativa requiere un build o actualización OTA compatible que incluya las correcciones de UI; actualizar el VPS solo cambia relay/web. No activar ninguna integración live sin validarla por separado.

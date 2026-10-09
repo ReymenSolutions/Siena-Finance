@@ -144,8 +144,8 @@ describe('Research evaluation', () => {
     expect(new AgentEvidenceRepository(s.store, 'bob', s.cipher).listProposals()).toEqual([]);
   });
   it('Research stays disabled without explicit evaluation mode', async () => {
-    const s = await setup({ research: false }); expect((await s.call('preview')).status).toBe(404);
-    const off = await setup({ enabled: false }); expect((await off.call('analyze')).status).toBe(404);
+    const s = await setup({ research: false }); expect((await s.call('preview')).status).toBe(503);
+    const off = await setup({ enabled: false }); expect((await off.call('analyze')).status).toBe(503);
   });
   it('immutable evidence cannot acquire a fake price/portfolio snapshot', async () => {
     const s = await setup(); const r = await s.agent.research(s.selection, s.assetId, true);

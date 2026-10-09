@@ -1,7 +1,7 @@
 # Siena Agent Data Model
 
-Last updated: 2026-10-08
-Status: Phases1–8 TESTED in development/testing. Local migrations1–19 retained; Phases7–8 add relay DDL only, no local migration20 or production migration.
+Last updated: 2026-10-09
+Status: Phases1–8 TESTED in development/testing. Historical Agent migrations1–19 retained; Phases7–8 add relay DDL only. Current main also includes quick-account/contingency migrations20–21; this fix preserves them and adds no migration.
 
 ## Identity and portfolio
 No Portfolio table. Selection contains authorized workspace, explicit brokerage IDs and base currency. Relay owner user_id derives from session/device; local workspaceId/createdBy are not relay identity. Position stays derived by accountId + assetId/FIFO. Exact monetary values retain bigint/Fixed8 or decimal minor-unit strings; indicators use floats only for analysis.
@@ -115,3 +115,7 @@ Scenario/Optimization/Attribution/RecommendationOutcome are immutable v8 run kin
 New call metadata records actual operation/provider/model or null, FAST/REASONING role, prompt, bounded start/end, token/cost/latency or null and validation. Deterministic runs have no fake model. V1–v7 unions stay readable. Existing proposal statuses are retained; an expired pending intention can be displayed as derived EXPIRED without mutating history.
 
 Local migrations remain1–19, financial backup/syncv1–v6 unchanged. Advanced NAV/results/link receipts/jobs are relay-owned operational/audit state, outside portable editable backups and generic account_rows sync. Reopening populated relay DBs initializes additive tables/indexes; no financial migration, destructive downgrade or production migration run. No automatic audit truncation; account erasure is the explicit existing removal path. Historical reads currently require retained active authorized brokerage references; archived/deleted selection browsing is not added.
+
+## 2026-10-09 — Relay availability fix
+
+No database model, migration, schema version, sync envelope or backup format changed. Existing financial rows/versions, thesis history and Agent audit remain intact. Contract payloads and consumers were reviewed: paths match; only disabled-feature HTTP errors change from ambiguous404 to503 with explicit codes. Authorization/not-found resource404 remains intact. Local tests retain migration compatibility, immutable evidence, backup/sync and owner/account isolation.

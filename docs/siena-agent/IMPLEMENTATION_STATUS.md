@@ -1,8 +1,8 @@
 # Siena Agent Implementation Status
 
-Last updated: 2026-10-08 (America/Mexico_City)
+Last updated: 2026-10-09 (America/Mexico_City)
 Current phase: Phase8 — Advanced Intelligence — TESTED / COMPLETED (development/testing). Phases1–7 remain TESTED. STOP after Phase8.
-Branch: feat/siena-agent-phase-1
+Branch: main (fix developed on fix/agent-relay-availability)
 
 | Component | Status | Evidence |
 |---|---|---|
@@ -59,3 +59,11 @@ Browser flow retains Thesis/thematic/Scout/Monitoring/Chat regressions, then che
 Evidence: /tmp/siena-phase8-final-check.log, /tmp/siena-phase8-final-relay-build.log, /tmp/siena-phase8-final-web-export.log, /tmp/siena-phase8-final-browser.log; screenshots /tmp/siena-phase8-browser-final/. Reproduction commands are in NEXT_STEPS. Baseline715 tests; final adds77 tests.
 
 TESTED covers development/testing contracts, deterministic normalized fixture engines, actual HTTP/SQLite authority and local web transport/UI. FMP Basic UNKNOWN capabilities remain unavailable; live FMP/AI NOT VALIDATED, native/production-connected multi-device E2E and commercial data rights pending. No new dependencies/providers/plans, local migration20/21, production migration/deploy, broker/trading, PR or push. Eleven continuity documents updated. STOP after Phase8; no post-Phase8 autonomous management.
+
+## 2026-10-09 — Post-Phase8: relay availability correction
+
+Phases1–8 remain TESTED in development/testing; no new phase or provider. Agent/Scenarios/Research deployment and error-recovery fix is TESTED locally (including production-mode configuration), **not validated on the VPS or native iOS**. See deployment README for exact opt-ins and update commands. Branch: main (fix developed on fix/agent-relay-availability); reconciled with main 4be70f2 (existing multi-device personal sync, logs and migrations20–21 retained).
+
+Evidence: pnpm check (852 tests:403 domain/79 SQLite/370 relay), lint/typecheck; relay build; web export and iOS JS/Hermes export (no signed native binary/runtime); real loopback HTTP authentication/owner/account/shared isolation and opening contracts; real nginx1.27 proxy test (three Agent paths/payloads reach a test-only HTTP upstream returning401, unknown API still404; real relay authentication verified separately); Compose rendered config and update-wrapper base/override tests. Browser availability flow includes all previous Thesis/Scout/Monitoring/Chat/Advanced flows, cache/draft preservation, injected404/401/503/502 and actual relay recovery, zero automatic AI. Temporary logs: /tmp/siena-404-{check,relay-build,web-export,proxy,e2e}.log; screenshots:/tmp/siena-404-e2e. E2E injected errors are test-only and filtered only on their declared Agent paths/statuses.
+
+FMP and Agent AI keys absent here: no live calls made; provider certification remains pending. Public domain checks blocked by this environment's CONNECT proxy403 before reaching the VPS, even after granting network permissions. No production response or deployment state inferred.

@@ -102,3 +102,16 @@ Triggers: `log_events` **no se puede actualizar** (solo escritura) y las líneas
 - La tabla legada `audit` no se rota (es pequeña y otras funciones la leen).
 - Particionamiento de PostgreSQL: diseñado, no implementado (§3).
 - Alertas push/correo por errores graves: no incluidas.
+
+
+## 2026-10-09 — Diagnóstico de disponibilidad Agent
+
+Las solicitudes Agent conservan los logs AI_AGENT existentes y x-request-id. El cliente
+retiene status/error code y un Request ID validado, y reutiliza diag + reportClientError
+para fallos manejados (incluidos 404 del proxy) en PWA; native conserva el diagnóstico
+de consola existente. Solo se registra módulo/acción conocidos, status/código y
+referencia segura: sin host, parámetros, cuerpos, identificadores financieros ni secrets.
+Los fallos al enviar client-log no se vuelven a reportar (sin recursión); se conservan
+el best-effort, deduplicación y límites del reporter actual. La UI usa mensajes españoles
+sin HTTP crudo, distingue sesión/permisos/deshabilitación/caída y ofrece reintento
+sin ejecutar IA. Administración → Registros permite correlacionar el Request ID.
