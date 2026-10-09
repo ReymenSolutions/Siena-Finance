@@ -1,14 +1,18 @@
+import { DomainError } from '../../shared/errors';
 import { optimizationConfigSchema } from './advanced-schemas';
+import type { InvestmentPositionStrategy } from './model';
 import type { PortfolioReport } from './portfolio-schemas';
 import { evaluatePortfolioRisk } from './risk-engine';
 import { decidePortfolio } from './decision-engine';
 /** Bounded coordinate heuristic; no expected returns, solver or claim of global optimum. */
-export function optimizeAllocation(report:PortfolioReport,raw:unknown,evidenceIds:readonly string[]=[]){
- const config=optimizationConfigSchema.parse(raw),keys=new Set<string>();for(const t of config.targets){const k=`${t.accountId}:${t.assetId}`;if(keys.has(k)||!report.positions.some(p=>p.accountId===t.accountId&&p.assetId===t.assetId))throw new Error('Duplicate/foreign optimization target');keys.add(k);}
+export function optimizeAllocation(report:PortfolioReport,raw:unknown,evidenceIds:readonly string[]=[],strategies:readonly InvestmentPositionStrategy[]=[]){
+ const config=optimizationConfigSchema.parse(raw),keys=new Set<string>();for(const t of config.targets){const k=`${t.accountId}:${t.assetId}`;if(keys.has(k)||!report.positions.some(p=>p.accountId===t.accountId&&p.assetId===t.assetId))throw new DomainError('VALIDATION_FAILED','Duplicate/foreign optimization target');keys.add(k);}
  const total=report.analytics.totalValueMinor===null?null:BigInt(report.analytics.totalValueMinor),reasons:string[]=[];
  const empty=(state:'UNAVAILABLE'|'NO_FEASIBLE_SOLUTION',why:string[])=>({engineVersion:'allocation-v1',state,confidence:null,allocations:[],suggestions:[],iterations:0,reasons:why,method:'BOUNDED_TARGET_HEURISTIC',optimality:'NOT_CLAIMED'});
  if(total===null||total<=0n||report.analytics.cashMinor===null)return empty('UNAVAILABLE',['COMPLETE_POSITIVE_NAV_REQUIRED']);
  if(report.positions.filter(p=>p.quantity!=='0').some(p=>!p.sector||p.riskLevel==='UNCLASSIFIED')||config.targets.some(t=>{const p=report.positions.find(p=>p.assetId===t.assetId&&p.accountId===t.accountId)!;return !p.strategyId||!p.sector||p.riskLevel==='UNCLASSIFIED';}))return empty('UNAVAILABLE',['CLASSIFICATION_STRATEGY_REQUIRED']);
+ const strategyContexts=config.targets.map(t=>{const p=report.positions.find(p=>p.assetId===t.assetId&&p.accountId===t.accountId)!;return strategies.find(s=>s.id===p.strategyId&&s.assetId===t.assetId&&s.accountId===t.accountId&&s.workspaceId===report.selection.workspaceId&&s.updatedAt<=report.createdAt&&s.deletedAt===null)??null;});
+ if(strategyContexts.some(s=>!s?.timeHorizon))return empty('UNAVAILABLE',['CONTEMPORANEOUS_STRATEGY_HORIZON_REQUIRED']);
  const reserve=report.policy.reserve.kind==='PERCENTAGE'?report.policy.reserve.minCashReserveBps:report.policy.reserve.currency===report.selection.baseCurrency?Number((BigInt(report.policy.reserve.amountMinor)*10000n+total-1n)/total):null;
  if(reserve===null)return empty('UNAVAILABLE',['RESERVE_CURRENCY_UNAVAILABLE']);
  if(config.targets.some(t=>t.minBps>t.maxBps)||config.targets.reduce((s,t)=>s+t.minBps,0)+reserve>10000)return empty('NO_FEASIBLE_SOLUTION',['VERIFIED_MINIMUM_OR_RESERVE_CONTRADICTION']);
@@ -27,5 +31,5 @@ export function optimizeAllocation(report:PortfolioReport,raw:unknown,evidenceId
  const decision=decidePortfolio(candidate,actual,['portfolio:summary',...evidenceIds]);
  const allocations=positions.map((p,i)=>({assetId:p.assetId,accountId:p.accountId,currentBps:current[i],targetBps:settings[i]?.targetBps??current[i],feasibleBps:weights[i],deltaBps:weights[i]!-current[i]!,strategy:p.strategy,strategyId:p.strategyId,desiredAdjustmentMinor:(total*BigInt(weights[i]!-current[i]!)/10000n).toString()}));
  if(settings.some((t,i)=>t&&weights[i]!==t.targetBps))reasons.push('TARGETS_CONSTRAINED_BY_LIMITS_TURNOVER_OR_PENALTY');
- return {engineVersion:'allocation-v1',state:reasons.length?'CONSTRAINED':'FEASIBLE',confidence:null,allocations,suggestions:[...decision.positionRecommendations,...decision.blockedActions.filter(b=>!decision.positionRecommendations.some(p=>p.assetId===b.assetId&&p.accountId===b.accountId))],iterations,reasons,method:'BOUNDED_TARGET_HEURISTIC',optimality:'NOT_CLAIMED',constraintsTriggered:decision.riskOverrides,turnoverBps:weights.reduce((s,v,i)=>s+Math.abs(v-current[i]!),0),cashBps:10000-weights.reduce((s,v)=>s+v,0)};
+ return {engineVersion:'allocation-v1',state:reasons.length?'CONSTRAINED':'FEASIBLE',confidence:null,allocations,strategyContexts:strategyContexts.map(s=>({id:s!.id,strategy:s!.strategy,timeHorizon:s!.timeHorizon,knownAt:s!.updatedAt})),suggestions:[...decision.positionRecommendations,...decision.blockedActions.filter(b=>!decision.positionRecommendations.some(p=>p.assetId===b.assetId&&p.accountId===b.accountId))],iterations,reasons,method:'BOUNDED_TARGET_HEURISTIC',optimality:'NOT_CLAIMED',constraintsTriggered:decision.riskOverrides,turnoverBps:weights.reduce((s,v,i)=>s+Math.abs(v-current[i]!),0),cashBps:10000-weights.reduce((s,v)=>s+v,0)};
 }
