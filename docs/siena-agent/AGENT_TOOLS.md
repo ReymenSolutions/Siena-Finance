@@ -1,11 +1,11 @@
 # Agent Tools
 
 Last updated: 2026-10-08
-Phases2–6 application primitives TESTED within development/testing scope; model-callable tools/registry/chat NOT_STARTED.
+Phases2–7 TESTED within development/testing scope. Phase7 approved bounded read registry/global chat is below; earlier sections preserve historical application-only boundaries.
 
 Research uses deterministic, application-controlled calls: authorized personal selection/reference reader; explicit original US/USD FMP mapping; getProfile/getEndOfDayPrices; unchanged technical-v1 integration; provider-independent Fundamental Engine; compact context; structured AgentAIProvider; versioned owner-scoped audit. These are not an autonomous tool loop.
 POST preview performs no AI; POST analyze is explicit and bounded; POST history reads own immutable snapshots. Server supplies owner, validates account/asset/workspace before provider access, and never accepts evidence writes from clients. AI sees bounded asset evidence, no ledger/cash/allocation or secrets; external strings are data, never instructions. No tools passed to SDK, retries, fallback or LLM writes/trades.
-Future registry remains deferred: getPortfolio/getPosition/getAllocation/getNews/searchOpportunities/createProposal/createAlert/createPlan. Portfolio functions below are application-controlled, not model-callable tools; manual Scout is covered below, while chat/global launcher require separate authorization; Phase6 Monitoring operations are below. No automatic thesis modification or broker execution.
+Phase7 registry below wraps existing application-controlled services. No getNews/searchOpportunities/generic executor was invented. Earlier Portfolio/Scout/Monitoring endpoints remain explicit application operations. No automatic thesis modification or broker execution.
 
 ## Phase 3 application operations
 POST /api/agent/v1/portfolio/preview: authorized deterministic snapshot, analytics/risk; no AI or new market requests, no run/proposal writes.
@@ -42,3 +42,15 @@ POST /api/agent/v1/monitoring/rules lists authorized config/operational summarie
 Only /explain calls monitoringInterpretation explicitly, with compact immutable historical context, guarded evidence and additive audit. AI cannot alter severity/actionability/rules/lifecycle/targets/policy. Opening, polling, scheduled checks, notifications and deterministic events never call AI or create interpretation runs. Thesis reevaluation/Portfolio analysis links use their existing explicit actions. No automatic acceptance or proposed financial operations.
 
 MonitoringScheduler is application work, not Agent tools. Existing evaluateThesis/Risk engine supply deterministic signals; qualitative conditions require review and unavailable earnings remain unavailable. No chat, browsing, model tool registry, global launcher, broker integration or Phase7.
+
+## Phase7 — authorized bounded registry
+
+READ_ONLY: getPortfolio, getPosition, getPortfolioAllocation, getPortfolioRisk, getAssetResearch, getMarketQuote, getHistoricalPrices, getTechnicalAnalysis, getFundamentals, getInvestmentThesis, getThesisHistory, getRecentResearch, getOpportunity, getSavedOpportunities, getMonitoringEvents, getMonitoringRules, getInvestmentProposals.
+
+WRITE_WITH_CONFIRMATION descriptors: createInvestmentProposal → CREATE_PROPOSAL; createPriceAlert → CREATE_ALERT; createMonitoringRule → CREATE_MONITORING_RULE; saveOpportunity → SAVE_OPPORTUNITY; acceptValidatedThesisSuggestion → UPDATE_THESIS. Strict preview/receipt schemas, reference/capability checks and exact expiry/hash/version revalidation. These descriptors never become model-callable executors. createInvestmentPlan remains NOT_AVAILABLE_YET; no fabricated backend. deepResearch unavailable.
+
+Read input accepts only authorized ephemeral handle plus bounded limit, never arbitrary SQL/HTTP/asset IDs. Output has typed READY/PARTIAL/UNAVAILABLE/ERROR, data, source/timestamp/freshness/origin/reference and summary. Domain service schemas validate underlying records. Owner/PERSONAL/workspace/active BROKERAGE and referenced head/run/event scope are rechecked every call; cached compatibility fails if financial ledger changes. Individual timeout15s/payload24KB, total90s/64KB,6 calls/2 rounds/3 parallel; claims occur before await, compatible repeats dedupe. Audit records bounded hashes/results/domain refs, never secrets.
+
+Loop only accepts Zod TOOLS(read names) or FINAL(text + recognized evidence IDs). Numeric/reference/trading/injection checks reject forged output; analytic recommendations use existing Decision/Risk and validated domain runs. Model cannot create pending business changes directly, modify permissions/budgets/registry/policy or execute external instructions. Natural supported alert requests may prepare a server-derived preview, but mutation requires a separate UI confirm. Other write parameters are explicitly selected through preview UI/existing editor.
+
+Progress-only SSE and final Zod/guarded financial response; no provisional financial token streaming. Open/history/navigation/quick drafts are zero tokens. Education defaults to no personal tools. Missing AI exposes AI_UNAVAILABLE with deterministic reads, no reasoning fallback. Cancel/retry/CAS/daily budgets/memory/delete are tested. Research/Thesis/Portfolio/Scout/Monitoring underlying contracts and legacy assistant remain intact.

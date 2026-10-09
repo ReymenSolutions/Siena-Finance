@@ -1,5 +1,15 @@
 # Siena Agent Changelog
 
+## 2026-10-08 — Phase7 Investment Agent Chat TESTED (development/testing)
+
+- Corrected common AI opt-out/admin-block/global-pause enforcement for all Agent routes and delayed dispatch; deterministic reads and legacy assistant retained.
+- Added one global routed chat with authorized handles, strict read registry, bounded two-round tool loop/context/memory, explicit FAST/REASONING roles and persistent daily reservations. Missing evidence stays NO_RECOMMENDATION; Risk/Decision remains authority, free-form action prose suppressed.
+- Added server conversation/messages/pending authority, atomic CAS/leases/restart/recovery,90-day configurable retention and additive immutable AgentRun v7 with honest unknown usage/cost. No local migration20 or financial sync/backup changes.
+- Added exact expiring previews and explicit server revalidation/atomic existing services for proposals, price alerts, Monitoring config, saved candidates and validated thesis redaction. No automatic trades/ledger/thesis/policy changes.
+- Added /agent, central eight-source openSienaAgent,44px reduced-motion logo launcher, zero-token drafts/quick actions/history/resume, structured evidence/previews, progress-only SSE, cancel/retry/offline cache. Legacy /assistant unchanged.
+- PASS715 tests (348 domain/79 SQLite/288 relay), lint/typecheck/relay build/web export/Chromium E2E; new routing/tool/security/budget/confirmation/migration/restart tests and Phase1–6/legacy regressions. All eleven continuity docs updated.
+- FMP/AI live and native/production-connected sessions remain unvalidated; test-only loopback relay is fixture-backed. No new dependencies/providers/plans/deploy/PR/push. STOP before Phase8.
+
 ## 2026-10-08 — Phase6 Monitoring TESTED (development/testing)
 
 - Implemented fifteen structured rule contracts, deterministic capability/freshness/identity/adjustment guards and trigger/still/resolved/retrigger episodes. First matching EOD is condition observed. Missing/stale cannot resolve; no guessed adjusted data, premium fundamentals or earnings.

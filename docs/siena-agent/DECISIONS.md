@@ -188,3 +188,29 @@ Event preserves full historical rule version, actual dated evidence and minimal 
 Initial delivery: default24h rule cooldown,10 notified/owner/local day, rule/asset mute and snooze; grouped in-app history/digest. Optional Expo per-device outbox acceptance != delivery. Retry may duplicate an ambiguous external push; canonical in-app event/notification remains uniquely deduped. Quiet hours/receipts/complex queue deferred. No new infrastructure.
 
 Monitoring cap20global/10owner supplements FMP shared250 rolling24h. Persistent normalized original instrument observation first; daily EOD reuse, no corporate-adjustment inference, streaming or commercial license assumption. Explicit interpretation only, versioned monitoring-v1 audit and guarded budgets. Zero automatic AI includes every scheduler/foreground/critical path. Stop after Phase6; Phase7 NOT_STARTED.
+
+## ADR-022 — Phase7 single global Agent and common AI enforcement
+
+Date: 2026-10-08 (America/Mexico_City)
+Status: USER APPROVED; IMPLEMENTED / TESTED (development/testing)
+Research cloud opt-out had an inconsistent guard. Common agentAIAllowed/enforceAgentAI now checks actual user cloud/block/disabled flags and global pause before every Agent provider dispatch, including routing and delayed calls. All Research/Portfolio/Thesis/thematic/Scout/Monitoring/Chat routes use it. Deterministic reads stay available. Legacy AI contract and quotas are preserved.
+
+ONE global chat uses deterministic routing first across nine approved domains. FAST is explicitly configured and used only for ambiguity/light responses; absence never selects REASONING silently. REASONING delegates to existing engines. Education defaults to no personal tools. Classification gives no authorization. All external/history/notes/evidence text is untrusted input. No new provider, subscription, tools for SQL/HTTP/code/trading or deepResearch.
+
+## ADR-023 — Server conversation authority, bounded memory and audit
+
+Date: 2026-10-08
+Status: USER APPROVED; IMPLEMENTED / TESTED (development/testing)
+Relay additive conversation/messages/pending tables and dedicated APIs are authority. Existing account-scoped KV stores bounded caches/drafts; no local migration20 or chat in financial backup/sync. Version CAS plus active-turn lease governs multi-device turns; qualified conversation+turn idempotency keys prevent reuse across conversations from bypassing AI quotas. Persistent20 AI turns/5 reasoning per owner/rolling24h are development maxima, separate from legacy quotas.
+
+Recent8 eligible messages; topic-only deterministic summary above16 messages or approximately2000 history tokens; <=1800 characters (~600 tokens), never current financial facts. General context has conservative10500-character preflight and exact3500-token provider check. Every financial turn reloads services and rejects changed ledger inputs. No AI summarization is needed. Per turn6 tools,2 sequential rounds,3 parallel reads,90s,24KB/tool64KB aggregate,14k input4k output,2 FAST1 reasoning incl routing. Role-specific domain budgets stay approved.
+
+AgentRun v7 CHAT_TURN is an additive immutable audit without fabricated legacy snapshots. Audit records hashes/domain references/model/prompt/known or nullable unknown usage/errors/cancellation/final validated response and Risk overrides. Terminal message and audit insert atomically. Interrupted inference cannot be replayed implicitly or labeled zero-token success. Conversation retention default90 days/configurable1–365; delete/prune leaves financial data and mandatory audit intact. Audit retention is the existing separate policy/account-erasure behavior, not a new90-day promise.
+
+## ADR-024 — Exact explicit write confirmation and UI
+
+Date: 2026-10-08
+Status: USER APPROVED; IMPLEMENTED / TESTED (development/testing)
+Model loop exposes only approved read schemas and authorized ephemeral handles. Write registry descriptors identify server preview operations; the model receives no executor. Five approved actions reuse existing proposal/Monitoring/Scout/thesis services. PendingAction binds normalized params/type/version/head/evidence/cursor/hash/expiry/idempotency; confirmation revalidates current ownership and dependencies. Service mutation and receipt are atomic using nested savepoints; rejection never performs the business write. Saved candidate upserts existing asset/category metadata; accepted thesis suggestion is validated redaction only. No automatic ledger/trading/targets/policy changes.
+
+Central openSienaAgent supports eight entry sources; initialPrompt stays draft. Home logo keeps44px position/size,450ms subtle palette animation and reduced-motion. /agent shows structured evidence/data quality, deterministic unavailable states, previews, progress/cancel/retry/history. SSE exposes progress only, financial final after validation; JSON/recovery fallback retained. Free-form model prose cannot smuggle a financial action rejected by Risk/Decision. Legacy /assistant stays separate. Native/live credentials/licensing remain separate verification, not a blocker for approved testing scope. Stop after Phase7.

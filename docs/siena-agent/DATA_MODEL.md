@@ -1,7 +1,7 @@
 # Siena Agent Data Model
 
 Last updated: 2026-10-08
-Status: Phases1–5 TESTED in development/testing. Additive migrations through18 validated on isolated databases, no production migration.
+Status: Phases1–7 TESTED in development/testing. Local migrations1–19 retained; Phase7 adds relay DDL only, no local migration20 or production migration.
 
 ## Identity and portfolio
 No Portfolio table. Selection contains authorized workspace, explicit brokerage IDs and base currency. Relay owner user_id derives from session/device; local workspaceId/createdBy are not relay identity. Position stays derived by accountId + assetId/FIFO. Exact monetary values retain bigint/Fixed8 or decimal minor-unit strings; indicators use floats only for analysis.
@@ -86,3 +86,15 @@ Backup adds monitoringRules default[] for old files, scoped reference validation
 Sync investment-intelligence-v6 exposes rules; v1–v5 retain compatible subsets/cursor progress (v5 still sees SavedOpportunity). Generic sync accepts only byte-equivalent existing rule payloads; edits require /monitoring/commit CAS and reject forged operational fields. Client pushes ordinary dependencies, managed thesis confirmations/associations, then rules. Conflict retains local configuration/draft for reload/reconciliation. Server history is read through Monitoring API and cached locally, not uploaded as certified evidence.
 
 MONITORING_INTERPRETATION AgentRun v6 adds owner/event/selection/inputSnapshot/validated output/usage/validation/prompt/model/time in existing agent_runs. Legacy/v2–v5 decoders remain intact; no fabricated position or price. Only explicit interpretation creates this run.
+
+## Phase7 — conversation authority and v7 audit
+
+agent_conversations: id PK, owner FK users/cascade, version CAS, encrypted validated context/summary, summary_through, created/updated timestamps, active_turn and active_until. UNIQUE(owner,id), owner/updated/id index. Context contains entry source/domain/validated IDs and nullable explicit brokerage selection, never a Portfolio entity.
+
+agent_messages: id PK, owner/conversation composite FK/cascade, turn_id, monotonically ordered sequence, user|assistant role, pending|complete|error|cancelled state, encrypted JSON body/time. UNIQUE(conversation,sequence) and UNIQUE(conversation,turn,role). Begin atomically claims version and appends user + pending assistant; finish atomically stores final response, releases lease, increments version and inserts immutable AgentRun. Persistent95s lease complements90s timeout; recovery records unknown consumption rather than redispatch.
+
+agent_pending_actions: id PK, owner/conversation composite FK/cascade, status, expires_at, encrypted validated payload. Owner/status/expiry index. Body includes action type/normalized params/expected context/version/head/cursor/evidence, preview hash,15-minute expiry,idempotency key, createdAt and immutable terminal receipt. Confirmation retries return receipt without repeating mutation; rejection/conflict/expiry cannot execute business actions. Owner-scoped persistent rolling AI reservation metadata lives in existing server_settings, not financial tables.
+
+AgentRun schemaVersion7/kind CHAT_TURN extends the existing immutable encrypted agent_runs union, preserving v1–v6. conversationId/turnId/intent/contextVersion, bounded tool input/output hashes/state, domainRunRefs, provider/model/promptVersion, nullable tokens/cached/cost, validation/Risk overrides/final response/pending refs/error/cancel/time. No invented legacy portfolio/position/price fields. Conversation deletion/expiry does not remove the audit; account erasure removes owned chat/budgets and existing personal audit according to prior behavior.
+
+No local SQL migration20. Account-scoped KV cache retains at most10 contexts/100 messages each/20 action previews and bounded4000-character drafts; cached age90 days is not server retention authority. Dedicated APIs handle multi-device chat; generic financial syncv6 and backup arrays remain unchanged. Existing financial entities written by explicitly accepted actions retain their normal backup/sync/CAS policies. Additive DDL tests reopen a populated pre-chat relay database and preserve financial rows/cursor; restart tests preserve messages/action receipts/daily reservations.

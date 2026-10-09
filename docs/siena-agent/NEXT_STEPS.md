@@ -2,42 +2,39 @@
 
 Last updated: 2026-10-08 (America/Mexico_City)
 Branch: feat/siena-agent-phase-1
-Current phase: Phase6 — Monitoring TESTED / COMPLETED (development/testing). STOP before Phase7.
+Current phase: Phase7 — Investment Agent Chat TESTED / COMPLETED (development/testing). STOP before Phase8.
 
 ## Exact stopping point
 
-Investments → Intelligence → Alerts / Monitoring is implemented: fifteen structured rule contracts, explicit confirmation/CAS, server-authoritative deterministic episodes/history, optional discreet notifications, rule/asset mute/snooze/cooldown, grouped/filterable history/digest and explicit interpretation links. Opening, foreground polling, scheduled checks and notifications consume ZERO AI tokens. AI runs only through an explicit explanation or existing Thesis/Portfolio analysis action. No tools, automatic thesis/target/revision edits, proposals, financial writes, trading, Agent Chat or Global Launcher.
+/agent is the single global chat. HOME/INVESTMENTS/ASSET/RESEARCH/PORTFOLIO/THESIS/OPPORTUNITY/MONITORING_EVENT use central openSienaAgent. Launcher, initialPrompt drafts, quick actions, history and resume consume zero AI tokens. Static actions prepare a prompt/navigation/preview; sending is explicit. Legacy /assistant and ClaudeAi/quick-entry remain separate.
 
-Rules cover price above/below, explicit variation/drawdown, target/invalidation, review due/weakening, concentration/risk/reserve, saved-opportunity changes, earnings, catalysts and dated price staleness. Required capabilities are honest: earnings/provider events UNAVAILABLE; Basic unadjusted prices cannot certify adjusted returns/drawdown or technical invalidation. Qualitative conditions require user review, user-confirmed catalysts are USER_REPORTED. Missing/stale evidence never resolves episodes. First matching EOD is condition observed, not exact intraday crossing. Current immutable rule version/context/evidence remain visible separately from current operational state.
+Deterministic reads remain useful without AI. Explicit analysis delegates to existing Research/Portfolio/Thesis/Monitoring engines. Recommendations pass existing Risk/Decision; missing evidence gives NO_RECOMMENDATION, never HOLD. Free-form financial actions cannot bypass structured decisions. Scout screening/AI remains its existing bounded explicit workflow, not an unbounded chat market scan.
 
-## Development environment and flags
+Write confirmation binds type, normalized parameters, context/version/head/cursor/evidence, hash,15-minute expiry and idempotency. Existing services and pending receipt share one transaction. Changed/expired previews require a new preview. Proposal means intention only; no orders/transfers/automatic ledger or thesis/policy changes. Chat read after a reference is archived may show historical messages; new turns/tools revalidate active financial scope.
 
-Existing Node24/Corepack/pnpm/Chromium setup reused; no dependencies installed or setup configuration changed. Server flags default off and evaluation factories reject production:
+## Development configuration
 
-- SIENA_AGENT_ENABLED=1 plus SIENA_AGENT_MONITORING_MODE=development enables Monitoring routes and SQLite scheduler.
-- Existing SIENA_AGENT_RESEARCH_MODE / PORTFOLIO_MODE / THESIS_MODE / SCOUT_MODE=development retains approved earlier flows; enable respective routes for explicit destination actions.
-- SIENA_AGENT_MARKET_MODE=development and secure FMP_API_KEY (alias SIENA_MARKET_FMP_KEY) enable original US/USD profile/EOD only. No Twelve Data or paid plan.
-- SIENA_AGENT_AI_KEY + SIENA_AGENT_AI_MODEL configure explicit separate reasoning; existing cloud opt-out/block remains effective. Legacy ClaudeAi/quick-entry untouched.
+Reuse installed Node24/Corepack/pnpm/Chromium. No package/setup changes or dependencies installed. Factories remain default off and reject NODE_ENV=production.
 
-Manual checks may fetch after persisted evidence/cache. Foreground checks never fetch vendors; scheduled checks may fetch compatible EOD within budgets. Daily instrument reuse (UTC), durable claims and failures backed off one hour. Monitoring caps20 global/10 owner per rolling24h are subordinate to shared FMP250 and burst6/min; rejected later reservations count conservatively. No second allocation of250. Price references retain effective/retrieval dates and origin; no fabricated success on missing keys.
+- SIENA_AGENT_ENABLED=1 + SIENA_AGENT_CHAT_MODE=development enables chat.
+- SIENA_AGENT_AI_KEY stays server-only. SIENA_AGENT_FAST_MODEL configures FAST explicitly; absent FAST never falls back to REASONING.
+- SIENA_AGENT_REASONING_MODEL configures reasoning; existing explicit SIENA_AGENT_AI_MODEL is its compatibility alias. Domain calls reuse existing provider/SDK and budgets.
+- SIENA_AGENT_CHAT_DAILY_TURNS default20/max20; SIENA_AGENT_CHAT_DAILY_REASONING default5/max5 per owner/rolling24h, lowerable. Reservations survive restart and count unknown failed attempts conservatively. These are separate from legacy assistant quotas.
+- SIENA_AGENT_CHAT_RETENTION_DAYS default90, configurable1–365. Conversation retention does not remove mandatory AgentRun audit.
+- Existing RESEARCH/PORTFOLIO/THESIS/SCOUT/MONITORING_MODE=development flags retain their dedicated destination APIs. Monitoring scheduling/push remain separately controlled; no automatic AI from scheduler/notifications.
+- Existing SIENA_AGENT_MARKET_MODE=development + FMP_API_KEY/alias enables only approved original US profile/EOD development data. Shared FMP250 quota remains unchanged; no Twelve Data or paid/premium fallback.
 
-Scheduler wake60s, batch20 due jobs, lease120s, daily fallback, one-hour unavailable/stale retry; ledger/policy/confirmed Research changes debounce2.5s. Priority is manual action path, then critical/thesis, portfolio, watchlist and optional saved opportunities. Restart reclaims expired work and evaluates present state, never invented downtime history. Disabled/deleted rules park without starving active work. Configure existing SIENA_TIMEZONE (default America/Mexico_City) for local-day max10 notified/user cap. Cooldown default24h; suppression retains history. No quiet-hours subsystem.
+Global AI cloud opt-out, admin block, disabled account and pause are checked by the common enforcement helper at dispatch for every Agent route. They prohibit routing/reasoning/generation while preserving authorized deterministic reads. UI privacy hides content and disables acceptance when preview cannot be reviewed.
 
-## Persistence, sync and rollback
+## Recovery, persistence and rollback
 
-Relay-first upgrade to sync investment-intelligence-v6; v1–v5 keep compatible subsets/cursor progress, v5 still receives SavedOpportunity. Local migration19 adds rule configuration only; migrations1–18 unchanged. Rules commit with expectedVersion CAS, not generic LWW. Ordinary sync cannot create/modify rule operational fields. Push dependencies, managed thesis confirmations/associations, then rules. Rule edit resets evaluation baseline/fences old workers, preserves historical event snapshots/cooldown.
+Server owns agent_conversations/messages/pending_actions. Open/list/read/delete/cancel/turn/prepare/confirm use dedicated owner-scoped APIs, never generic financial sync. Conversation CAS prevents simultaneous active turns; persistent95s lease recovers after90s turn timeout. Same conversation+turn+message retry resumes rather than redispatching; conflicting payload conflicts. Interrupted usage is null/unknown, never fabricated zero. Local cached history/drafts are account-scoped and bounded10 contexts; offline navigation can use existing local screens, but server-confirmed writes require reconnection/revalidation.
 
-Backups include portable configuration, exclude server events/jobs/leasing/episodes/delivery/preferences. A restore on a fresh relay with unmatched version>1 remains pending CAS; use explicit “Crear como regla nueva” or reconcile against current server state. No automatic version reset or promotion of LOCAL results. Network failures retain drafts; connected confirmation never silently falls back to local acceptance. Rule editor currently chooses one BROKERAGE account; API/contracts support explicit multi-account selection. Existing restored-workspace alias applies to nested selection and canonical server metadata.
+Relay DDL is additive; local migration20 was unnecessary and not generated. Existing migrations1–19/syncv6/financial backup remain unchanged. Delete conversation removes editable history/cache/pending previews only, leaving finances and immutable audit. Account erasure removes personal chat and its budgets along with existing owned data. Disable chat flag to roll back operationally; retain additive tables and audit. Do not destructively downgrade financial schema or rewrite evidence.
 
-Operational rollback: disable Monitoring flag/stop worker, retain additive tables/history. Injected migration DDL failure rolls back and is retryable; do not destructively downgrade/drop19 or rewrite1–18. Global event body has an immutability trigger; user state remains separate CAS. Read != acknowledged != condition resolution. Local history is bounded500 in KV, server pages100 via time+ID. Account erasure removes personal operational rows.
+## Reproduce validation
 
-## Optional push
-
-Default disabled; register existing Expo device token and explicitly enable Monitoring preference. Persist per-device outbox before sending, discreet lock-screen body, durable leases and bounded retry. ACCEPTED_NOT_CONFIRMED does not certify receipt/delivery. Ambiguous network retries can duplicate external push; canonical in-app notification/event remains deduplicated. Push/native limitations do not block approved development scope. No notification secrets or unnecessary financial lock-screen details.
-
-## Validation and evidence
-
-Final PASS:662 tests (338 domain,79 SQLite,245 relay), lint/typecheck, relay build, web export and Chromium151 local browser E2E. No skipped/disabled tests. Mobile unit script has no tests and is not coverage. See IMPLEMENTATION_STATUS.md for boundaries and /tmp/siena-phase6-final-* logs/screenshots.
+Final PASS:715 tests (348 domain/79 SQLite/288 relay), lint/typecheck, relay build, web export and browser E2E. Mobile unit script has no tests. Temporary evidence is listed in IMPLEMENTATION_STATUS.md.
 
 ```bash
 export PATH=/workspace/.cache/bin:$PATH COREPACK_HOME=/workspace/.cache/corepack EXPO_NO_TELEMETRY=1
@@ -45,14 +42,16 @@ cd /workspace/Siena-Finance
 pnpm check
 pnpm --filter @siena/relay build
 pnpm --filter @siena/mobile web:export
+pnpm --filter @siena/relay exec esbuild test/chat-browser-server.ts --bundle --platform=node --format=esm --target=node24 --outfile=/tmp/siena-phase7-browser-server.mjs --external:node:sqlite
+NODE_ENV=test SIENA_CHAT_BROWSER_TEST=1 SIENA_CHAT_BROWSER_PORT=8091 node /tmp/siena-phase7-browser-server.mjs
 ```
 
-Browser flow apps/mobile/e2e/monitoring.mjs retains Phase4/5 flows, then creates a structured alert, evaluates LOCAL missing data without fabricating a price, pauses/mutes/snoozes, reloads and checks zero automatic AI calls. Current browser harness requires Chromium and existing Playwright; owned static server used port8089. Relay tests separately exercise actual HTTP/SQLite with fixtures for owner isolation/CAS/sync subsets, scheduler restart/fencing, quota/coalescing, immutable episodes, suppression, explicit AI validation, thesis no-change, existing portfolio cash reserve and saved metadata changes. These do not certify live market input, connected native or commercial redistribution.
+With that test-only loopback server running, run the existing Playwright/Chromium runner against http://127.0.0.1:8091 with apps/mobile/e2e/agent-chat.mjs. This workspace uses NODE_PATH=/opt/codex/runtimes/cua/lib/node_modules and NODE_OPTIONS=--require=/workspace/.cache/siena-browser.cjs to select installed Chromium. The browser flow includes prior Thesis/thematic/Scout/Monitoring flows, then zero-token launcher/draft/resume, deterministic chat, alert reject/confirm and deletion. The bridge deliberately uses local-only onboarding plus an isolated relay fixture owner/device, not a production auth session. Real HTTP isolation/CAS tests separately verify normal auth paths.
 
-## Pending external validation and next authorization
+## Pending external checks and next authorization
 
-FMP_API_KEY/alias and SIENA_AGENT_AI_KEY/MODEL ABSENT. FMP live and AI live NOT VALIDATED. If secure key becomes available, one original-listing profile/reference + one historical EOD smoke within shared quota/cache; never log key. AI smoke only explicit bounded action with compatible real evidence, sanitized usage/result. No premium assumption or fixture/live mixing.
+FMP_API_KEY/alias, SIENA_AGENT_AI_KEY/MODEL/FAST_MODEL/REASONING_MODEL ABSENT. FMP live and AI live NOT VALIDATED. When securely configured, perform one original-listing profile/reference + historical EOD smoke within shared cache/quota, and one explicitly approved bounded role-specific AI smoke with compatible real evidence. Do not log keys or certify live behavior from fixtures.
 
-Native iOS/Android E2E, actual Expo push and connected multi-device browser/recovery UNRUN. Commercial provider prices/exchange coverage/cache/retention/display/redistribution UNVERIFIED. Free/personal plans are not SaaS licenses by assumption. Target$100/hard ceiling$150 does not authorize purchase. Monthly AI monetary allowance remains deferred; interpretation HTTP two/day limiter is in-process, not durable spend certification.
+Native iOS/Android, actual push delivery and live connected multi-device/browser recovery remain UNRUN. SaaS caching/display/redistribution/exchange rights and commercial costs UNVERIFIED; free/personal plans are not assumed SaaS licensed. Target$100/hard ceiling$150 does not authorize purchase. Monthly AI USD spend guarantee remains deferred; enforced limits are tokens/calls/rolling daily reservations. Expo57 docs fetch remains proxy403; installed APIs were checked by types/export.
 
-Phase7 requires separate assessment/approval. Stop now. Do not begin Agent Chat/tools/global launcher, broker integration/trading, new providers/plans or production deployment automatically.
+Stop after Phase7. Before Phase8, request its assessment/approval; do not begin advanced scenarios/optimization/attribution, broker integration/trading, new providers/plans or production deployment automatically.

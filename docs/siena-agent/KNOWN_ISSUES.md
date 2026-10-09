@@ -1,7 +1,7 @@
 # Known Issues
 
 Last updated: 2026-10-08 (America/Mexico_City)
-Phases1–6 are TESTED within development/testing scope; checks below are not live-provider certification.
+Phases1–7 are TESTED within development/testing scope; checks below are not live-provider certification.
 
 - FMP_API_KEY / SIENA_MARKET_FMP_KEY absent: profile/reference/EOD live smoke NOT RUN. SIENA_AGENT_AI_KEY / MODEL absent: live structured reasoning, token usage and costs NOT VALIDATED. Mocked tests do not certify live integrations.
 - FMP Basic remains profile/EOD evaluation only. Full adjusted OHLCV, normalized fundamentals, earnings, news and estimates unavailable at runtime. Sector/industry are not fabricated from the current profile contract. Unknown classifications can block increased exposure; no complete Research evidence means no actionable BUY/ADD/HOLD. Fixtures only tests, never visible recommendation fallback.
@@ -19,7 +19,7 @@ Phases1–6 are TESTED within development/testing scope; checks below are not li
 - Fundamental normalization retains Phase 2 assumptions: comparable currency/period/restatement, four consecutive quarters for TTM, coherent per-share adjustment; peer median does not establish economic comparability. Null ratios are not invented scores.
 - Chromium 151 local Portfolio flow PASSED, including policy persistence and Research link. Native runtime and connected AI/relay/browser live workflows UNRUN. Mobile unit script has no tests. Browser harness waits for existing deferred SQLite/IndexedDB flush before hard reload; immediate forced reload can race that preexisting delay.
 - Expo 57 documentation/llms index proxy 403; installed Router declarations/patterns verified via typecheck/export.
-- Shared/E2E excluded. No chat/tools, launcher, trading or automatic thesis edits. Phase6 Monitoring below supersedes historical no-monitoring limits. No production migration/deployment; server Agent evidence remains outside editable local backup/sync.
+- Shared/E2E excluded. Phase7 chat/launcher below supersedes historical no-chat statements; trading and automatic thesis edits remain forbidden. Phase6 Monitoring below supersedes historical no-monitoring limits. No production migration/deployment; server Agent evidence remains outside editable local backup/sync.
 
 ## Phase 4 specific limits
 
@@ -61,3 +61,16 @@ Phases1–6 are TESTED within development/testing scope; checks below are not li
 - Latest device history is bounded500 in account/workspace KV; server pages100 by time+ID. Events are read-only audit outside editable backup/sync. Monitoring lookup fails above5000 owned runs; reused Thesis/Portfolio still have previous latest100 bound and can conservatively omit older evidence.
 - Monitoring global20/owner10 reservations are additional conservative caps within shared FMP250. Later upstream/global failure may consume a reservation. External API-key usage remains unobservable. Commercial caching/display/redistribution rights UNVERIFIED; evaluation plans are not SaaS licensed by assumption.
 - Interpretation context/input/output caps enforced; two/day HTTP limiter is in-process and resets on restart. Monthly monetary Agent allowance and semantic truth verification remain deferred. AI has no automatic path or write tools. No new providers/plans/dependencies, production migration/deployment, Phase7/chat/launcher/broker/trading.
+
+## Phase7 specific limits (development/testing)
+
+- FMP_API_KEY/alias and Agent AI key/legacy model/FAST/REASONING models absent; live FMP/AI NOT VALIDATED. Native iOS/Android, real connected multi-device browser sessions and actual push delivery UNRUN. Chromium fixture-relay E2E certifies local web UI/transport/confirmation behavior; its test-owned device bridge is not production cookie certification. Actual auth/CSRF/owner/CAS paths are covered separately by HTTP regressions.
+- FMP Basic only profile/EOD evaluation. No adjusted OHLCV/fundamentals/news/earnings/estimates or SIC local quote entitlement. Chat does not add premium mocks/providers, commercial licenses or a full market scan. Missing critical evidence blocks decisions and proposals; local FX gaps can leave cash/NAV unavailable in analysis currency.
+- FAST absent does not use reasoning; unknown intents ask clarification. FAQ education is deterministic, other general explanation needs explicit FAST. Chat reads/summarizes saved Scout evidence; fresh candidate screening/top-batch AI stays in its existing explicit UI. DeepResearch and createInvestmentPlan unavailable.
+- Conversation summary is bounded topic-only memory, not source of financial facts. Whole-owner ledger cursor conservatively invalidates tool/pending caches on unrelated financial edits. Existing Research/Portfolio/Thesis latest100-run lookup can conservatively omit old reports; chat does not add unbounded history retrieval. Tool payload bounds can omit oversized detail rather than silently analyze all holdings.
+- Owner rolling20 AI turns/5 reasoning reservations survive restart and count failures conservatively. No USD/month hard ceiling; pricing/cost nullable. Interrupted generation may have consumed tokens; recovery records unknown/null usage and never auto-redispatches. A provider honoring cancellation is still required to stop its own upstream work; chat finishes within its local bounded cancellation path even if transport ignores the signal.
+- Conversation retention default90 days/configurable1–365 is separate from immutable mandatory AgentRun retention. Audit may retain final financial answer/reference hashes after editable conversation deletion. Account erasure uses existing personal-data removal behavior. Server list/history and local10-context cache are bounded; no financial backup portability for chat or guaranteed offline server writes.
+- Exact preview invalidates on context/head/cursor/version/evidence/expiry changes. Reconnect/reprepare is needed for stale previews. Current complex Monitoring rules use the existing structured editor; chat price-alert preparation requires resolved original listing/currency. No raw local SIC prices/currency conversion or guessed identity.
+- Free-form reference/numeric/action guards and deterministic Risk boundaries cannot prove every qualitative AI statement semantically true. Structured decisions remain authoritative; unsafe action prose is suppressed. External citations/history are untrusted; no URL execution, generic HTTP/SQL/browser/code tools, automatic thesis/policy edits or trading.
+- Expo57 matching docs/llms fetch remained proxy403; installed declarations/patterns passed types/lint/export. No new animation/network library. Native reduced-motion/stream fallback remain separately pending actual device checks.
+- Additive relay DDL tested on isolated populated pre-chat database, restart/receipt/CAS tests pass. Local migrations1–19 unchanged; no20. No production migration/deploy, dependencies/providers/plans, PR/push or Phase8 work.
