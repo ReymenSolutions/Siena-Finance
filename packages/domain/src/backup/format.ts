@@ -326,6 +326,23 @@ const settingsSchema = z.object({
     )
     .max(20)
     .default([]),
+  // «Acciones a monitorear»; absent in older backups.
+  watchlist: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(64),
+        symbol: z.string().min(1).max(20),
+        name: z.string().max(120),
+        currency: z.string().length(3),
+        buyBelow: z.number().positive().nullable(),
+        sellAbove: z.number().positive().nullable(),
+        note: z.string().max(300),
+        addedOn: localDate,
+        notified: z.enum(['BUY', 'SELL']).nullable().default(null),
+      }),
+    )
+    .max(60)
+    .default([]),
   ...sync,
 });
 

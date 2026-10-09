@@ -4,6 +4,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSession } from '../data/session';
 import { isPaired, marketCall } from './shortcuts-relay';
+import { checkWatchlist } from './watchlist';
 
 const SOURCES = 'siena.market.sources';
 const SOURCE_NAMES: Record<string, string> = { finnhub: 'Finnhub', yahoo: 'Yahoo', stooq: 'Stooq' };
@@ -108,6 +109,8 @@ export function refreshMarket(services: SienaServices, ctx: AccessContext, { for
       } catch (e) {
         problems.push(e instanceof Error ? e.message : 'Precios no disponibles');
       }
+      // Targets of «Acciones a monitorear»: the bell announces the ones just reached.
+      await checkWatchlist(services, ctx);
       const at = new Date().toISOString();
       // «Precios de mercado · hace X» only when prices really arrived (or there was nothing to price).
       if (problems.length === 0 || prices > 0) Storage.setItemSync(LAST, at);

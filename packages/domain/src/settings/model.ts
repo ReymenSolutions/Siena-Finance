@@ -1,5 +1,6 @@
 import type { ContingencyPlan } from '../budgets/contingency';
 import type { BudgetPlanPrefs } from '../budgets/recommend';
+import type { WatchItem } from '../investments/watchlist';
 import type { LocalDate } from '../shared/dates';
 import type { AccountId, ExchangeRateId, WorkspaceId } from '../shared/ids';
 import type { CurrencyCode } from '../shared/money';
@@ -17,6 +18,8 @@ export interface WorkspaceSettings extends SyncMetadata {
   readonly quickAccounts: QuickAccounts;
   /** «Plan de imprevistos»: active plans that trim budgets over the next periods. */
   readonly contingencyPlans: readonly ContingencyPlan[];
+  /** «Acciones a monitorear»: stocks followed with the price to buy or sell at. */
+  readonly watchlist: readonly WatchItem[];
 }
 
 export interface QuickAccounts {

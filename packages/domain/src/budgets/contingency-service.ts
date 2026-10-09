@@ -95,6 +95,7 @@ export class ContingencyService {
       budgetPlan: normalizeBudgetPlan(DEFAULT_BUDGET_PLAN),
       quickAccounts: DEFAULT_QUICK_ACCOUNTS,
       contingencyPlans: [],
+      watchlist: [],
       ...newSyncMetadata(this.deps.clock),
     };
   }

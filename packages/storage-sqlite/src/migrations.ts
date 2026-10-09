@@ -678,6 +678,14 @@ ALTER TABLE workspace_settings ADD COLUMN quick_accounts TEXT NOT NULL DEFAULT '
 ALTER TABLE workspace_settings ADD COLUMN contingency_plans TEXT NOT NULL DEFAULT '[]';
 `,
   },
+  {
+    version: 22,
+    name: 'watchlist',
+    sql: `
+-- «Acciones a monitorear»: [{"id":…,"symbol":…,"buyBelow":…,"sellAbove":…}] (synced with the account).
+ALTER TABLE workspace_settings ADD COLUMN watchlist TEXT NOT NULL DEFAULT '[]';
+`,
+  },
 ];
 
 export function migrate(db: SqlDriver, migrations: readonly Migration[] = MIGRATIONS): number[] {

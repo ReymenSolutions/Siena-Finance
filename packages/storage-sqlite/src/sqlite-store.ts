@@ -258,6 +258,7 @@ const SETTINGS = spec<WorkspaceSettings>('workspace_settings', [
   ['budgetPlan', 'budget_plan', 'object'],
   ['quickAccounts', 'quick_accounts', 'object'],
   ['contingencyPlans', 'contingency_plans', 'json'],
+  ['watchlist', 'watchlist', 'json'],
 ]);
 const AUDIT: TableSpec<AuditEvent> = {
   table: 'audit_events',

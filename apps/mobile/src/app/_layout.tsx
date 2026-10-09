@@ -28,7 +28,7 @@ registerServiceWorker();
 installDiag();
 
 /** Sections opened from the tabs keep the bottom bar (Inversiones, Cuentas, Deudas…); forms and modals do not. */
-const SECTIONS = /^\/(investments|asset\/[^/]+|accounts|debts|goals|calendar|stats|recurring|safe-to-spend)(\/[^/]+)?$/;
+const SECTIONS = /^\/(investments|watchlist|stock\/[^/]+|asset\/[^/]+|accounts|debts|goals|calendar|stats|recurring|safe-to-spend)(\/[^/]+)?$/;
 const TAB_PATHS: Record<string, string> = { index: "/", movements: "/movements", budget: "/budget", more: "/more" };
 const showsTabBar = (path: string) => SECTIONS.test(path) && !/\/(new|edit)$/.test(path);
 

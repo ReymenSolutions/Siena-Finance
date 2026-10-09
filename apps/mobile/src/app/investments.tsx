@@ -47,6 +47,7 @@ export default function Investments() {
 
   return (
     <Screen back title="Inversiones">{session.workspace.kind === "PERSONAL" ? <Button label="Ask Siena" onPress={()=>openSienaAgent({source:"INVESTMENTS",workspaceId:session.workspace.id})}/> : null}
+      <Button kind="secondary" icon="spark" label="Acciones a monitorear" onPress={() => router.push('/watchlist' as never)} />
       {session.workspace.kind === 'PERSONAL' ? <Button kind="secondary" label="Intelligence" onPress={() => router.push('/investment/intelligence')} /> : null}
       <Row gap={space.sm}>
         <Button label="Comprar" icon="plus" onPress={() => router.push('/investment/buy')} style={{ flex: 1 }} />

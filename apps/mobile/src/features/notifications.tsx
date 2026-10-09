@@ -52,6 +52,7 @@ export function hrefFor(n: Notification): string | null {
   if(n.relatedEntityType==='monitoring_event'&&n.relatedEntityId)return `/investment/monitoring/event/${n.relatedEntityId}`;
   if (n.relatedEntityType === 'security' && n.relatedEntityId) return SECURITY_SCREENS[n.relatedEntityId] ?? null;
   if (n.metadata.security) return SECURITY_TITLES.find(([t]) => n.title.startsWith(t))?.[1] ?? null;
+  if (n.relatedEntityType === 'watch_item') return '/watchlist';
   if (n.relatedEntityType === 'account' && n.relatedEntityId) return `/accounts/${n.relatedEntityId}`;
   if (n.type === 'TRANSACTION_IMPORTED' && n.relatedEntityId) return `/review/${n.relatedEntityId}`;
   if (n.relatedEntityType === 'shortcut_integration') return '/integrations/ios-shortcuts';

@@ -44,7 +44,7 @@ export class SettingsService {
   async getSettings(ctx: AccessContext): Promise<WorkspaceSettings> {
     requireScope(ctx, 'accounts:read');
     const existing = await this.deps.store.forWorkspace(ctx).settings.get();
-    if (existing) return { ...existing, budgetPlan: normalizeBudgetPlan(existing.budgetPlan), quickAccounts: { ...DEFAULT_QUICK_ACCOUNTS, ...existing.quickAccounts }, contingencyPlans: existing.contingencyPlans ?? [] };
+    if (existing) return { ...existing, budgetPlan: normalizeBudgetPlan(existing.budgetPlan), quickAccounts: { ...DEFAULT_QUICK_ACCOUNTS, ...existing.quickAccounts }, contingencyPlans: existing.contingencyPlans ?? [], watchlist: existing.watchlist ?? [] };
     return (
       {
         workspaceId: ctx.workspaceId,
@@ -53,6 +53,7 @@ export class SettingsService {
         budgetPlan: DEFAULT_BUDGET_PLAN,
         quickAccounts: DEFAULT_QUICK_ACCOUNTS,
         contingencyPlans: [],
+        watchlist: [],
         ...newSyncMetadata(this.deps.clock),
       }
     );

@@ -1,20 +1,64 @@
 import type { ChartRange, PriceChart } from '@siena/domain';
-import { CHART_RANGES, technicals } from '@siena/domain';
+import { CHART_RANGES, CHART_GLOSSARY, guidedReading, technicals } from '@siena/domain';
+import type { ReadingPoint, Tone } from '@siena/domain';
 import { useEffect, useState } from 'react';
 import type { LayoutChangeEvent } from 'react-native';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Path, Stop } from 'react-native-svg';
 import { Card, Chip, ChipGroup, Divider, Row, Text } from '../ui/primitives';
 import { space, usePalette } from '../ui/theme';
 import { isPaired, marketCall } from './shortcuts-relay';
 
 const RANGE_LABELS: Record<ChartRange, string> = { '1D': '1D', '1W': '1S', '1M': '1M', '3M': '3M', '1Y': '1A', '5Y': '5A' };
-type Tab = 'summary' | 'technicals';
+type Tab = 'summary' | 'technicals' | 'guide';
 type Loaded = { readonly key: string; readonly chart: PriceChart | null };
 
 const num = (n: number | null | undefined, digits = 2) => (n == null ? '—' : n.toLocaleString('es-MX', { minimumFractionDigits: digits, maximumFractionDigits: digits }));
 const pct = (n: number | null) => (n == null ? '—' : `${n >= 0 ? '+' : ''}${n.toFixed(2)}%`);
 const volume = (n: number | null) => (n == null ? '—' : n >= 1e6 ? `${(n / 1e6).toFixed(2)} M` : n.toLocaleString('es-MX'));
+
+const TONE_LABELS: Record<Tone, string> = { positive: 'A favor', neutral: 'Neutral', negative: 'En contra' };
+
+/** One point of the reading: what it says, and (on tap) how it was worked out, step by step. */
+function Point({ point }: { point: ReadingPoint }) {
+  const p = usePalette();
+  const [open, setOpen] = useState(false);
+  const color = point.tone === 'positive' ? p.positive : point.tone === 'negative' ? p.negative : p.textMuted;
+  return (
+    <View style={{ gap: space.xs, borderLeftWidth: 3, borderLeftColor: color, paddingLeft: space.md }}>
+      <Row style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+        <Text variant="label">{point.title}</Text>
+        <Text variant="caption" style={{ color }}>{TONE_LABELS[point.tone]}</Text>
+      </Row>
+      <Text variant="heading">{point.value}</Text>
+      <Text tone="muted">{point.reading}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={`¿Cómo se calculó ${point.title}?`} onPress={() => setOpen((v) => !v)}>
+        <Text variant="caption" tone="accent">{open ? 'Ocultar el cálculo' : '¿Cómo se calculó?'}</Text>
+      </Pressable>
+      {open ? point.how.map((step, i) => <Text key={i} variant="caption" tone="muted">{i + 1}. {step}</Text>) : null}
+    </View>
+  );
+}
+
+/** «Lectura guiada»: the price history in plain words, each point with its working so a newcomer can learn to repeat it. */
+function Guide({ loaded, reading }: { loaded: boolean; reading: ReturnType<typeof guidedReading> | null }) {
+  const [help, setHelp] = useState(false);
+  if (!reading) return <Text tone="muted">{loaded ? 'Todavía no hay suficiente historial de precios para una lectura.' : 'Cargando el historial de un año…'}</Text>;
+  return (
+    <View style={{ gap: space.lg }}>
+      {reading.points.map((point) => <Point key={point.id} point={point} />)}
+      <Card>
+        <Text variant="label">Lectura conjunta</Text>
+        <Text>{reading.summary}</Text>
+      </Card>
+      <Pressable accessibilityRole="button" accessibilityLabel="Cómo leer esta gráfica" onPress={() => setHelp((v) => !v)}>
+        <Text tone="accent">{help ? 'Ocultar: cómo leer esta gráfica' : 'Cómo leer esta gráfica'}</Text>
+      </Pressable>
+      {help ? CHART_GLOSSARY.map((g) => <View key={g.term}><Text variant="label">{g.term}</Text><Text variant="caption" tone="muted">{g.meaning}</Text></View>) : null}
+      <Text variant="caption" tone="faint">{reading.disclaimer}</Text>
+    </View>
+  );
+}
 
 /** An answer from an older server (or an error body) has no series: treat it as «no chart». */
 const valid = (c: unknown): c is PriceChart => !!c && Array.isArray((c as PriceChart).points) && typeof (c as PriceChart).price === 'number' && !!(c as PriceChart).stats;
@@ -84,7 +128,7 @@ export function StockChart({ symbol }: { symbol: string }) {
   }, [paired, symbol, range, key]);
 
   useEffect(() => {
-    if (!paired || tab !== 'technicals' || year) return;
+    if (!paired || tab === 'summary' || year) return;
     let live = true;
     void marketCall<PriceChart>(`/chart?symbol=${encodeURIComponent(symbol)}&range=1Y`).then((c) => live && setYear(valid(c) ? c : null), () => undefined);
     return () => {
@@ -104,7 +148,9 @@ export function StockChart({ symbol }: { symbol: string }) {
   const s = chart?.stats;
   const t = year ? technicals(year.points) : null;
   const rows: [string, string][] =
-    tab === 'summary'
+    tab === 'guide'
+      ? []
+      : tab === 'summary'
       ? [
           ['Cierre anterior', num(s?.previousClose)],
           ['Apertura', num(s?.open)],
@@ -141,7 +187,9 @@ export function StockChart({ symbol }: { symbol: string }) {
       <ChipGroup>
         <Chip label="Resumen" selected={tab === 'summary'} onPress={() => setTab('summary')} />
         <Chip label="Técnicos" selected={tab === 'technicals'} onPress={() => setTab('technicals')} />
+        <Chip label="Lectura guiada" selected={tab === 'guide'} onPress={() => setTab('guide')} />
       </ChipGroup>
+      {tab === 'guide' ? <Guide loaded={!!year} reading={t ? guidedReading(t, chart?.stats ?? null) : null} /> : null}
       {rows.map(([label, value], i) => (
         <View key={label}>
           {i > 0 ? <Divider /> : null}
