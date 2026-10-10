@@ -16,6 +16,42 @@ Los errores del servidor y de la app llegan a `log_events` (relay) y se leen en 
 Nunca registres contraseñas, tokens, prompts del agente ni datos financieros: usa `store.logs.record()` / `opLog()`,
 que redactan solos. Los logs no son datos del usuario y no tienen llaves foráneas hacia ellos.
 
+## Calidad de código: SOLID (aplica a Claude, Codex y a quien edite)
+
+Antes de entregar un cambio, revisa estos puntos y, si por rapidez dejas algo sin separar,
+dilo en el mensaje final y anótalo en «Pendientes técnicos»:
+
+- **Responsabilidad única:** una función o componente hace una cosa. Separa la lógica pura
+  (reglas, cálculos) del servicio que guarda y de la pantalla que dibuja. Un componente que
+  carga datos, maneja estado y pinta debe partirse.
+- **Abierto/cerrado:** agregar una variante (otra hoja del Excel, otra regla, otro campo guardado)
+  no debería obligar a editar una función larga ni cinco archivos. Prefiere una lista de
+  piezas pequeñas a un bloque que crece.
+- **Sustitución e interfaces pequeñas:** depende de contratos mínimos (por ejemplo
+  `MarketDataProvider`), no de implementaciones concretas, y no obligues a implementar lo que no se usa.
+- **Inversión de dependencias:** el dominio no conoce pantallas, red ni almacenamiento; un módulo
+  de precios no debe llamar directamente a la lista de seguimiento (usa un evento o un
+  parámetro). No dupliques helpers: reutiliza o extrae.
+- **Pruebas:** cada pieza nueva con su prueba sin interfaz. Un cambio de estructura no cambia el comportamiento.
+
+### Pendientes técnicos (refactor sin cambio de comportamiento)
+
+Pendiente por decisión del dueño del proyecto (2026-10-10). No mezclar con cambios de producto.
+
+- [ ] `packages/domain/src/export/workbook.ts`: partir `workspaceToXlsx` en una función por hoja
+      (Resumen, Movimientos, Cuentas, Posiciones, Operaciones) y componerlas en una lista.
+- [ ] `WatchlistService.blank()` y `ContingencyService.blank()` están duplicados: extraer un
+      único «ajustes vacíos» del dominio de ajustes (`settings`).
+- [ ] `apps/mobile/src/features/market.ts` llama a `checkWatchlist`: desacoplar (callback o evento
+      tras refrescar precios) para que «precios de mercado» no conozca la lista de seguimiento.
+- [ ] `apps/mobile/src/features/stock-chart.tsx`: separar la carga de datos (hook) de la
+      presentación (tarjeta, pestañas, tabla), como ya se separó `price-area.tsx`.
+- [ ] `WorkspaceSettings` acumula campos sincronizados (quickAccounts, contingencyPlans,
+      watchlist): evaluar una tabla propia por tipo para no tocar modelo, servicio, respaldo,
+      SQLite y migración con cada campo nuevo.
+- Verificar con: `pnpm -s check`, `packages/domain/test/workbook.test.ts`,
+  `packages/domain/test/watchlist.test.ts`, `apps/mobile/e2e/watchlist.mjs` y `stock-chart.mjs`.
+
 ## Errores que ya pasaron en producción — no repetirlos
 
 ### 1. Nunca rechazar ni filtrar datos personales por `workspaceId` (2026-10-09)
