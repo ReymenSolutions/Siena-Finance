@@ -357,8 +357,8 @@ export class LogStore {
     }
     if (q.q) {
       const like = `%${q.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-      where.push("(message LIKE ? ESCAPE '\\' OR event LIKE ? ESCAPE '\\' OR context LIKE ? ESCAPE '\\')");
-      args.push(like, like, like);
+      where.push("(message LIKE ? ESCAPE '\\' OR event LIKE ? ESCAPE '\\' OR context LIKE ? ESCAPE '\\' OR request_id LIKE ? ESCAPE '\\')");
+      args.push(like, like, like, like);
     }
     const limit = Math.min(Math.max(q.limit ?? 50, 1), 200);
     const rows = this.db.prepare(`SELECT * FROM log_events ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY id DESC LIMIT ?`).all(...args, limit) as Record<string, unknown>[];

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createRelay, normalizePath } from '../src/app';
-import { LogStore, classifyAuditAction, redact, sanitizeText } from '../src/logs';
+import { LogStore, classifyAuditAction, redact, requestContext, sanitizeText } from '../src/logs';
 import { RelayStore } from '../src/store';
 import { hashPassword } from '../src/web-auth';
 
@@ -110,6 +110,20 @@ describe('lo que se escribe: redacción y seguridad', () => {
     logs.record({ category: 'APPLICATION', severity: 'ERROR', event: 'b', message: 'segunda' });
     expect(logs.waiting).toBe(0);
     expect(logs.query({}).map((r) => r.message).reverse()).toEqual(['primera', 'segunda']);
+  });
+});
+
+describe('búsqueda por una palabra', () => {
+  it('finds a line by its message, event, context or request id, and treats % and _ as plain text', () => {
+    const { logs } = bare();
+    logs.record({ category: 'API', severity: 'ERROR', event: 'http.request', message: 'POST /api/agent/v1/chat 503', context: { path: '/api/agent/v1/chat' } });
+    requestContext.run({ requestId: 'req-abc-12345', correlationId: 'req-abc-12345' }, () => logs.record({ category: 'APPLICATION', severity: 'ERROR', event: 'client.error', message: 'Falló el render del gráfico' }));
+    expect(logs.query({ q: 'agent' })).toHaveLength(1); // message and context
+    expect(logs.query({ q: 'render' })).toHaveLength(1);
+    expect(logs.query({ q: 'client.error' })).toHaveLength(1); // event
+    expect(logs.query({ q: 'abc-123' }).map((r) => r.event)).toEqual(['client.error']); // request id
+    expect(logs.query({ q: '100%' })).toHaveLength(0);
+    expect(logs.query({ q: '_' })).toHaveLength(0);
   });
 });
 

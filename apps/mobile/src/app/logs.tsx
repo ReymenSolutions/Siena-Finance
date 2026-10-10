@@ -1,5 +1,5 @@
 import * as Clipboard from 'expo-clipboard';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { errorMessage } from '../data/errors';
 import { formatLongDate, formatTimeAgo } from '../data/format';
@@ -7,7 +7,7 @@ import { useData } from '../data/session';
 import type { LogCategory, LogLine, LogSeverity, MaintenanceOutcome } from '../features/logs-admin';
 import { CATEGORY_LABELS, digest, fetchLogStats, fetchLogs, formatBytes, runLogMaintenance } from '../features/logs-admin';
 import { ConfirmSheet, Sheet, useToast } from '../ui/feedback';
-import { Banner, Button, Card, Chip, ChipGroup, Divider, ListItem, Loading, Screen, SectionTitle, Text } from '../ui/primitives';
+import { Banner, Button, Card, Chip, ChipGroup, Divider, Input, ListItem, Loading, Screen, SectionTitle, Text } from '../ui/primitives';
 import { space, usePalette } from '../ui/theme';
 
 const CATEGORIES = Object.keys(CATEGORY_LABELS) as LogCategory[];
@@ -29,6 +29,16 @@ export default function Logs() {
   const [category, setCategory] = useState<LogCategory | null>(null);
   const [severity, setSeverity] = useState<LogSeverity | null>('WARN');
   const [extra, setExtra] = useState<LogLine[]>([]);
+  // Search: `text` is what is typed; `q` is what is searched after a short pause.
+  const [text, setText] = useState('');
+  const [q, setQ] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setQ(text.trim());
+      setExtra([]);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [text]);
   const [version, setVersion] = useState(0);
   const [open, setOpen] = useState<LogLine | null>(null);
   const [outcome, setOutcome] = useState<MaintenanceOutcome | null>(null);
@@ -37,9 +47,9 @@ export default function Logs() {
   const [error, setError] = useState<string | null>(null);
 
   const { data } = useData(async () => {
-    const [stats, lines] = await Promise.all([fetchLogStats(), fetchLogs({ category, severity })]);
+    const [stats, lines] = await Promise.all([fetchLogStats(), fetchLogs({ category, severity, q })]);
     return { stats, lines };
-  }, [category, severity, version]);
+  }, [category, severity, q, version]);
 
   const tone = (s: LogSeverity) => (s === 'ERROR' || s === 'FATAL' ? p.negative : s === 'WARN' ? p.warning : p.textMuted);
   const lines = data ? [...data.lines, ...extra] : [];
@@ -73,7 +83,7 @@ export default function Logs() {
     const last = lines[lines.length - 1];
     if (!last) return;
     try {
-      setExtra([...extra, ...(await fetchLogs({ category, severity, before: last.id }))]);
+      setExtra([...extra, ...(await fetchLogs({ category, severity, q, before: last.id }))]);
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -101,6 +111,8 @@ export default function Logs() {
       <Button icon="doc" kind="secondary" label={copied === 'errors' ? 'Copiado al portapapeles' : 'Copiar errores recientes'} onPress={() => void copyErrors()} />
       <Text variant="caption" tone="faint">Copia un resumen sin datos sensibles que puedes pegarle a Claude para que revise y corrija fallos.</Text>
 
+      <SectionTitle title="Buscar" />
+      <Input value={text} onChangeText={setText} placeholder="Una palabra: timeout, 503, /agent, un Request ID…" autoCapitalize="none" autoCorrect={false} clearButtonMode="while-editing" returnKeyType="search" accessibilityLabel="Buscar en los registros" />
       <SectionTitle title="Filtrar" />
       <ChipGroup>
         <Chip label="Todas" selected={category === null} onPress={() => (setCategory(null), setExtra([]))} />
@@ -115,7 +127,7 @@ export default function Logs() {
       </ChipGroup>
 
       <Card>
-        {lines.length === 0 ? <Text tone="muted">Sin registros con este filtro.</Text> : null}
+        {lines.length === 0 ? <Text tone="muted">{q ? `Sin resultados para «${q}»${severity ? ' con este filtro. Prueba «Todo» para incluir también los registros informativos.' : '.'}` : 'Sin registros con este filtro.'}</Text> : null}
         {lines.map((l, i) => (
           <View key={l.id}>
             {i > 0 ? <Divider /> : null}

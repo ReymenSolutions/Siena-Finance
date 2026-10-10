@@ -40,6 +40,17 @@ export default async function ({ page, shot, base }) {
   await page.getByRole('button', { name: 'Cerrar' }).first().click().catch(() => undefined);
   await wait(500);
 
+  // Search by one word: finds the test error, and a word that matches nothing says so.
+  await page.getByLabel('Buscar en los registros').fill('Prueba de registro');
+  await wait(1500);
+  await expectText('Prueba de registro', 'búsqueda por una palabra');
+  await shot('lg3-busqueda');
+  await page.getByLabel('Buscar en los registros').fill('palabra-que-no-existe-xyz');
+  await wait(1500);
+  await expectText('Sin resultados para', 'búsqueda sin coincidencias');
+  await page.getByLabel('Buscar en los registros').fill('');
+  await wait(1200);
+
   await click('Simular limpieza', { wait: 1500 });
   await expectText('Se eliminarían', 'resultado de la simulación');
   await click('Copiar errores recientes', { wait: 600 });
