@@ -20,6 +20,12 @@ const SEVERITY_LABEL: Record<LogSeverity, string> = { DEBUG: 'Depuración', INFO
 export default function Logs() {
   const p = usePalette();
   const toast = useToast();
+  // Which copy button was just pressed: its label confirms it (a toast would hide behind the open sheet).
+  const [copied, setCopied] = useState<'record' | 'errors' | null>(null);
+  const flashCopied = (what: 'record' | 'errors') => {
+    setCopied(what);
+    setTimeout(() => setCopied((c) => (c === what ? null : c)), 2500);
+  };
   const [category, setCategory] = useState<LogCategory | null>(null);
   const [severity, setSeverity] = useState<LogSeverity | null>('WARN');
   const [extra, setExtra] = useState<LogLine[]>([]);
@@ -57,6 +63,7 @@ export default function Logs() {
       const recent = await fetchLogs({ severity: 'ERROR', limit: 50 });
       await Clipboard.setStringAsync(recent.length ? digest(recent) : 'Siena — sin errores recientes.');
       toast({ message: recent.length ? `Copiados ${recent.length} errores` : 'No hay errores recientes' });
+      flashCopied('errors');
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -91,7 +98,7 @@ export default function Logs() {
         {stats.waiting > 0 ? <Banner tone="warning">{stats.waiting} registros esperan para escribirse.</Banner> : null}
       </Card>
 
-      <Button icon="doc" kind="secondary" label="Copiar errores recientes" onPress={() => void copyErrors()} />
+      <Button icon="doc" kind="secondary" label={copied === 'errors' ? 'Copiado al portapapeles' : 'Copiar errores recientes'} onPress={() => void copyErrors()} />
       <Text variant="caption" tone="faint">Copia un resumen sin datos sensibles que puedes pegarle a Claude para que revise y corrija fallos.</Text>
 
       <SectionTitle title="Filtrar" />
@@ -162,7 +169,7 @@ export default function Logs() {
             {open.requestId ? <Text variant="caption" tone="muted">Request ID: {open.requestId}</Text> : null}
             {open.userRef ? <Text variant="caption" tone="muted">Cuenta (seudónimo): {open.userRef}</Text> : null}
             {open.context ? <Text variant="caption" style={{ fontFamily: 'monospace' }}>{JSON.stringify(open.context, null, 2)}</Text> : null}
-            <Button kind="secondary" label="Copiar este registro" onPress={() => void Clipboard.setStringAsync(digest([open])).then(() => toast({ message: 'Copiado' }))} />
+            <Button kind={copied === 'record' ? 'primary' : 'secondary'} icon={copied === 'record' ? 'check' : undefined} label={copied === 'record' ? 'Copiado al portapapeles' : 'Copiar este registro'} onPress={() => void Clipboard.setStringAsync(digest([open])).then(() => flashCopied('record'))} />
           </>
         ) : null}
       </Sheet>

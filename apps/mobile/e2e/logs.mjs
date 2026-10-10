@@ -33,6 +33,8 @@ export default async function ({ page, shot, base }) {
   await page.getByText('Prueba de registro', { exact: false }).first().click();
   await wait(900);
   await expectText('Request ID', 'detalle con Request ID');
+  await click('Copiar este registro', { wait: 400 });
+  await expectText('Copiado al portapapeles', 'confirmación visible al copiar un registro');
   await shot('lg2-detalle');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Cerrar' }).first().click().catch(() => undefined);
@@ -40,6 +42,7 @@ export default async function ({ page, shot, base }) {
 
   await click('Simular limpieza', { wait: 1500 });
   await expectText('Se eliminarían', 'resultado de la simulación');
-  await click('Copiar errores recientes', { wait: 1200 });
+  await click('Copiar errores recientes', { wait: 600 });
+  await expectText('Copiado al portapapeles', 'confirmación visible al copiar errores');
   console.log('logs ok');
 }

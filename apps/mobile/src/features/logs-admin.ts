@@ -75,7 +75,8 @@ export function digest(lines: readonly LogLine[]): string {
     const ctx = l.context && typeof l.context === 'object' ? JSON.stringify(l.context).slice(0, 600) : '';
     return `${l.ts} [${l.severity}] ${l.category} ${l.event}${l.status ? ` ${l.status}` : ''} — ${l.message}${l.requestId ? ` (req ${l.requestId})` : ''}${ctx ? `\n   ${ctx}` : ''}`;
   });
-  return `Siena — errores recientes (${lines.length})\n${rows.join('\n')}`;
+  // One record copied from its detail is not a list of errors: say what it is.
+  return `${lines.length === 1 ? 'Siena — registro' : `Siena — errores recientes (${lines.length})`}\n${rows.join('\n')}`;
 }
 
 export const formatBytes = (n: number | null): string => (n === null ? '—' : n < 1024 ? `${n} B` : n < 1_048_576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1_048_576).toFixed(1)} MB`);
