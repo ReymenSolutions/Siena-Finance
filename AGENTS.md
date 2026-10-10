@@ -16,6 +16,15 @@ Los errores del servidor y de la app llegan a `log_events` (relay) y se leen en 
 Nunca registres contraseñas, tokens, prompts del agente ni datos financieros: usa `store.logs.record()` / `opLog()`,
 que redactan solos. Los logs no son datos del usuario y no tienen llaves foráneas hacia ellos.
 
+## Documentación: todo cambio queda en el repositorio
+
+Quien cambie algo (Claude, Codex u otra persona) lo documenta **en el mismo commit**:
+
+- Anota el cambio en [`docs/CHANGELOG.md`](docs/CHANGELOG.md) (y, si es de Siena Agent, también en `docs/siena-agent/CHANGELOG.md`): qué se tocó, cómo se probó, migraciones o variables nuevas y qué hacer al desplegar.
+- Actualiza o crea el documento de la función: [acciones-seguimiento](docs/acciones-seguimiento.md), [exportar-excel](docs/exportar-excel.md), [ui-comportamientos](docs/ui-comportamientos.md), [siena-agent/UI](docs/siena-agent/UI.md), [logging](docs/logging.md), [deployment](docs/deployment.md#operación-en-el-vps).
+- Si algo se probó solo en parte (por ejemplo, e2e largos sin correr) dilo ahí.
+- Un error que ya pasó en producción va en «Errores que ya pasaron» más abajo.
+
 ## Calidad de código: SOLID (aplica a Claude, Codex y a quien edite)
 
 Antes de entregar un cambio, revisa estos puntos y, si por rapidez dejas algo sin separar,

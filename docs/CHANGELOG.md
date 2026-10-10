@@ -1,0 +1,38 @@
+# Registro de cambios
+
+Cada cambio de producto, servidor o despliegue se anota aquí (más reciente primero), con qué se tocó, cómo se probó y qué hay que hacer al desplegar. Los detalles viven en el documento enlazado. Siena Agent tiene además su propio historial en [siena-agent/CHANGELOG.md](siena-agent/CHANGELOG.md).
+
+Despliegue (siempre): `cd /opt/siena && ./deploy/siena/update.sh`, y cerrar y volver a abrir la PWA en el iPhone.
+
+## 2026-10-10
+
+### Siena Agent: interfaz simple y en español
+Solo presentación; el logo de Inicio sigue abriendo `/agent`. Chat con burbujas, sugerencias en chips, compositor fijo, evidencia plegada, «Más opciones», hub «Herramientas de inversión» (`/investment/intelligence`) y «Preguntar a Siena» en todas las pantallas. Detalle y selectores de e2e: [siena-agent/UI.md](siena-agent/UI.md). Pendiente: traducir los códigos en inglés de Oportunidades, Alertas, Tesis y Portafolio (exige actualizar sus e2e).
+
+### Registros (Administración)
+- Barra de búsqueda por una palabra (mensaje, evento, contexto o Request ID); `LogStore.query({ q })` ahora también compara `request_id`.
+- «Copiar este registro» confirma con «Copiado al portapapeles» dentro de la hoja; un registro suelto se titula «Siena — registro» (la lista, «errores recientes»).
+- Monitoreo en primer plano (`features/monitoring-foreground.tsx`): si el servidor responde `agent_disabled` / `agent_module_disabled` deja de consultar cada minuto (evita ráfagas de 503 en Registros).
+- Pruebas: `apps/relay/test/logs.test.ts` (búsqueda), `apps/mobile/e2e/logs.mjs`. Diseño general: [logging.md](logging.md).
+
+### Excel: ingresos y «Por cuenta»
+Los ingresos en la moneda base cuentan aunque no tengan monto base guardado; la hoja Resumen trae la tabla «Por cuenta» (ingresos, otras entradas, gastos, otras salidas, saldo). Ver [exportar-excel.md](exportar-excel.md).
+
+### Gráfica de acciones, lista de seguimiento y estudio
+Cursor (arrastrar y toque fijo), ejes de precio y hora, ocultar la tarjeta, lectura guiada, «Acciones a monitorear» con alertas de precio y «Estudio de la empresa». **Migración nueva: SQLite v22 y Postgres 0016** (`watchlist` en `workspace_settings`). Ver [acciones-seguimiento.md](acciones-seguimiento.md).
+
+### Interfaz
+Avisos (toast) pegados al borde inferior cuando no hay barra de pestañas; campos de varias líneas con relleno vertical (también el de Siena Agent). Ver [ui-comportamientos.md](ui-comportamientos.md).
+
+### Administración: usuarios con Siena+
+El panel cuenta como Siena+ a todo usuario activo con plan `PLUS` (administradores incluidos), igual que la lista; lista paginada con búsqueda y filtro «Siena+». Ver [ui-comportamientos.md](ui-comportamientos.md#administración-usuarios).
+
+### Operación
+Comandos de Termius, variables y diagnóstico del atajo de Apple Pay: [deployment.md](deployment.md#operación-en-el-vps).
+
+### Calidad de código
+Reglas SOLID para Claude y Codex y lista de pendientes técnicos en [`AGENTS.md`](../AGENTS.md).
+
+## 2026-10-09
+
+Barra inferior persistente en las secciones, pago de tarjeta estilo banco, «Inicio» sube al tope y luego actualiza, gráfica por rangos y endpoint `/api/market/v1/chart`, Excel con formato Siena, sistema de Registros. Ver [ui-comportamientos.md](ui-comportamientos.md), [acciones-seguimiento.md](acciones-seguimiento.md), [exportar-excel.md](exportar-excel.md) y [logging.md](logging.md).

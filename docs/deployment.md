@@ -12,3 +12,39 @@ Alpha 0.1 no tiene servidor: la app funciona sola en el dispositivo (perfil **Lo
 Siena Server (futuro): API `/api/v1` sobre los mismos servicios de `@siena/domain`, Postgres con el esquema de `infra/postgres` (RLS por workspace), tokens de dispositivo con scopes e idempotency keys, y Docker Compose (reverse proxy + API + Postgres). No habrá dependencia obligatoria de Vercel, Firebase ni Supabase (§175).
 
 La PWA es el build web de `apps/mobile`, servido con cabeceras COOP/COEP (ver `apps/mobile/scripts/serve-web.mjs` y `deploy/siena/nginx.conf`). Su service worker (`public/sw.js`) solo guarda el código, las fuentes y los iconos de la app, nunca datos financieros ni respuestas de `/api/` (§214); los datos viven en el almacenamiento del navegador. Las páginas se piden primero a la red, así que una actualización llega en cuanto hay conexión.
+
+
+## Operación en el VPS
+
+Ruta de instalación `/opt/siena`. Actualizar (hace `git pull --ff-only`, reconstruye web y relay y conserva los datos del volumen):
+
+```sh
+cd /opt/siena && ./deploy/siena/update.sh
+```
+
+Después hay que cerrar y volver a abrir la PWA instalada en el iPhone. Las migraciones de la app (SQLite en el dispositivo) y las de Postgres (`infra/postgres/migrations`) son aditivas; la última es la `0016_watchlist.sql` (SQLite v22).
+
+### Variables del `.env` (`deploy/siena/.env`)
+
+| Variable | Para qué |
+| --- | --- |
+| `SIENA_SECRET_KEY` | Llave de 32 bytes en base64 con la que el servidor cifra datos y los secretos de la verificación en dos pasos. **No es una clave de API.** No se cambia: invalida lo cifrado. |
+| `ANTHROPIC_API_KEY`, `SIENA_AI_MODEL` | La IA de Siena (texto libre, recibos, asistente). Modelo por defecto `claude-sonnet-5-5`. |
+| `SIENA_AGENT_AI_KEY`, `SIENA_AGENT_AI_MODEL`, `SIENA_AGENT_FAST_MODEL`, `SIENA_AGENT_REASONING_MODEL` | Siena Agent (otra clave y otros modelos que la IA de Siena). Sin ellas el agente no tiene IA. |
+| `SIENA_AGENT_*_MODE` (p. ej. `SIENA_AGENT_MONITORING_MODE`) | Enciende módulos del agente en producción. Apagado: el servidor responde 503 `agent_module_disabled` y la app deja de consultarlo. |
+
+Nunca pegues claves en chats ni capturas.
+
+### Listar los modelos de Anthropic disponibles (Termius)
+
+Una sola línea, sin heredoc (los bloques de varias líneas se rompen al pegarlos). No imprime la clave. Si la clave no está ligada a un workspace, Anthropic responde 400 («must include the anthropic-workspace-id header»): agrega el encabezado con el ID de tu workspace (consola de Anthropic → Settings → Workspaces, empieza con `wrkspc_`).
+
+```sh
+sudo docker exec -e WS='wrkspc_TU_ID' siena-relay node -e 'const k=process.env.ANTHROPIC_API_KEY;if(!k){console.error("ANTHROPIC_API_KEY ausente en el contenedor.");process.exit(1)}fetch("https://api.anthropic.com/v1/models?limit=100",{headers:{"x-api-key":k,"anthropic-version":"2023-06-01","anthropic-workspace-id":process.env.WS}}).then(async r=>{const t=await r.text();if(!r.ok){console.error("Anthropic HTTP "+r.status+": "+t.slice(0,400));process.exit(1)}JSON.parse(t).data.forEach(m=>console.log(m.id))}).catch(e=>{console.error("Fallo: "+e.message);process.exit(1)})'
+```
+
+El relay **no** manda el encabezado de workspace en sus llamadas a Anthropic: si «Probar la IA» (Administración) falla con ese mensaje, hay que usar una clave ligada a un workspace o agregar el encabezado al relay.
+
+### Atajo de Apple Pay: «There was a problem running the automation»
+
+Es un error genérico de iOS. Causas, de más a menos probable: el servidor se reinició o actualizaba en ese momento; el token se regeneró o desconectó (401); iOS agotó el tiempo esperando la notificación del banco o el cargo fue rechazado ([apple-pay-shortcuts.md](apple-pay-shortcuts.md)); sin conexión. Diagnóstico: Administración → Registros (si no hay nada de esa hora, la petición no llegó), el botón de prueba en Configuración → Integraciones → iOS Shortcuts y correr el atajo a mano en la app Atajos.
