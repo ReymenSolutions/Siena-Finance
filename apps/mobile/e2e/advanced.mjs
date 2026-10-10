@@ -6,7 +6,7 @@ export default async function(context){
  await page.waitForTimeout(30000);
  let reasoningRequests=0;page.on('request',r=>{if(/\/(advanced\/explain|chat\/turn|research\/analyze|portfolio\/analyze)/.test(r.url()))reasoningRequests++;});
  const click=async name=>{await page.getByRole('button',{name,exact:true}).first().click();await page.waitForTimeout(1000);};
- await page.goto(`${base}/investment/intelligence`,{waitUntil:'networkidle'});await click('Advanced');await click('Thesis Broker · USD');await page.waitForTimeout(1000);
+ await page.goto(`${base}/investment/intelligence`,{waitUntil:'networkidle'});await click('Análisis avanzado');await click('Thesis Broker · USD');await page.waitForTimeout(1000);
  let text=await page.locator('body').innerText();if(!text.includes('0 tokens de IA')||!text.includes('Cash contable'))throw new Error('Advanced dashboard missing deterministic baseline');
  await click('Calcular correlación');text=await page.locator('body').innerText();if(!text.includes('INSUFFICIENT_DATA')&&!text.includes('UNAVAILABLE'))throw new Error('Missing-history correlation invented');await shot('advanced-correlation-degraded');
  await click('Mapa de riesgos');await shot('advanced-risk-map');

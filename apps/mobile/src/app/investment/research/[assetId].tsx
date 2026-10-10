@@ -69,9 +69,9 @@ export default function AssetResearch() {
     catch (e) { setRemote({ key: requestedKey, report, error: agentErrorMessage(e) }); }
     finally { setBusyKey(null); }
   }
-  if (session.workspace.kind !== 'PERSONAL') return <Screen back title="Asset Research"><Banner tone="warning">Solo espacios personales.</Banner></Screen>;
-  if (error) return <Screen back title="Asset Research"><Banner tone="warning">{errorMessage(error)}</Banner></Screen>;
-  if (!local || local.contextKey !== key) return <Screen back title="Asset Research"><Loading /></Screen>;
+  if (session.workspace.kind !== 'PERSONAL') return <Screen back title="Investigar una acción"><Banner tone="warning">Solo espacios personales.</Banner></Screen>;
+  if (error) return <Screen back title="Investigar una acción"><Banner tone="warning">{errorMessage(error)}</Banner></Screen>;
+  if (!local || local.contextKey !== key) return <Screen back title="Investigar una acción"><Loading /></Screen>;
   const asset = local.asset; const history = report?.sections.history;
   const localMeta: ResearchSectionMeta = { origin: 'LIVE_DATA', state: 'READY', source: 'Siena · registros locales', retrievedAt: new Date().toISOString(), effectiveAt: asset.updatedAt, reasons: [] };
   const ai = report?.ai;

@@ -14,7 +14,7 @@ export default async function(context) {
   const pattern='**/api/agent/v1/**';
   const fail=async(status,code)=>page.route(pattern,route=>route.fulfill({status,contentType:code?'application/json':'text/html',body:code?JSON.stringify({error:code,message:'Technical diagnostics only'}):'<h1>404 Not Found</h1>'}));
   const recover=()=>page.unroute(pattern);
-  await page.goto(base,{waitUntil:'networkidle'});await click('Abrir Siena Agent');await click('Thesis Broker');
+  await page.goto(base,{waitUntil:'networkidle'});await click('Abrir Siena Agent');await click('Thesis Broker');await click('Más opciones');
   await page.getByLabel('Mensaje para Siena').fill('¿Qué es RSI?');await click('Enviar a Siena');
   const beforeFailure=await text();if(!beforeFailure.includes('momentum'))throw new Error('Cached conversation fixture missing');
   await page.getByLabel('Mensaje para Siena').fill('Mi borrador pendiente');
@@ -25,12 +25,12 @@ export default async function(context) {
   if(!await page.getByRole('button',{name:'Enviar a Siena',exact:true}).isDisabled())throw new Error('Unavailable Agent permits sending');
   if(await page.getByRole('button',{name:'Ver portafolio local',exact:true}).isDisabled())throw new Error('Relay failure blocks local navigation');
   await shot('agent-proxy-404-local-preserved');
-  await recover();await click('Recuperar conversación / Reintentar conexión');
+  await recover();await click('Reintentar conexión');
   if(await page.getByRole('button',{name:'Enviar a Siena',exact:true}).isDisabled()||(await text()).includes('proxy'))throw new Error('Agent retry did not recover');
   for(const [status,code,message] of [[401,'unauthorized','sesión expiró'],[503,'agent_module_disabled','deshabilitada'],[502,undefined,'temporalmente']]) {
-    await fail(status,code);await click('Recuperar conversación / Reintentar conexión');
+    await fail(status,code);await click('Reintentar conexión');
     if(!(await text()).includes(message))throw new Error(`Wrong availability message for ${status}`);
-    await recover();await click('Recuperar conversación / Reintentar conexión');
+    await recover();await click('Reintentar conexión');
   }
   const manualTurns=tokens;
   await fail(404);await page.goto(`${base}/investment/scenarios`,{waitUntil:'networkidle'});await click('Thesis Broker · USD');

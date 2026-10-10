@@ -6,7 +6,7 @@ export default async function ({ page, shot, base }) {
   await go('/'); await click('Continuar'); await page.getByPlaceholder('Tu nombre').fill('Portfolio Test'); await click('Empezar');
   await go('/accounts/new?type=BROKERAGE'); await page.getByPlaceholder('Interactive Brokers').fill('Phase 3 Broker'); await page.getByLabel('Monto').first().fill('1000'); await click('Guardar', true);
   await go('/investment/buy?symbol=AAPL&quantity=1&price=100'); await click('Registrar compra');
-  await go('/investment/intelligence'); await click('Portfolio', true);
+  await go('/investment/intelligence'); await click('Mi portafolio', true);
   await page.getByText('Selecciona cuentas', { exact: true }).waitFor();
   await click('Phase 3 Broker'); await click('USD', true); await page.waitForTimeout(1000);
   let text = await page.locator('body').innerText();
@@ -21,7 +21,7 @@ export default async function ({ page, shot, base }) {
   if ((await page.getByLabel('Máximo por posición (%)', { exact: true }).inputValue()) !== '12') throw new Error('Policy did not survive reload');
   if (analyses !== 0) throw new Error('Policy editing invoked AI');
   await shot('portfolio-policy-persisted');
-  await click('Asset Research', true); await page.getByText('Análisis con Siena', { exact: true }).waitFor();
+  await click('Investigar una acción', true); await page.getByText('Análisis con Siena', { exact: true }).waitFor();
   if (analyses !== 0) throw new Error('Opening asset research invoked AI');
   console.log('Portfolio Intelligence degraded UI: accounting cash, explicit selection, policy persistence, zero AI calls');
 }

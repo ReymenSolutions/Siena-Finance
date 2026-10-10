@@ -58,7 +58,7 @@ export default function AssetDetail() {
       title={asset.symbol}
       right={<IconButton icon="spark" label={asset.isFavorite ? 'Quitar de favoritos' : 'Agregar a favoritos'} color={asset.isFavorite ? '#E2A300' : undefined} onPress={() => void session.services.investments.setFavorite(session.ctx, asset.id, !asset.isFavorite).then(session.refresh)} />}
     >
-      {session.workspace.kind === "PERSONAL" ? <Button label="Ask Siena" onPress={()=>openSienaAgent({source:"ASSET",mode:"ASSET_RESEARCH",workspaceId:session.workspace.id,assetId:asset.id})}/> : null}
+      {session.workspace.kind === "PERSONAL" ? <Button label="Preguntar a Siena" onPress={()=>openSienaAgent({source:"ASSET",mode:"ASSET_RESEARCH",workspaceId:session.workspace.id,assetId:asset.id})}/> : null}
       {asset.name !== asset.symbol ? <Text tone="muted">{asset.name}</Text> : null}
       {asset.assetType === 'STOCK' || asset.assetType === 'ETF' ? <StockChart symbol={asset.symbol} /> : null}
       {positions.map((position) => {

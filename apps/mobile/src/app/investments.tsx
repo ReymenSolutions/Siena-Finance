@@ -38,7 +38,7 @@ export default function Investments() {
   const last = market.result?.at ?? lastMarketRefresh();
   const [openTx, setOpenTx] = useState<InvestmentTransaction | null>(null);
 
-  if (!data) return <Screen back title="Inversiones">{session.workspace.kind === "PERSONAL" ? <Button label="Ask Siena" onPress={()=>openSienaAgent({source:"INVESTMENTS",workspaceId:session.workspace.id})}/> : null}<Loading /></Screen>;
+  if (!data) return <Screen back title="Inversiones">{session.workspace.kind === "PERSONAL" ? <Button label="Preguntar a Siena" onPress={()=>openSienaAgent({source:"INVESTMENTS",workspaceId:session.workspace.id})}/> : null}<Loading /></Screen>;
   // Stable colour per asset (order it was added), shared by the donut and the rows.
   const order = [...data.snapshot.assets].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((a) => a.id as string);
   const palette = categoricalColors(p);
@@ -46,9 +46,9 @@ export default function Investments() {
   const activity = [...data.snapshot.investmentTransactions].sort((a, b) => b.occurredOn.localeCompare(a.occurredOn) || b.occurredAt.localeCompare(a.occurredAt)).slice(0, 15);
 
   return (
-    <Screen back title="Inversiones">{session.workspace.kind === "PERSONAL" ? <Button label="Ask Siena" onPress={()=>openSienaAgent({source:"INVESTMENTS",workspaceId:session.workspace.id})}/> : null}
+    <Screen back title="Inversiones">{session.workspace.kind === "PERSONAL" ? <Button label="Preguntar a Siena" onPress={()=>openSienaAgent({source:"INVESTMENTS",workspaceId:session.workspace.id})}/> : null}
       <Button kind="secondary" icon="spark" label="Acciones a monitorear" onPress={() => router.push('/watchlist' as never)} />
-      {session.workspace.kind === 'PERSONAL' ? <Button kind="secondary" label="Intelligence" onPress={() => router.push('/investment/intelligence')} /> : null}
+      {session.workspace.kind === 'PERSONAL' ? <Button kind="secondary" label="Herramientas de inversión" onPress={() => router.push('/investment/intelligence')} /> : null}
       <Row gap={space.sm}>
         <Button label="Comprar" icon="plus" onPress={() => router.push('/investment/buy')} style={{ flex: 1 }} />
         <Button kind="secondary" label="Vender" onPress={() => router.push('/investment/sell')} style={{ flex: 1 }} />

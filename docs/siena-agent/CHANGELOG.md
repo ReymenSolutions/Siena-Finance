@@ -189,3 +189,14 @@ Reconciliation with main d1e9d86: preserve existing watchlist/stock pages, chart
 Validation on reconciled main d1e9d86: pnpm check PASS (871 tests:418 domain/79 SQLite/374 relay), lint/typecheck, relay build and web export. New browser research-candidates flow PASS: registration/cancellation/duplicate protection, original listing separation, no changes to ledger/quotes/strategy/thesis/proposals, reload and backup, local Scout with honest missing data, no Agent/AI/market calls. HTTP regression includes restored backup, synced candidate without position, owner/shared isolation and unchanged ledger cursor. No native/live AI/live market or production authenticated validation claimed. Evidence: /tmp/siena-candidates-{check,relay-build,export,e2e}.log; screenshots:/tmp/siena-candidates-e2e. Initial sandbox blocked loopback listeners; rerun with permitted local test execution passed.
 
 Existing opportunity-scout browser regression also PASS on updated main, including thesis creation/immutable revisions, thematic evidence, conservative filters/null rankings, reversible saves, reload and zero automatic AI. Evidence:/tmp/siena-candidates-scout-regression.log.
+
+## 2026-10-10 — Rediseño de la interfaz de Siena Agent (solo presentación)
+
+Sin cambios de lógica, rutas, esquemas ni servidor. El logo de Inicio sigue abriendo `/agent` (`SienaAgentLauncher`).
+
+- `/agent`: chat con burbujas, sugerencias como chips (no envían solas), compositor fijo abajo («Mensaje para Siena» / «Enviar a Siena» conservan su nombre accesible), estados en español (`features/agent-ui.tsx`: `DATA_QUALITY`, `AI_STATE`, `RECOMMENDATION`), evidencia plegada («Ver de dónde salió») y opciones secundarias en «Más opciones».
+- `/investment/intelligence` ahora se llama «Herramientas de inversión»: nueve herramientas agrupadas por lo que la persona quiere hacer.
+- «Ask Siena» → «Preguntar a Siena» en todas las pantallas; títulos de pantallas de inversión en español.
+- Selectores de e2e actualizados (`agent-chat`, `agent-availability`, `advanced`, `investment-thesis`, `portfolio-intelligence`): `IA no disponible`, `Preparar alerta`, `Reintentar conexión` y `Más opciones` (abrir antes de `Eliminar conversación` / `Ver portafolio local`), `Mi portafolio`, `Mis tesis`, `Análisis avanzado`, `Investigar una acción`, `Historial de revisiones`.
+- **No se ejecutaron** las cadenas e2e largas tras este cambio (solo capturas con el servidor de pruebas). Correr `agent-chat.mjs` y `agent-availability.mjs` antes de dar por cerrado.
+- Pendiente (segunda etapa): códigos en inglés visibles en Oportunidades, Alertas, Tesis y Portafolio (`UNKNOWN`, `WATCHING`, `PRICE_BELOW`, «0 tokens»…); traducirlos exige actualizar los e2e que los verifican.

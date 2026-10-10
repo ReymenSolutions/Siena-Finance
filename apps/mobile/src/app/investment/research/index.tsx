@@ -10,15 +10,15 @@ export default function Research() {
   const [query, setQuery] = useState('');
   const [accounts, setAccounts] = useState<string[]>([]);
   const { data, error } = useData((s) => s.services.finance.snapshot(s.ctx));
-  if (session.workspace.kind !== 'PERSONAL') return <Screen back title="Research"><Banner tone="warning">Solo espacios personales.</Banner></Screen>;
-  if (error) return <Screen back title="Research"><Banner tone="warning">{errorMessage(error)}</Banner></Screen>;
-  if (!data) return <Screen back title="Research"><Loading /></Screen>;
+  if (session.workspace.kind !== 'PERSONAL') return <Screen back title="Investigación"><Banner tone="warning">Solo espacios personales.</Banner></Screen>;
+  if (error) return <Screen back title="Investigación"><Banner tone="warning">{errorMessage(error)}</Banner></Screen>;
+  if (!data) return <Screen back title="Investigación"><Loading /></Screen>;
   const brokers = data.accounts.filter((a) => a.type === 'BROKERAGE' && a.archivedAt === null && a.deletedAt === null);
   const selected = accounts.filter((id) => brokers.some((a) => a.id === id));
   const assets = data.assets.filter((a) => a.deletedAt === null && `${a.symbol} ${a.name} ${a.identity?.originalMarket ?? a.exchange ?? ''} ${a.currency}`.toLowerCase().includes(query.toLowerCase()));
-  return <Screen back title="Research">
+  return <Screen back title="Investigación">
     <Banner>Abrir Research consume 0 tokens AI. Elige explícitamente las cuentas BROKERAGE de contexto.</Banner>
-    <Button label="Research temático" onPress={()=>router.push("/investment/research/thematic")}/>
+    <Button label="Investigación temática" onPress={()=>router.push("/investment/research/thematic")}/>
     <ResearchCandidateForm onRegistered={() => setQuery('')} />
     <Button label="Acciones a monitorear" kind="secondary" onPress={() => router.push('/watchlist')} />
     <SectionTitle title="Cuentas" />

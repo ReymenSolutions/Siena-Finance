@@ -1,18 +1,75 @@
-import { openSienaAgent } from '../../features/siena-agent';
 import { router } from 'expo-router';
+import type { ReactNode } from 'react';
+import { View } from 'react-native';
 import { useReady } from '../../data/session';
-import { Banner, Button, Card, Screen, Text } from '../../ui/primitives';
+import { openSienaAgent } from '../../features/siena-agent';
+import type { IconName } from '../../ui/Icon';
+import { Icon } from '../../ui/Icon';
+import { Banner, Button, Card, Divider, ListItem, Screen, Text } from '../../ui/primitives';
+import { usePalette } from '../../ui/theme';
 
-export default function InvestmentIntelligence() {
+interface Tool {
+  readonly icon: IconName;
+  readonly title: string;
+  readonly about: string;
+  readonly path: string;
+}
+
+/** The tools, grouped by what a person wants to do (not by what the engine behind them is called). */
+const GROUPS: readonly { readonly title: string; readonly tools: readonly Tool[] }[] = [
+  {
+    title: 'Revisar lo que tengo',
+    tools: [
+      { icon: 'pie', title: 'Mi portafolio', about: 'Cuánto tienes, cómo está repartido y qué riesgos ves.', path: '/investment/portfolio' },
+      { icon: 'doc', title: 'Mis tesis', about: 'Por qué compraste cada activo y si sigue teniendo sentido.', path: '/investment/thesis' },
+    ],
+  },
+  {
+    title: 'Encontrar y estudiar',
+    tools: [
+      { icon: 'search', title: 'Investigar una acción', about: 'Datos, historial y evidencia de un activo.', path: '/investment/research' },
+      { icon: 'spark', title: 'Buscar oportunidades', about: 'Ideas filtradas con reglas claras, sin usar IA.', path: '/investment/opportunities' },
+    ],
+  },
+  {
+    title: 'Vigilar y planear',
+    tools: [
+      { icon: 'bell', title: 'Alertas', about: 'Avisos cuando un precio o una condición se cumple.', path: '/investment/monitoring' },
+      { icon: 'trend', title: 'Escenarios', about: 'Qué pasaría con tu portafolio si algo cambia.', path: '/investment/scenarios' },
+      { icon: 'chart', title: 'Análisis avanzado', about: 'Correlaciones, distribución y comparaciones.', path: '/investment/advanced' },
+      { icon: 'list', title: 'Historial de recomendaciones', about: 'Lo que Siena te sugirió antes y qué pasó después.', path: '/investment/recommendation-history' },
+    ],
+  },
+];
+
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <Card>
+      <Text variant="label" tone="muted">{title}</Text>
+      {children}
+    </Card>
+  );
+}
+
+export default function InvestmentTools() {
   const session = useReady();
-  return <Screen back title="Intelligence">
-    {session.workspace.kind !== 'PERSONAL' ? <Banner tone="warning">Intelligence está disponible solo en espacios personales.</Banner> : <>
-      <Button label="Ask Siena" onPress={()=>openSienaAgent({source:"INVESTMENTS",workspaceId:session.workspace.id})}/><Card><Text variant="heading">Advanced Intelligence</Text><Text tone="muted">Correlation, escenarios hipotéticos, allocation e historia con datos compatibles.</Text><Button label="Advanced" onPress={()=>router.push('/investment/advanced')}/><Button label="Scenarios" onPress={()=>router.push('/investment/scenarios')}/><Button label="Recommendation History" onPress={()=>router.push('/investment/recommendation-history')}/></Card><Card><Text variant="heading">Asset Research</Text><Text tone="muted">Consulta la identidad, datos disponibles y evidencia de un activo. El análisis AI requiere una acción explícita.</Text><Button label="Research" onPress={() => router.push('/investment/research')} /></Card>
-      <Card><Text variant="heading">Portfolio Intelligence</Text><Text tone="muted">Cash contable, allocation, exposición y límites deterministas. AI solo mediante acción explícita.</Text><Button label="Portfolio" onPress={() => router.push('/investment/portfolio')} /></Card>
-      <Card><Text variant="heading">Investment Thesis</Text><Text tone="muted">Tesis, revisiones inmutables y reevaluación explícita.</Text><Button label="Thesis" onPress={()=>router.push('/investment/thesis')}/></Card>
-      <Card><Text variant="heading">Opportunity Scout</Text><Text tone="muted">Universo configurado y evidencia disponible; screening sin AI.</Text><Button label="Opportunities" onPress={()=>router.push('/investment/opportunities')}/></Card>
-      <Card><Text variant="heading">Alerts / Monitoring</Text><Text tone="muted">Reglas explícitas y evidencia determinista. Sin AI automática.</Text><Button label="Alerts / Monitoring" onPress={()=>router.push('/investment/monitoring')}/></Card>
-      <Banner>Evaluación de desarrollo con FMP Basic. Los datos premium y las recomendaciones pueden estar no disponibles.</Banner>
-    </>}
-  </Screen>;
+  const p = usePalette();
+  if (session.workspace.kind !== 'PERSONAL') return <Screen back title="Herramientas de inversión"><Banner tone="warning">Estas herramientas están disponibles solo en tu espacio personal.</Banner></Screen>;
+  return (
+    <Screen back title="Herramientas de inversión">
+      <Button label="Preguntar a Siena" icon="spark" onPress={() => openSienaAgent({ source: 'INVESTMENTS', workspaceId: session.workspace.id })} />
+      <Text tone="muted">Elige qué quieres hacer. Todo se calcula con tus propios datos; la IA solo se usa cuando tú se lo pides a Siena.</Text>
+      {GROUPS.map((g) => (
+        <Group key={g.title} title={g.title}>
+          {g.tools.map((t, i) => (
+            <View key={t.path}>
+              {i > 0 ? <Divider /> : null}
+              <ListItem title={t.title} subtitle={t.about} leading={<Icon name={t.icon} color={p.accentInk} />} onPress={() => router.push(t.path as never)} />
+            </View>
+          ))}
+        </Group>
+      ))}
+      <Banner>Algunos datos de mercado avanzados pueden no estar disponibles todavía. Cuando falte uno, Siena te lo dice en lugar de inventarlo.</Banner>
+    </Screen>
+  );
 }
