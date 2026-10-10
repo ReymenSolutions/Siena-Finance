@@ -6,7 +6,7 @@ Rediseño de presentación del 2026-10-10. **No cambia** lógica, rutas, esquema
 
 - **Cabecera:** «Hablas sobre …» y la aclaración «Abrir esta pantalla no usa IA. Solo se usa cuando envías un mensaje.» (se mantiene la garantía de 0 tokens al abrir, recuperar o preparar un borrador). Cuentas de inversión como chips.
 - **Mensajes:** burbujas (`features/agent-ui.tsx`, `Bubble`): tuyos a la derecha, de Siena a la izquierda con sus secciones, advertencias y una línea «Datos … · IA …». La evidencia queda plegada en «Ver de dónde salió».
-- **Sugerencias:** chips que llenan el cuadro de texto y **nunca envían solos**; tras una respuesta se muestran sus `followUpSuggestions`.
+- **Sugerencias:** chips que llenan el cuadro de texto y **nunca envían solos**; la que está en el cuadro de texto se marca en verde (seleccionada), igual que las cuentas; tras una respuesta se muestran sus `followUpSuggestions`.
 - **Compositor fijo** abajo: `Mensaje para Siena` y `Enviar a Siena` conservan su nombre accesible (lo usan los e2e).
 - **Acciones con confirmación** (alerta, guardar oportunidad, propuestas): siguen exigiendo vista previa y confirmación exacta. La tarjeta «Confirmar acción» queda visible; «Avisarme si el precio cambia» aparece cuando hay un activo y cuentas elegidas.
 - **«Más opciones»** (plegable): Ver portafolio local, Investigar una acción, Conversaciones anteriores, Reintentar conexión, Eliminar conversación (con confirmación y aviso de que no toca tus datos ni la auditoría).

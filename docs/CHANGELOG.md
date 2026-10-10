@@ -6,6 +6,9 @@ Despliegue (siempre): `cd /opt/siena && ./deploy/siena/update.sh`, y cerrar y vo
 
 ## 2026-10-10
 
+### Siena Agent: sugerencias seleccionadas
+«Puedes preguntar»: la sugerencia que está en el cuadro de texto se resalta en verde (`Suggestions` recibe `current`); al editar el texto o enviar, deja de estar seleccionada. Solo presentación.
+
 ### Siena Agent: interfaz simple y en español
 Solo presentación; el logo de Inicio sigue abriendo `/agent`. Chat con burbujas, sugerencias en chips, compositor fijo, evidencia plegada, «Más opciones», hub «Herramientas de inversión» (`/investment/intelligence`) y «Preguntar a Siena» en todas las pantallas. Detalle y selectores de e2e: [siena-agent/UI.md](siena-agent/UI.md). Pendiente: traducir los códigos en inglés de Oportunidades, Alertas, Tesis y Portafolio (exige actualizar sus e2e).
 

@@ -50,14 +50,14 @@ export function Collapsible({ title, children, hint }: { title: string; children
   );
 }
 
-/** Tappable suggestions that fill the message box; they never send by themselves. */
-export function Suggestions({ items, onPick, disabled }: { items: readonly string[]; onPick: (text: string) => void; disabled?: boolean }) {
+/** Tappable suggestions that fill the message box and never send by themselves; the one now in the box shows selected (green). */
+export function Suggestions({ items, onPick, disabled, current }: { items: readonly string[]; onPick: (text: string) => void; disabled?: boolean; current?: string }) {
   return (
     <View style={{ gap: space.sm }}>
       <Text variant="label" tone="muted">Puedes preguntar</Text>
       <ChipGroup>
         {items.map((t) => (
-          <Chip key={t} label={t} onPress={() => (disabled ? undefined : onPick(t))} />
+          <Chip key={t} label={t} selected={current !== undefined && current.trim() === t} onPress={() => (disabled ? undefined : onPick(t))} />
         ))}
       </ChipGroup>
     </View>
