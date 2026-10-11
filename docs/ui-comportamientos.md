@@ -31,6 +31,9 @@ Tocar «Inicio» estando en Inicio: si la pantalla está desplazada hacia abajo,
 
 `app/logs.tsx` (solo administradores): búsqueda por una palabra, filtros por categoría y gravedad, hoja de detalle con «Copiar este registro» y «Copiar errores recientes». Diseño y retención: [logging.md](logging.md).
 
+## Categorías repetidas
+Categorías muestra la tarjeta «Categorías repetidas» solo si hay copias sin uso del mismo nombre. «Revisar y limpiar» → hoja de confirmación con los nombres (×n) → quita solo las que nada usa; nunca borra la que ya se usa. Detalle en [CHANGELOG](CHANGELOG.md). Prueba: `apps/mobile/e2e/category-duplicates.mjs`.
+
 ## Pruebas de navegador relacionadas
 
 `apps/mobile/e2e/home-tab.mjs` (footer en secciones, botón Inicio, descarga del Excel), `gestures.mjs`, `transitions.mjs`, `quick-plans.mjs`, `logs.mjs`. Las cadenas largas de Siena Agent se corren aparte.

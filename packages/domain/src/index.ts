@@ -28,6 +28,7 @@ export * from './ledger/quick-expense';
 export * from './ledger/quick-income';
 export * from './budgets/contingency';
 export * from './budgets/contingency-service';
+export * from './ledger/category-duplicates';
 export * from './investments/watchlist';
 export * from './investments/watchlist-service';
 export * from './investments/guided-reading';

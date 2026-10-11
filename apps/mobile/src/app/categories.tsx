@@ -1,4 +1,4 @@
-import type { Category } from '@siena/domain';
+import type { Category, DuplicateGroup } from '@siena/domain';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
@@ -21,10 +21,14 @@ export default function Categories() {
   const [color, setColor] = useState(COLORS[0]!);
   const [parentId, setParentId] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
+  const [cleaning, setCleaning] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { data } = useData((s) => s.services.categories.listCategories(s.ctx));
+  const { data } = useData(async (s) => ({ categories: await s.services.categories.listCategories(s.ctx), duplicates: await s.services.categories.duplicates(s.ctx) }));
   if (!data) return <Screen back title="Categorías"><Loading /></Screen>;
-  const roots = data.filter((c) => c.kind === kind && c.parentId === null);
+  const all = data.categories;
+  const duplicates: DuplicateGroup[] = data.duplicates;
+  const extra = duplicates.reduce((n, g) => n + g.removable.length, 0);
+  const roots = all.filter((c) => c.kind === kind && c.parentId === null);
 
   const open = (c: Category | 'new', parent: string | null = null) => {
     setEditing(c);
@@ -54,7 +58,7 @@ export default function Categories() {
           <View key={c.id}>
             {i > 0 ? <Divider /> : null}
             <ListItem title={`${c.icon}  ${c.name}`} leading={<View style={{ width: 10, height: 10, borderRadius: radius.pill, backgroundColor: c.color }} />} onPress={() => open(c)} />
-            {data.filter((s) => s.parentId === c.id).map((s) => (
+            {all.filter((s) => s.parentId === c.id).map((s) => (
               <View key={s.id} style={{ paddingLeft: 28 }}>
                 <ListItem title={`${s.icon}  ${s.name}`} subtitle="Subcategoría" onPress={() => open(s)} />
               </View>
@@ -62,6 +66,13 @@ export default function Categories() {
           </View>
         ))}
       </Card>
+      {extra > 0 ? (
+        <Card>
+          <Text variant="heading">Categorías repetidas</Text>
+          <Text tone="muted">Hay {extra} {extra === 1 ? 'categoría repetida' : 'categorías repetidas'} que no usa ningún movimiento, presupuesto ni regla. Suele pasar cuando un dispositivo nuevo empieza de cero.</Text>
+          <Button kind="secondary" label="Revisar y limpiar" onPress={() => setCleaning(true)} />
+        </Card>
+      ) : null}
       <Button icon="plus" label="Nueva categoría" onPress={() => open('new')} />
       <Sheet visible={editing !== null} onClose={() => setEditing(null)} title={editing === 'new' ? 'Nueva categoría' : 'Editar categoría'}>
         <Field label="Nombre"><Input value={name} onChangeText={setName} autoFocus /></Field>
@@ -102,6 +113,22 @@ export default function Categories() {
           setConfirm(false);
           if (editing && editing !== 'new') await session.services.categories.deleteCategory(session.ctx, editing.id);
           setEditing(null);
+          session.refresh();
+        }}
+      />
+      <ConfirmSheet
+        visible={cleaning}
+        title="¿Quitar las categorías repetidas?"
+        message={`Se quitarán ${extra}: ${duplicates.slice(0, 8).map((g) => `${g.name}${g.removable.length > 1 ? ` (×${g.removable.length})` : ''}`).join(', ')}${duplicates.length > 8 ? ` y ${duplicates.length - 8} más` : ''}. Siempre se conserva la que ya usas. Tus movimientos no cambian.`}
+        confirmLabel="Quitar repetidas"
+        onClose={() => setCleaning(false)}
+        onConfirm={async () => {
+          setCleaning(false);
+          try {
+            await session.services.categories.removeDuplicates(session.ctx);
+          } catch (e) {
+            setError(errorMessage(e));
+          }
           session.refresh();
         }}
       />

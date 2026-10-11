@@ -11,6 +11,8 @@ import type { LedgerServiceDeps } from './deps';
 import type { Patch } from './deps';
 import { recordAudit, touch } from './deps';
 import type { Category } from './model';
+import type { DuplicateGroup } from './category-duplicates';
+import { findDuplicateCategories, removalOrder } from './category-duplicates';
 
 const colorField = z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Color inválido');
 
@@ -96,6 +98,39 @@ export class CategoryService {
     return all
       .filter((c) => includeDeleted || c.deletedAt === null)
       .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+  }
+
+  /**
+   * Duplicated categories whose extra copies nobody uses (what a second «start from scratch» leaves behind).
+   * Read-only: nothing is deleted here.
+   */
+  async duplicates(ctx: AccessContext): Promise<DuplicateGroup[]> {
+    requireScope(ctx, 'categories:read');
+    const repos = this.deps.store.forWorkspace(ctx);
+    const uses = new Map<string, number>();
+    const add = (id: string | null | undefined) => id && uses.set(id, (uses.get(id) ?? 0) + 1);
+    // Deleted movements count too: a copy that any movement still points at is never removed.
+    for (const t of await repos.transactions.query({ includeDeleted: true })) add(t.categoryId);
+    for (const b of await repos.budgets.list()) b.categoryIds.forEach(add);
+    for (const r of await repos.recurringRules.list()) add(r.categoryId);
+    for (const r of await repos.merchantRules.list()) add(r.categoryId);
+    for (const id of (await repos.settings.get())?.budgetPlan?.businessCategoryIds ?? []) add(id);
+    return findDuplicateCategories(await repos.categories.list(), uses);
+  }
+
+  /** Removes the unused extra copies (soft delete, like any category). Recomputes first: only what is still safe goes. */
+  async removeDuplicates(ctx: AccessContext, ids?: readonly string[]): Promise<number> {
+    requireScope(ctx, 'categories:write');
+    const groups = await this.duplicates(ctx);
+    const all = await this.deps.store.forWorkspace(ctx).categories.list();
+    const wanted = ids ? new Set(ids) : null;
+    let removed = 0;
+    for (const c of removalOrder(groups, all)) {
+      if (wanted && !wanted.has(c.id)) continue;
+      await this.deleteCategory(ctx, c.id);
+      removed++;
+    }
+    return removed;
   }
 
   /** Seeds the initial category tree (spec §30) if the workspace has none. */
