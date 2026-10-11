@@ -4,6 +4,11 @@ Cada cambio de producto, servidor o despliegue se anota aquí (más reciente pri
 
 Despliegue (siempre): `cd /opt/siena && ./deploy/siena/update.sh`, y cerrar y volver a abrir la PWA en el iPhone.
 
+## 2026-10-11
+
+### Dispositivo nuevo con cuenta: no ofrecer «empezar de cero» si no se pudo revisar la cuenta
+Caso real (iPad): al abrir Siena con la cuenta, la app no descargó los datos y mostró la bienvenida normal; «Continuar» creó 26 categorías nuevas y las subió a la cuenta (duplicadas). Ahora, si la revisión de la cuenta (`serverStatus`) o la descarga (`restoreFromAccount`) falla, la bienvenida avisa y ofrece primero «Reintentar descargar mis datos»; «Empezar de cero de todos modos» queda como opción secundaria. `app/onboarding.tsx` (`unverified`). El flujo normal (cuenta con datos → descarga automática) sigue igual y lo cubre `e2e/account-sync.mjs`. Causa de fondo del fallo en el iPad: sin determinar (ver diagnóstico en [deployment.md](deployment.md#operación-en-el-vps)).
+
 ## 2026-10-10
 
 ### Siena Agent: sugerencias seleccionadas

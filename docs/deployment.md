@@ -48,3 +48,13 @@ El relay **no** manda el encabezado de workspace en sus llamadas a Anthropic: si
 ### Atajo de Apple Pay: «There was a problem running the automation»
 
 Es un error genérico de iOS. Causas, de más a menos probable: el servidor se reinició o actualizaba en ese momento; el token se regeneró o desconectó (401); iOS agotó el tiempo esperando la notificación del banco o el cargo fue rechazado ([apple-pay-shortcuts.md](apple-pay-shortcuts.md)); sin conexión. Diagnóstico: Administración → Registros (si no hay nada de esa hora, la petición no llegó), el botón de prueba en Configuración → Integraciones → iOS Shortcuts y correr el atajo a mano en la app Atajos.
+
+### Contar qué datos de cada cuenta tiene el servidor (solo lectura)
+
+Útil cuando un dispositivo nuevo no descarga datos. Imprime, por usuario (solo los primeros 8 caracteres de su id), tabla, número de filas vivas y la última modificación; no muestra montos ni nombres. No modifica nada.
+
+```sh
+sudo docker exec siena-relay node -e 'const {DatabaseSync}=require("node:sqlite");const db=new DatabaseSync("/data/relay.db",{readOnly:true});for(const r of db.prepare("SELECT user_id u, tbl, count(*) n, max(updated_at) ultimo FROM account_rows WHERE deleted=0 GROUP BY user_id, tbl ORDER BY user_id, tbl").all())console.log(r.u.slice(0,8),r.tbl,r.n,r.ultimo)'
+```
+
+Si el usuario tiene cuentas, movimientos, etc., los datos están a salvo en el servidor. En un dispositivo nuevo, `siena.reymen.mx/diag.html` muestra el registro paso a paso del arranque («consultando tu cuenta», «registros en tu cuenta N», «descargando tus datos» o el error). Después de iniciar sesión, Configuración → «Tus datos» muestra la última sincronización o el error, con «Sincronizar ahora».

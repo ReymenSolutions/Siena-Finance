@@ -40,6 +40,8 @@ export default function Onboarding() {
   const [legacy, setLegacy] = useState<{ data: LegacyWebData; counts: DataCounts } | null>(null);
   const [serverRows, setServerRows] = useState(0);
   const [offline, setOffline] = useState(false);
+  // The account may have data we could not check or download: do not offer to start from scratch as the first choice.
+  const [unverified, setUnverified] = useState(false);
 
   const restoreServer = async () => {
     const account = session.account;
@@ -52,6 +54,7 @@ export default function Onboarding() {
     } catch (e) {
       diag('no se pudo consultar tu cuenta', e);
       setOffline(true);
+      setUnverified(true);
       return setPhase('fresh');
     }
     if (rows === 0) return setPhase('fresh');
@@ -65,6 +68,7 @@ export default function Onboarding() {
     } catch (e) {
       diag('no se pudieron descargar tus datos', e);
       setError(errorMessage(e, 'No pudimos descargar tus datos. Revisa tu conexión y vuelve a intentar.'));
+      setUnverified(true);
       setPhase('fresh');
     }
   };
@@ -214,7 +218,15 @@ export default function Onboarding() {
         </View>
         <View style={{ paddingBottom: space.xxl, gap: space.sm }}>
           {error ? <Banner tone="negative">{error}</Banner> : null}
-          <Button label="Continuar" onPress={() => setStep(1)} />
+          {unverified ? (
+            <>
+              <Banner tone="warning">No pudimos revisar si tu cuenta ya tiene datos. Si empiezas de cero ahora, se crearán categorías y cuentas nuevas que luego se sumarían a tu cuenta (duplicadas). Mejor reintenta.</Banner>
+              <Button label="Reintentar descargar mis datos" onPress={() => { setError(null); setOffline(false); setUnverified(false); setPhase('checking'); }} />
+              <Button kind="ghost" label="Empezar de cero de todos modos" onPress={() => setStep(1)} />
+            </>
+          ) : (
+            <Button label="Continuar" onPress={() => setStep(1)} />
+          )}
           <Button kind="ghost" label="Restaurar desde un backup" busy={busy} onPress={() => void restoreFromBackup()} />
           {session.account && Platform.OS === 'web' ? (
             <Button kind="ghost" label={`No soy ${session.account.name} · Cerrar sesión`} onPress={() => void forgetDevice().then(() => window.location.replace('/login/'))} />
