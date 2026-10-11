@@ -6,6 +6,10 @@ Despliegue (siempre): `cd /opt/siena && ./deploy/siena/update.sh`, y cerrar y vo
 
 ## 2026-10-11
 
+### Corrección: «NOT NULL constraint failed: accounts.lend_periods_charged» al descargar la cuenta (causa del iPad)
+Un dispositivo nuevo con sesión descargaba las filas del servidor y las guardaba tal cual. Las filas que subió una versión anterior no traían los campos agregados después (intereses de préstamos, metas, interés de IVA, cuenta del gasto rápido, planes de imprevistos, lista de seguimiento…) y la base local los exige (`NOT NULL`), así que **toda la descarga fallaba**. Por eso el iPad mostraba la bienvenida como si fuera nuevo. `withWireDefaults` (`packages/domain/src/sync/account-rows.ts`) completa esos campos con los mismos valores por defecto del respaldo al armar el respaldo desde las filas (`backupFromRows`). Regresión: `packages/storage-sqlite/test/account-sync-old-rows.test.ts` (falla sin el arreglo, pasa con él). Regla nueva en [`AGENTS.md`](../AGENTS.md) (error 5).
+
+
 ### Dispositivo nuevo con cuenta: no ofrecer «empezar de cero» si no se pudo revisar la cuenta
 Caso real (iPad): al abrir Siena con la cuenta, la app no descargó los datos y mostró la bienvenida normal; «Continuar» creó 26 categorías nuevas y las subió a la cuenta (duplicadas). Ahora, si la revisión de la cuenta (`serverStatus`) o la descarga (`restoreFromAccount`) falla, la bienvenida avisa y ofrece primero «Reintentar descargar mis datos»; «Empezar de cero de todos modos» queda como opción secundaria. `app/onboarding.tsx` (`unverified`). El flujo normal (cuenta con datos → descarga automática) sigue igual y lo cubre `e2e/account-sync.mjs`. Causa de fondo del fallo en el iPad: sin determinar (ver diagnóstico en [deployment.md](deployment.md#operación-en-el-vps)).
 

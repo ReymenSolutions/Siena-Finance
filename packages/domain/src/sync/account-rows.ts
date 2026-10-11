@@ -1,3 +1,4 @@
+import { DEFAULT_BUDGET_PLAN } from '../budgets/recommend';
 import { z } from 'zod';
 import type { Backup, BackupData } from '../backup/format';
 import { BACKUP_FORMAT, BACKUP_FORMAT_VERSION, BACKUP_ROW_SCHEMAS } from '../backup/format';
@@ -119,6 +120,31 @@ export function decodeRowJson(json: string): unknown {
   });
 }
 
+/**
+ * Rows saved by an older version lack the fields added later (their backup schema fills them with defaults, the wire
+ * rows do not). The local store has those columns as NOT NULL, so a missing one made the whole download fail
+ * («NOT NULL constraint failed: accounts.lend_periods_charged»). Fill them in as the schema would.
+ */
+const WIRE_DEFAULTS: Partial<Record<AccountTable, Record<string, unknown>>> = {
+  accounts: { purpose: null, targetMinor: null, dueOn: null, installmentMinor: null, interestRateBps: null, interestVat: false, interestVatBps: null, yieldTiers: null, yieldRatesOn: null, goalAccountIds: [], lendRateBps: null, lendPeriod: null, lendStartOn: null, lendPeriodsCharged: 0, lendInterestMinor: 0n },
+  settings: { budgetPlan: DEFAULT_BUDGET_PLAN, quickAccounts: { expenseAccountId: null, incomeAccountId: null }, contingencyPlans: [], watchlist: [] },
+  recurringRules: { autoPost: false, autoPostSince: null },
+  shortcutIntegrations: { cardAccounts: [] },
+};
+/** Fields that are NOT NULL in the local store: an explicit null from the wire also gets the default. */
+const NEVER_NULL = new Set(['budgetPlan', 'interestVat', 'goalAccountIds', 'lendPeriodsCharged', 'lendInterestMinor', 'quickAccounts', 'contingencyPlans', 'watchlist', 'autoPost', 'cardAccounts']);
+
+export function withWireDefaults(table: string, decoded: unknown): unknown {
+  const defaults = WIRE_DEFAULTS[table as AccountTable];
+  if (!defaults || !decoded || typeof decoded !== 'object') return decoded;
+  const out: Record<string, unknown> = { ...(decoded as Record<string, unknown>) };
+  for (const [key, value] of Object.entries(defaults)) {
+    if (value === undefined) continue;
+    if (out[key] === undefined || (out[key] === null && NEVER_NULL.has(key))) out[key] = Array.isArray(value) ? [...value] : value && typeof value === 'object' ? { ...value } : value;
+  }
+  return out;
+}
+
 /** JSON-safe copy of a domain row (bigint → {"$bigint": "…"}). */
 export function toWire(row: unknown): unknown {
   return JSON.parse(encodeRowJson(row));
@@ -199,10 +225,10 @@ export function backupFromRows(
   let profile: ProfileRow | null = null;
   let frequents: FrequentsRow | null = null;
   for (const r of rows) {
-    if (r.table === 'settings') settings = fromWire(r.row) as BackupData['settings'];
+    if (r.table === 'settings') settings = withWireDefaults('settings', fromWire(r.row)) as BackupData['settings'];
     else if (r.table === 'profile') profile = r.row as ProfileRow;
     else if (r.table === 'frequents') frequents = r.row as FrequentsRow;
-    else data[r.table]!.push(fromWire(r.row));
+    else data[r.table]!.push(withWireDefaults(r.table, fromWire(r.row)));
   }
   const backup: Backup = {
     format: BACKUP_FORMAT,

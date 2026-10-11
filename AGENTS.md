@@ -134,3 +134,18 @@ La corrección se reproduce localmente; el estado efectivo del VPS debe verifica
   ruta conocida, status/código y referencia segura, nunca secretos ni datos financieros.
 - Regresión: `apps/mobile/e2e/agent-availability.mjs` y tests `agent-availability` /
   `agent-deployment` del relay. Abrir o reintentar no ejecuta IA.
+
+
+### 5. Columnas nuevas `NOT NULL` deben tener su valor por defecto también al descargar la cuenta (2026-10-11)
+
+**Qué pasó:** un iPad nuevo con sesión no pudo descargar los datos de la cuenta: «NOT NULL constraint failed:
+accounts.lend_periods_charged». Las filas que subió una versión anterior no traen los campos agregados después
+y la sincronización (`backupFromRows`) no pasa por el esquema del respaldo, que es quien pone los valores por defecto.
+La descarga completa fallaba y la app arrancaba como si fuera nueva (y, al darle «Continuar», duplicó categorías).
+
+**Regla:**
+- Si agregas una columna `NOT NULL DEFAULT …` a una tabla que se sincroniza (`accounts`, `settings`, `recurringRules`,
+  `shortcutIntegrations`…), agrega su valor por defecto en `WIRE_DEFAULTS` de `packages/domain/src/sync/account-rows.ts`
+  (y en `NEVER_NULL` si no puede ser null), además de en el esquema del respaldo (`backup/format.ts`).
+- Añade o amplía `packages/storage-sqlite/test/account-sync-old-rows.test.ts` con la fila «vieja» sin ese campo.
+- Un fallo al descargar nunca debe llevar a «empezar de cero» sin avisar (`app/onboarding.tsx`, `unverified`).
