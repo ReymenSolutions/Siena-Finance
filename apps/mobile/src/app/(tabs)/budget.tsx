@@ -22,6 +22,7 @@ export default function Budgets() {
     const usages = s.services.finance.budgetUsages(snapshot, day);
     return {
       usages,
+      closed: s.services.finance.closedBudgetUsages(snapshot, day),
       categories: snapshot.categories,
       breakdown: new Map(usages.map((u) => [u.budget.id as string, budgetSpendingByCategory(u.budget, snapshot.transactions, snapshot.categories, day, snapshot.fx)])),
     };
@@ -51,6 +52,14 @@ export default function Budgets() {
           <Text variant="caption" tone="faint">Los gastos se cuentan en tu moneda principal; los reembolsos restan del gasto.</Text>
         </>
       )}
+      {data && data.closed.length > 0 ? (
+        <>
+          <SectionTitle title="Finalizados" />
+          {data.closed.map((u) => (
+            <BudgetCard key={u.budget.id} usage={u} baseCurrency={session.workspace.baseCurrency} />
+          ))}
+        </>
+      ) : null}
     </Screen>
   );
 }

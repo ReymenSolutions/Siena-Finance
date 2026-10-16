@@ -176,6 +176,8 @@ const budgetSchema = z.object({
   period: z.enum(BUDGET_PERIODS),
   customStart: localDate.nullable(),
   customEnd: localDate.nullable(),
+  startsOn: localDate.nullable().default(null),
+  closedOn: localDate.nullable().default(null),
   alertThresholds: z.array(z.number().int().min(1).max(200)),
 });
 const ruleSchema = z.object({

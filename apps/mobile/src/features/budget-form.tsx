@@ -4,6 +4,7 @@ import { goBack } from './navigation';
 import { useState } from 'react';
 import { errorMessage } from '../data/errors';
 import { useData, useReady } from '../data/session';
+import { today } from './lookups';
 import { ConfirmSheet, hapticSuccess, useToast } from '../ui/feedback';
 import { MoneyInput } from '../ui/money';
 import { Banner, Button, Chip, ChipGroup, Field, Input, Loading, Screen, Segmented } from '../ui/primitives';
@@ -21,6 +22,9 @@ export function BudgetForm({ existing }: { existing?: Budget }) {
   const [period, setPeriod] = useState<BudgetPeriod>(existing?.period ?? 'MONTHLY');
   const [start, setStart] = useState(existing?.customStart ?? '');
   const [end, setEnd] = useState(existing?.customEnd ?? '');
+  // A new budget starts at zero today; «inicio del periodo» counts what was already spent in the period.
+  const [fromToday, setFromToday] = useState(true);
+  const [finishing, setFinishing] = useState(false);
   const [alerts, setAlerts] = useState<number[]>([...(existing?.alertThresholds ?? THRESHOLDS)]);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -41,6 +45,7 @@ export function BudgetForm({ existing }: { existing?: Budget }) {
       period,
       customStart: period === 'CUSTOM' ? start : null,
       customEnd: period === 'CUSTOM' ? end : null,
+      startsOn: existing ? existing.startsOn : period !== 'CUSTOM' && fromToday ? today() : null,
       alertThresholds: alerts,
     };
     try {
@@ -81,6 +86,15 @@ export function BudgetForm({ existing }: { existing?: Budget }) {
           <Field label="Fin (AAAA-MM-DD)"><Input value={end} onChangeText={setEnd} placeholder="2026-12-31" /></Field>
         </>
       ) : null}
+      {!existing && period !== 'CUSTOM' ? (
+        <Field label="Empieza a contar" hint={fromToday ? 'Parte de cero hoy: no cuenta lo gastado antes.' : 'Cuenta también lo que ya gastaste en este periodo.'}>
+          <ChipGroup>
+            <Chip label="Desde hoy" selected={fromToday} onPress={() => setFromToday(true)} />
+            <Chip label="Inicio del periodo" selected={!fromToday} onPress={() => setFromToday(false)} />
+          </ChipGroup>
+        </Field>
+      ) : null}
+      {existing?.closedOn ? <Banner tone="muted">Presupuesto finalizado el {existing.closedOn}. Queda en el historial.</Banner> : null}
       <Field label="Nombre" hint={autoName ? `Si lo dejas vacío: ${autoName}` : undefined}>
         <Input value={name} onChangeText={setName} placeholder="Restaurantes" />
       </Field>
@@ -92,11 +106,27 @@ export function BudgetForm({ existing }: { existing?: Budget }) {
         </ChipGroup>
       </Field>
       {error ? <Banner tone="negative">{error}</Banner> : null}
+      {existing && !existing.closedOn ? <Button kind="secondary" label="Finalizar presupuesto" onPress={() => setFinishing(true)} /> : null}
       {existing ? <Button kind="danger" label="Eliminar presupuesto" onPress={() => setConfirm(true)} /> : null}
+      <ConfirmSheet
+        visible={finishing}
+        title="¿Finalizar este presupuesto?"
+        message="Deja de contar y de avisarte, y queda en «Finalizados» con lo que gastaste. Tus movimientos no cambian."
+        confirmLabel="Finalizar"
+        onClose={() => setFinishing(false)}
+        onConfirm={async () => {
+          setFinishing(false);
+          await session.services.budgets.finishBudget(session.ctx, existing!.id);
+          hapticSuccess();
+          toast({ message: 'Presupuesto finalizado' });
+          session.refresh();
+          goBack();
+        }}
+      />
       <ConfirmSheet
         visible={confirm}
         title="¿Eliminar presupuesto?"
-        message="Tus movimientos no se modifican."
+        message="Se borra también su historial. Tus movimientos no se modifican. Para conservarlo, mejor finalízalo."
         confirmLabel="Eliminar"
         onClose={() => setConfirm(false)}
         onConfirm={async () => {

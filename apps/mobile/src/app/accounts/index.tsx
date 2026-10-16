@@ -1,4 +1,4 @@
-import { ACCOUNT_TYPE_LABELS, groupFor, NET_WORTH_GROUP_LABELS } from '@siena/domain';
+import { ACCOUNT_TYPE_LABELS, groupFor, NET_WORTH_GROUP_LABELS, summarizeGoals } from '@siena/domain';
 import type { AccountValuation, NetWorthGroup } from '@siena/domain';
 import { router } from 'expo-router';
 import { useState } from 'react';
@@ -28,6 +28,13 @@ const readView = (): View_ => {
 export default function Accounts() {
   const session = useReady();
   const { data } = useData((s) => s.services.finance.overview(s.ctx, today()));
+  // A goal's own balance is $0 when its savings live in linked accounts: show what it has saved (no double count: the
+  // linked account keeps its own balance in the totals).
+  const { data: goals } = useData(async (s) => {
+    const snap = await s.services.finance.snapshot(s.ctx);
+    return summarizeGoals(snap.accounts, snap.transactions, today());
+  });
+  const goalOf = (id: string) => goals?.find((g) => g.account.id === id) ?? null;
   const hideNames = session.prefs.privacy === 'full';
   const [view, setView] = useState<View_>(readView);
   const choose = (v: View_) => {
@@ -44,14 +51,20 @@ export default function Accounts() {
   const currencies = [...new Set(all.map((v) => v.account.currency))].sort((a, b) => (a === base ? -1 : b === base ? 1 : a.localeCompare(b)));
   const multi = currencies.length > 1;
   const byCurrency = multi && view === 'currency';
+  const shownOf = (v: AccountValuation) => (v.account.purpose === 'GOAL' ? (goalOf(v.account.id)?.savedMinor ?? v.totalMinor) : v.totalMinor);
+  const subtitleOf = (v: AccountValuation) => {
+    const base = `${v.account.purpose ? PURPOSE_LABEL[v.account.purpose] : ACCOUNT_TYPE_LABELS[v.account.type]}${v.account.last4 && !hideNames ? ` ·${v.account.last4}` : ''}${v.holdingsMinor !== 0n ? ' · efectivo + posiciones' : ''}`;
+    const linked = v.account.purpose === 'GOAL' ? (goalOf(v.account.id)?.linked ?? []) : [];
+    return linked.length > 0 && !hideNames ? `${base} · incluye ${linked.map((l) => l.account.name).join(', ')}` : base;
+  };
   const rowOf = (v: AccountValuation, i: number) => (
     <View key={v.account.id}>
       {i > 0 ? <Divider /> : null}
       <ListItem
         title={hideNames ? ACCOUNT_TYPE_LABELS[v.account.type] : v.account.name}
-        subtitle={`${v.account.purpose ? PURPOSE_LABEL[v.account.purpose] : ACCOUNT_TYPE_LABELS[v.account.type]}${v.account.last4 && !hideNames ? ` ·${v.account.last4}` : ''}${v.holdingsMinor !== 0n ? ' · efectivo + posiciones' : ''}`}
+        subtitle={subtitleOf(v)}
         onPress={() => router.push(routeForAccount(v.account) as never)}
-        right={<Amount minor={v.totalMinor} currency={v.account.currency} />}
+        right={<Amount minor={shownOf(v)} currency={v.account.currency} />}
       />
     </View>
   );
@@ -121,9 +134,9 @@ export default function Accounts() {
                   {i > 0 ? <Divider /> : null}
                   <ListItem
                     title={hideNames ? ACCOUNT_TYPE_LABELS[v.account.type] : v.account.name}
-                    subtitle={`${v.account.purpose ? PURPOSE_LABEL[v.account.purpose] : ACCOUNT_TYPE_LABELS[v.account.type]}${v.account.last4 && !hideNames ? ` ·${v.account.last4}` : ''}${v.holdingsMinor !== 0n ? ' · efectivo + posiciones' : ''}`}
+                    subtitle={subtitleOf(v)}
                     onPress={() => router.push(routeForAccount(v.account) as never)}
-                    right={<Amount minor={v.totalMinor} currency={v.account.currency} />}
+                    right={<Amount minor={shownOf(v)} currency={v.account.currency} />}
                   />
                 </View>
               ))}

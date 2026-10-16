@@ -65,6 +65,7 @@ export interface Overview {
   readonly safeToSpend: SafeToSpend;
   readonly month: PeriodSummary;
   readonly budgets: readonly BudgetUsage[];
+  readonly closedBudgets: readonly BudgetUsage[];
   readonly upcoming: readonly PendingOccurrence[];
   readonly recent: readonly Transaction[];
   readonly investments: InvestmentOverview;
@@ -162,7 +163,15 @@ export class FinanceService {
 
   budgetUsages(s: WorkspaceSnapshot, today: LocalDate): BudgetUsage[] {
     // Active «plan de imprevistos» trim the budget for the periods they cover.
-    return s.budgets.map((b) => calculateBudgetUsage(adjustedBudget(b, s.settings?.contingencyPlans, today), s.transactions, s.categories, today, s.fx));
+    return s.budgets.filter((b) => b.closedOn === null).map((b) => calculateBudgetUsage(adjustedBudget(b, s.settings?.contingencyPlans, today), s.transactions, s.categories, today, s.fx));
+  }
+
+  /** Finished budgets with what was spent in them (their range ends the day they were finished), newest first. */
+  closedBudgetUsages(s: WorkspaceSnapshot, today: LocalDate): BudgetUsage[] {
+    return s.budgets
+      .filter((b) => b.closedOn !== null)
+      .map((b) => calculateBudgetUsage(b, s.transactions, s.categories, today, s.fx))
+      .sort((a, b) => b.range.end.localeCompare(a.range.end));
   }
 
   async overview(ctx: AccessContext, today: LocalDate): Promise<Overview> {
@@ -187,6 +196,7 @@ export class FinanceService {
       }),
       month: calculatePeriodSummary(s.transactions, s.categories, monthRange(today), today),
       budgets,
+      closedBudgets: this.closedBudgetUsages(s, today),
       upcoming: pending.filter((p) => p.date <= addDays(today, 14)),
       recent: [...s.transactions]
         .filter((t) => t.deletedAt === null)

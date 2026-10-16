@@ -7,7 +7,16 @@ import { ratio } from '../shared/decimal';
 import type { CategoryId } from '../shared/ids';
 import type { Budget } from './model';
 
+/** The period the budget counts: its calendar period, trimmed to the day it started and to the day it was finished. */
 export function budgetRange(budget: Budget, today: LocalDate): DateRange {
+  const range = periodRange(budget, budget.closedOn ?? today);
+  return {
+    start: budget.startsOn && budget.startsOn > range.start ? budget.startsOn : range.start,
+    end: budget.closedOn && budget.closedOn < range.end ? budget.closedOn : range.end,
+  };
+}
+
+function periodRange(budget: Budget, today: LocalDate): DateRange {
   switch (budget.period) {
     case 'WEEKLY':
       return { start: startOfWeek(today), end: endOfWeek(today) };

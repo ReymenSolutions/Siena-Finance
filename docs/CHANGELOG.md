@@ -4,6 +4,17 @@ Cada cambio de producto, servidor o despliegue se anota aquí (más reciente pri
 
 Despliegue (siempre): `cd /opt/siena && ./deploy/siena/update.sh`, y cerrar y volver a abrir la PWA en el iPhone.
 
+## 2026-10-16
+
+### Presupuestos: empiezan en cero, se finalizan y quedan en el historial
+Caso real: se creó un presupuesto mensual de $8,000 el día 16 y salía «excedido por $17,319» (todo lo gastado desde el día 1). Ahora un presupuesto nuevo tiene «Empieza a contar: Desde hoy» (por omisión; parte de cero) o «Inicio del periodo» (cuenta lo ya gastado). Nuevo botón **Finalizar presupuesto** (antes solo existía Eliminar): deja de contar y de avisar y queda en la sección «Finalizados» de Presupuesto con lo que se gastó dentro de su rango (del inicio al día que se finalizó); Eliminar sigue existiendo y ahora avisa que borra el historial. Modelo: `Budget.startsOn` y `Budget.closedOn` (nulos = comportamiento anterior; los presupuestos existentes no cambian). `budgetRange` recorta el periodo a esos días; `FinanceService.closedBudgetUsages`; `BudgetService.finishBudget`. Migraciones: SQLite v23 `budget-start-and-close`, Postgres `0017_budget_start_and_close.sql`; valores por defecto en `WIRE_DEFAULTS` y en el esquema del respaldo (filas viejas sin los campos). Pruebas: `packages/domain/test/budget-lifecycle.test.ts`, `apps/mobile/e2e/budget-lifecycle.mjs` (corrido en tema oscuro), `account-sync-old-rows.test.ts` (fila vieja de presupuesto), listas de migraciones actualizadas. Aviso para quien agregue métodos a `FinanceService`: los que son cálculo síncrono deben ir en `PURE_SERVICE_METHODS` (`packages/domain/src/services.ts`) o la app los recibe envueltos en una promesa (la prueba de dominio no lo detecta; lo detectó `apps/mobile/e2e/budget-lifecycle.mjs`). Limitación: un presupuesto recurrente (mensual, quincenal) guarda un solo historial al finalizarse, no uno por periodo.
+
+### Cuentas: la meta muestra lo ahorrado en sus cuentas ligadas
+«Fondo de Emergencia» salía en $0 en Cuentas aunque su cuenta ligada (Nu Caja Turbo) tenía $300; Metas ya lo mostraba bien. La fila de la meta ahora muestra lo ahorrado (propio + cuentas ligadas) y dice «incluye Nu Caja Turbo». Solo presentación: el patrimonio no cuenta dos veces (la cuenta ligada conserva su saldo). `app/accounts/index.tsx`.
+
+### Pregúntale a Siena: ahora ve el portafolio
+El contexto que arma la app (`buildAssistantContext`) no traía las posiciones, por eso respondía que no tenía el portafolio. Ahora incluye `portafolio` (símbolo, nombre, tipo, cantidad, valor, costo, ganancia y peso por moneda; máx. 40) y el prompt del servidor (`ASK_SYSTEM`) le indica usarlo para concentración y diversificación sin nombrar valores para comprar. No hay pruebas unitarias de móvil para esta función (probada con typecheck; sin prueba de IA real). Al desplegar: el relay debe actualizarse (cambió el prompt).
+
 ## 2026-10-11
 
 ### Categorías repetidas: limpiar desde la app (secuela del iPad)

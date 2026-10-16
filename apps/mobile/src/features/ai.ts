@@ -11,7 +11,10 @@ import {
   summarizeLoans,
   summarizeReceivables,
   addMonths,
+  currentPrice,
   endOfMonth,
+  formatFixed8,
+  valuePosition,
 } from '@siena/domain';
 import { kv as Storage } from '../data/kv';
 import { useEffect, useState } from 'react';
@@ -126,6 +129,37 @@ export async function aiAsk(question: string, context: Record<string, unknown>, 
   return String(r.answer ?? '');
 }
 
+/** Open positions with their value and weight inside their currency (the assistant needs them to talk about the portfolio). */
+function portfolioContext(s: WorkspaceSnapshot): Record<string, unknown>[] {
+  const rows = [...s.positions.values()]
+    .filter((p) => p.quantity !== 0n)
+    .map((position) => {
+      const asset = s.assets.find((a) => a.id === position.assetId);
+      const value = valuePosition(position, currentPrice(position, s.snapshots));
+      return { position, asset, value };
+    });
+  const totals = new Map<string, bigint>();
+  for (const r of rows) totals.set(r.position.currency, (totals.get(r.position.currency) ?? 0n) + (r.value.marketValueMinor ?? 0n));
+  return rows
+    .sort((a, b) => Number((b.value.marketValueMinor ?? 0n) - (a.value.marketValueMinor ?? 0n)))
+    .slice(0, 40)
+    .map(({ position, asset, value }) => {
+      const total = totals.get(position.currency) ?? 0n;
+      return {
+        simbolo: asset?.symbol ?? null,
+        nombre: asset?.name ?? null,
+        tipo: asset?.assetType ?? null,
+        moneda: position.currency,
+        cantidad: formatFixed8(position.quantity, 4),
+        valorDeMercado: value.marketValueMinor === null ? null : formatMinor(value.marketValueMinor, position.currency),
+        costo: formatMinor(position.costBasisMinor, position.currency),
+        gananciaNoRealizada: value.unrealizedGainMinor === null ? null : formatMinor(value.unrealizedGainMinor, position.currency),
+        gananciaPct: value.unrealizedRatio === null ? null : `${(value.unrealizedRatio * 100).toFixed(1)}%`,
+        pesoEnElPortafolio: value.marketValueMinor === null || total === 0n ? null : `${(Number((value.marketValueMinor * 1000n) / total) / 10).toFixed(1)}%`,
+      };
+    });
+}
+
 /**
  * What the assistant sees: totals and summaries computed on the phone —
  * never raw movements, account numbers or notes. Shown to the user on request.
@@ -160,8 +194,9 @@ export function buildAssistantContext(s: WorkspaceSnapshot, valuations: Paramete
       meDeben: money(nw.groups.RECEIVABLES),
       deudas: money(nw.groups.DEBT),
     },
+    portafolio: portfolioContext(s),
     presupuestos: s.budgets
-      .filter((b) => b.deletedAt === null)
+      .filter((b) => b.deletedAt === null && b.closedOn === null)
       .slice(0, 10)
       .map((b) => ({ nombre: b.name, monto: money(b.amountMinor) })),
     pagosPendientesDelMes: upcoming.map((o) => ({ nombre: o.rule.name, fecha: o.date, monto: formatMinor(o.rule.amountMinor, o.rule.currency), moneda: o.rule.currency })),

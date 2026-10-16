@@ -80,7 +80,7 @@ export async function evaluateBudgetAlerts(
   dates: readonly LocalDate[],
 ): Promise<Notification[]> {
   const plans = (await repos.settings.get())?.contingencyPlans;
-  const budgets = (await repos.budgets.list()).filter((b) => b.deletedAt === null && b.alertThresholds.length > 0);
+  const budgets = (await repos.budgets.list()).filter((b) => b.deletedAt === null && b.closedOn === null && b.alertThresholds.length > 0);
   if (budgets.length === 0 || dates.length === 0) return [];
   const workspace = await deps.identity.getWorkspace(ctx.workspaceId);
   if (!workspace) throw new DomainError('NOT_FOUND', 'Espacio no encontrado');

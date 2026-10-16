@@ -28,6 +28,10 @@ export interface Budget extends SyncMetadata, WorkspaceOwned {
   /** Only for CUSTOM periods. */
   readonly customStart: LocalDate | null;
   readonly customEnd: LocalDate | null;
+  /** The budget starts counting on this day (a new budget starts at zero, not at the start of the month); null: the period's start. */
+  readonly startsOn: LocalDate | null;
+  /** Finished on this day: it stops counting and alerting, and stays as history; null: active. */
+  readonly closedOn: LocalDate | null;
   /** Percentages at which to alert, e.g. [50, 75, 90, 100] (spec §33). */
   readonly alertThresholds: readonly number[];
 }

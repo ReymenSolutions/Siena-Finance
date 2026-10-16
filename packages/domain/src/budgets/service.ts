@@ -23,6 +23,7 @@ const budgetInput = z
     period: z.enum(BUDGET_PERIODS),
     customStart: localDateField.optional().nullable(),
     customEnd: localDateField.optional().nullable(),
+    startsOn: localDateField.optional().nullable(),
     alertThresholds: z.array(z.number().int().min(1).max(200)).default([50, 75, 90, 100]),
   })
   .refine((b) => b.scope === 'GLOBAL' || b.categoryIds.length > 0, { message: 'Elige al menos una categoría', path: ['categoryIds'] })
@@ -47,6 +48,7 @@ export class BudgetService {
       id: this.deps.ids.next() as BudgetId,
       workspaceId: ctx.workspaceId,
       createdBy: ctx.userId,
+      closedOn: null,
       ...fields,
       ...newSyncMetadata(this.deps.clock),
     };
@@ -70,6 +72,24 @@ export class BudgetService {
       // A lower amount or a new threshold can already be reached.
       await this.alert(ctx, updated);
       return updated;
+    });
+  }
+
+  /** Finishes a budget: it stops counting and alerting but stays as history (what was spent in it is kept). */
+  async finishBudget(ctx: AccessContext, id: BudgetId): Promise<Budget> {
+    requireScope(ctx, 'budgets:write');
+    const repos = this.deps.store.forWorkspace(ctx);
+    const budget = await repos.budgets.get(id);
+    if (!budget || budget.deletedAt !== null) throw new DomainError('NOT_FOUND', 'Presupuesto no encontrado');
+    if (budget.closedOn !== null) return budget;
+    const today = todayFor(this.deps);
+    // Never before it started (a budget that starts in the future finishes on its first day).
+    const closedOn = budget.startsOn && budget.startsOn > today ? budget.startsOn : today;
+    const closed = touch(budget, this.deps.clock, { closedOn });
+    return this.deps.store.atomically(async () => {
+      await repos.budgets.save(closed);
+      await recordAudit(this.deps, ctx, repos, 'UPDATE', 'budget', id);
+      return closed;
     });
   }
 
@@ -110,6 +130,7 @@ export class BudgetService {
       period: data.period,
       customStart: data.period === 'CUSTOM' ? data.customStart ?? null : null,
       customEnd: data.period === 'CUSTOM' ? data.customEnd ?? null : null,
+      startsOn: data.startsOn ?? null,
       alertThresholds: [...new Set(data.alertThresholds)].sort((a, b) => a - b),
     };
   }

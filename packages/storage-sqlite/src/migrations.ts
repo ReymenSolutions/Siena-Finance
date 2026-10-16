@@ -686,6 +686,15 @@ ALTER TABLE workspace_settings ADD COLUMN contingency_plans TEXT NOT NULL DEFAUL
 ALTER TABLE workspace_settings ADD COLUMN watchlist TEXT NOT NULL DEFAULT '[]';
 `,
   },
+  {
+    version: 23,
+    name: 'budget-start-and-close',
+    sql: `
+-- A budget can start on a given day (a new one starts at zero) and be finished (history), instead of only deleted.
+ALTER TABLE budgets ADD COLUMN starts_on TEXT;
+ALTER TABLE budgets ADD COLUMN closed_on TEXT;
+`,
+  },
 ];
 
 export function migrate(db: SqlDriver, migrations: readonly Migration[] = MIGRATIONS): number[] {

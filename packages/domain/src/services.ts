@@ -79,5 +79,5 @@ export function createServices(deps: LedgerServiceDeps): SienaServices {
  * plain values synchronously. `serializeCalls` lets them through untouched.
  */
 export const PURE_SERVICE_METHODS: Readonly<Record<string, readonly string[]>> = {
-  finance: ['valuations', 'investments', 'budgetUsages', 'valuationsAsOf', 'subscriptions'],
+  finance: ['valuations', 'investments', 'budgetUsages', 'closedBudgetUsages', 'valuationsAsOf', 'subscriptions'],
 };

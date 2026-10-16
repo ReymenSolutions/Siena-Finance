@@ -129,6 +129,7 @@ const WIRE_DEFAULTS: Partial<Record<AccountTable, Record<string, unknown>>> = {
   accounts: { purpose: null, targetMinor: null, dueOn: null, installmentMinor: null, interestRateBps: null, interestVat: false, interestVatBps: null, yieldTiers: null, yieldRatesOn: null, goalAccountIds: [], lendRateBps: null, lendPeriod: null, lendStartOn: null, lendPeriodsCharged: 0, lendInterestMinor: 0n },
   settings: { budgetPlan: DEFAULT_BUDGET_PLAN, quickAccounts: { expenseAccountId: null, incomeAccountId: null }, contingencyPlans: [], watchlist: [] },
   recurringRules: { autoPost: false, autoPostSince: null },
+  budgets: { startsOn: null, closedOn: null },
   shortcutIntegrations: { cardAccounts: [] },
 };
 /** Fields that are NOT NULL in the local store: an explicit null from the wire also gets the default. */

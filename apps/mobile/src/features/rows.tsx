@@ -160,6 +160,11 @@ export function BudgetCard({ usage, baseCurrency, compact }: { usage: BudgetUsag
       <ProgressBar value={usage.usedRatio} tone={tone} />
       {compact ? null : (
         <>
+          {usage.budget.period !== 'CUSTOM' || usage.budget.closedOn ? (
+            <Text variant="caption" tone="faint">
+              {`Del ${formatShortDate(usage.range.start)} al ${formatShortDate(usage.range.end)}${usage.budget.closedOn ? ' · Finalizado' : ''}`}
+            </Text>
+          ) : null}
           <Row style={{ justifyContent: 'space-between' }}>
             <Text variant="caption" tone="muted">
               Gastado <Amount minor={usage.spentMinor} currency={baseCurrency} variant="caption" /> de{' '}
