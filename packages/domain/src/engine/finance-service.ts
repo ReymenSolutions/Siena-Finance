@@ -221,7 +221,7 @@ export class FinanceService {
    * Seguro para gastar, Proyección). Every figure comes from the same engines
    * as the rest of Siena: period summary, liquid cash, safe-to-spend.
    */
-  async periodOverview(ctx: AccessContext, month: LocalDate, today: LocalDate, granularity: PeriodGranularity = 'MONTH'): Promise<PeriodOverview> {
+  async periodOverview(ctx: AccessContext, month: LocalDate, today: LocalDate, granularity: PeriodGranularity = 'MONTH', customEnd: LocalDate | null = null): Promise<PeriodOverview> {
     requireScope(ctx, 'safe_to_spend:read');
     const s = await this.snapshot(ctx);
     const valuations = this.valuations(s);
@@ -231,13 +231,14 @@ export class FinanceService {
     return calculatePeriodOverview({
       month,
       granularity,
+      customEnd,
       today,
       fx: s.fx,
       accounts: s.accounts,
       transactions: s.transactions,
       investmentTransactions: s.investmentTransactions,
       valuationsAsOf: (asOf) => this.valuationsAsOf(s, asOf),
-      summary: calculatePeriodSummary(s.transactions, s.categories, periodRange(granularity, month, today), today),
+      summary: calculatePeriodSummary(s.transactions, s.categories, periodRange(granularity, month, today, customEnd), today),
       safeToSpend: calculateSafeToSpend({ today, valuations, pending, globalBudget, protectedReserveMinor: s.settings?.protectedReserveMinor ?? 0n, fx: s.fx }),
       pending,
       globalBudget,

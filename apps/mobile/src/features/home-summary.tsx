@@ -78,7 +78,7 @@ function Line({ label, minor, currency, strong, sub, plain }: { label: string; m
 }
 
 /** Balance disponible, saldo anterior, disponible %, ingresos y gastos of the selected month (or fortnight). */
-export function BalanceCard({ o }: { o: PeriodOverview }) {
+export function BalanceCard({ o, onBreakdown }: { o: PeriodOverview; onBreakdown?: (kind: 'income' | 'expense') => void }) {
   const [explain, setExplain] = useState(false);
   const c = o.baseCurrency;
   const up = o.changeMinor >= 0n;
@@ -114,13 +114,17 @@ export function BalanceCard({ o }: { o: PeriodOverview }) {
           </View>
         ) : null}
         <Row gap={space.sm} style={{ alignItems: 'stretch', marginTop: 2 }}>
+          <Pressable style={{ flex: 1 }} accessibilityRole="button" accessibilityLabel="Ver el desglose de los ingresos" onPress={() => onBreakdown?.('income')}>
           <GlassPanel>
             <Row gap={6}>
               <Icon name="trend" size={14} color={heroInk.up} />
               <Eyebrow color={soft}>Ingresos</Eyebrow>
             </Row>
             <Amount minor={o.incomeMinor} currency={c} variant="heading" style={{ color: ink, fontWeight: '800' }} signed />
+            <Text variant="caption" style={{ color: soft }}>Ver desglose ›</Text>
           </GlassPanel>
+          </Pressable>
+          <Pressable style={{ flex: 1 }} accessibilityRole="button" accessibilityLabel="Ver el desglose de los gastos" onPress={() => onBreakdown?.('expense')}>
           <GlassPanel>
             <Row gap={6}>
               <View style={{ transform: [{ scaleY: -1 }] }}>
@@ -129,7 +133,9 @@ export function BalanceCard({ o }: { o: PeriodOverview }) {
               <Eyebrow color={soft}>Gastos</Eyebrow>
             </Row>
             <Amount minor={-o.expenseMinor} currency={c} variant="heading" style={{ color: ink, fontWeight: '800' }} signed />
+            <Text variant="caption" style={{ color: soft }}>Ver desglose ›</Text>
           </GlassPanel>
+          </Pressable>
         </Row>
         {o.unconvertedCount > 0 ? (
           <Text variant="caption" style={{ color: ink }}>{o.unconvertedCount} movimiento(s) o cuenta(s) en otra moneda sin tipo de cambio no se incluyen.</Text>

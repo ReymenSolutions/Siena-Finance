@@ -9,7 +9,8 @@ import { buildLookups, today } from '../../features/lookups';
 import { InvestmentRow, TransactionRow } from '../../features/rows';
 import { SavedFiltersBar, useSavedFilters } from '../../features/saved-filters';
 import { Icon } from '../../ui/Icon';
-import { Card, Chip, ChipGroup, Divider, EmptyState, Input, Loading, Row, Screen, Text } from '../../ui/primitives';
+import { Card, Chip, Divider, EmptyState, Input, Loading, Row, Screen, Text } from '../../ui/primitives';
+import { MultiSelect, Select } from '../../ui/select';
 import { space, usePalette } from '../../ui/theme';
 
 type Item = { kind: 'tx'; tx: Transaction } | { kind: 'inv'; tx: InvestmentTransaction };
@@ -116,7 +117,6 @@ export default function Movements() {
   }, [data, text, types, accountIds, categoryIds, tagIds, period, day, session.workspace.baseCurrency]);
 
   const lookups = useMemo(() => (data ? buildLookups(data) : null), [data]);
-  const toggle = (list: string[], set: (v: string[]) => void, id: string) => set(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
   const activeFilters = types.length + accountIds.length + categoryIds.length + tagIds.length + (period === 'all' ? 0 : 1);
   const clear = () => (setTypes([]), setAccountIds([]), setCategoryIds([]), setTagIds([]), setPeriod('all'));
   const apply = (f: MovementsFilter) => {
@@ -163,29 +163,17 @@ export default function Movements() {
       {showFilters && data ? (
         <Card>
           <Text variant="label" tone="muted">Periodo</Text>
-          <ChipGroup>
-            {PERIODS.map((x) => <Chip key={x.value} label={x.label} selected={period === x.value} onPress={() => setPeriod(x.value)} />)}
-          </ChipGroup>
+          <Select label="Periodo" value={period} onChange={(v) => v && setPeriod(v as Period)} options={PERIODS.map((x) => ({ id: x.value, label: x.label }))} />
           <Text variant="label" tone="muted">Tipo</Text>
-          <ChipGroup>
-            {TYPES.map((t) => <Chip key={t.value} label={t.label} selected={types.includes(t.value)} onPress={() => toggle(types, setTypes, t.value)} />)}
-          </ChipGroup>
+          <MultiSelect label="Tipo" placeholder="Todos" value={types} onChange={(ids) => setTypes(ids as typeof types)} options={TYPES.map((t) => ({ id: t.value, label: t.label }))} />
           <Text variant="label" tone="muted">Cuenta</Text>
-          <ChipGroup>
-            {data.accounts.map((a) => <Chip key={a.id} label={a.name} selected={accountIds.includes(a.id)} onPress={() => toggle(accountIds, setAccountIds, a.id)} />)}
-          </ChipGroup>
+          <MultiSelect label="Cuenta" value={accountIds} onChange={setAccountIds} options={data.accounts.map((a) => ({ id: a.id, label: a.name }))} />
           <Text variant="label" tone="muted">Categoría</Text>
-          <ChipGroup>
-            {data.categories.filter((c) => c.parentId === null).map((c) => (
-              <Chip key={c.id} icon={c.icon} label={c.name} selected={categoryIds.includes(c.id)} onPress={() => toggle(categoryIds, setCategoryIds, c.id)} />
-            ))}
-          </ChipGroup>
+          <MultiSelect label="Categoría" value={categoryIds} onChange={setCategoryIds} options={data.categories.filter((c) => c.parentId === null).map((c) => ({ id: c.id, label: c.name, icon: c.icon }))} />
           {data.tags.length > 0 ? (
             <>
               <Text variant="label" tone="muted">Etiqueta</Text>
-              <ChipGroup>
-                {data.tags.map((t) => <Chip key={t.id} label={`#${t.name}`} selected={tagIds.includes(t.id)} onPress={() => toggle(tagIds, setTagIds, t.id)} />)}
-              </ChipGroup>
+              <MultiSelect label="Etiqueta" value={tagIds} onChange={setTagIds} options={data.tags.map((t) => ({ id: t.id, label: `#${t.name}` }))} />
             </>
           ) : null}
           {activeFilters > 0 ? (

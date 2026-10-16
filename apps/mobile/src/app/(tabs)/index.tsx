@@ -1,18 +1,20 @@
 import type { AccountValuation } from '@siena/domain';
 import type { PeriodGranularity } from '@siena/domain';
-import { ACCOUNT_TYPE_LABELS, periodRange, summarizeGoals, summarizeLoans, summarizeReceivables } from '@siena/domain';
+import { ACCOUNT_TYPE_LABELS, periodMovements, periodRange, summarizeGoals, summarizeLoans, summarizeReceivables } from '@siena/domain';
 import { useEffect, useState } from 'react';
 import { router } from 'expo-router';
 import { Pressable, View } from 'react-native';
 import { formatRelative, formatShortDate, greeting } from '../../data/format';
 import { Sheet } from '../../ui/feedback';
-import { DatePicker } from '../../features/pickers';
+import { DatePicker, OptionalDatePicker } from '../../features/pickers';
 import { useIsAdmin } from '../../features/shortcuts-relay';
 import type { PrivacyLevel } from '../../data/prefs';
 import { useData, useReady } from '../../data/session';
 import { daysSince } from '../../features/backup';
 import { buildLookups, today } from '../../features/lookups';
 import { BalanceCard, PeriodSelector, SafeToSpendCard } from '../../features/home-summary';
+import type { BreakdownKind } from '../../features/period-breakdown';
+import { PeriodBreakdownSheet } from '../../features/period-breakdown';
 import { useMarketAutoRefresh } from '../../features/market';
 import { NotificationBell } from '../../features/notifications';
 import { TourTarget, useTour } from '../../features/tour';
@@ -29,6 +31,7 @@ const NEXT_PRIVACY: Record<PrivacyLevel, PrivacyLevel> = { normal: 'amounts', am
 
 const PERIOD_KEY = 'siena.home.period';
 const START_KEY = 'siena.home.periodStart';
+const END_KEY = 'siena.home.periodEnd';
 const readStart = (): string | null => {
   try {
     return kv.getItemSync(START_KEY);
@@ -39,7 +42,7 @@ const readStart = (): string | null => {
 const readGranularity = (): PeriodGranularity => {
   try {
     const v = kv.getItemSync(PERIOD_KEY);
-    return v === 'FORTNIGHT' || v === 'CUSTOM' ? v : 'MONTH';
+    return v === 'CUSTOM' ? v : 'MONTH';
   } catch {
     return 'MONTH';
   }
@@ -119,12 +122,29 @@ export default function Home() {
       // A preference only.
     }
   };
+  // «Hasta» is optional: empty means up to today.
+  const [customEnd, setCustomEnd] = useState<string | null>(() => {
+    try {
+      return kv.getItemSync(END_KEY) || null;
+    } catch {
+      return null;
+    }
+  });
+  const chooseEnd = (d: string | null) => {
+    setCustomEnd(d);
+    try {
+      kv.setItemSync(END_KEY, d ?? '');
+    } catch {
+      // A preference only.
+    }
+  };
+  const [breakdown, setBreakdown] = useState<BreakdownKind | null>(null);
   const month = granularity === 'CUSTOM' ? customStart : periodRange(granularity, anchor).start;
   useMarketAutoRefresh();
   const { data, error } = useData(async (s) => {
     const [overview, period, snapshot, pending] = await Promise.all([
       s.services.finance.overview(s.ctx, day),
-      s.services.finance.periodOverview(s.ctx, month, day, granularity),
+      s.services.finance.periodOverview(s.ctx, month, day, granularity, granularity === 'CUSTOM' ? customEnd : null),
       s.services.finance.snapshot(s.ctx),
       s.services.imports.pendingReviews(s.ctx),
     ]);
@@ -132,6 +152,8 @@ export default function Home() {
     return {
       overview,
       period,
+      incomeMovements: periodMovements('income', snapshot.transactions, snapshot.accounts, period.range),
+      expenseMovements: periodMovements('expense', snapshot.transactions, snapshot.accounts, period.range),
       lastIncome,
       lookups: buildLookups(snapshot),
       pending,
@@ -139,7 +161,7 @@ export default function Home() {
       loans: summarizeLoans(snapshot.accounts, snapshot.transactions, snapshot.fx, day).filter((l) => !l.paidOff),
       goals: summarizeGoals(snapshot.accounts, snapshot.transactions, day).filter((g) => !g.reached),
     };
-  }, [day, month, granularity]);
+  }, [day, month, granularity, customEnd]);
   const isAdmin = useIsAdmin();
   // First time after creating the account: the guided tour of this screen.
   const tour = useTour();
@@ -201,13 +223,12 @@ export default function Home() {
             onChange={chooseGranularity}
             options={[
               { value: 'MONTH', label: 'Mes' },
-              { value: 'FORTNIGHT', label: 'Quincena' },
-              { value: 'CUSTOM', label: 'Desde fecha' },
+              { value: 'CUSTOM', label: 'Personalizado' },
             ]}
           />
           {granularity === 'CUSTOM' ? (
             <Row style={{ justifyContent: 'center' }} gap={space.sm}>
-              <Text variant="label">{`DESDE EL ${formatShortDate(customStart as never).toUpperCase()} · HASTA HOY`}</Text>
+              <Text variant="label">{`DESDE EL ${formatShortDate(customStart as never).toUpperCase()} · ${customEnd ? `HASTA EL ${formatShortDate(customEnd as never).toUpperCase()}` : 'HASTA HOY'}`}</Text>
               <Pressable accessibilityRole="button" onPress={() => setPicking(true)} hitSlop={8}>
                 <Text variant="caption" tone="accent">Cambiar</Text>
               </Pressable>
@@ -217,17 +238,30 @@ export default function Home() {
           )}
           <Sheet visible={picking} onClose={() => setPicking(false)} title="¿Desde qué día?">
             <Text tone="muted">Por ejemplo, el día que te depositaron la quincena: Inicio cuenta ingresos y gastos desde ahí.</Text>
+            <Text variant="label" tone="muted">Desde</Text>
             <DatePicker
               value={customStart as never}
               onChange={chooseStart}
               today={day}
               presets={data.lastIncome ? [{ label: `Último ingreso · ${formatShortDate(data.lastIncome)}`, date: data.lastIncome }] : []}
             />
+            <Text variant="label" tone="muted">Hasta (opcional)</Text>
+            <OptionalDatePicker value={customEnd as never} onChange={(d) => chooseEnd(d)} today={day} emptyLabel="Hoy" />
             <Button label="Listo" onPress={() => setPicking(false)} />
           </Sheet>
           <TourTarget id="balance">
-            <BalanceCard o={data.period} />
+            <BalanceCard o={data.period} onBreakdown={setBreakdown} />
           </TourTarget>
+          <PeriodBreakdownSheet
+            kind={breakdown}
+            onClose={() => setBreakdown(null)}
+            movements={breakdown === 'income' ? data.incomeMovements : data.expenseMovements}
+            totalMinor={breakdown === 'income' ? data.period.incomeMinor : data.period.expenseMinor}
+            currency={base}
+            lookups={data.lookups}
+            rangeLabel={`${formatShortDate(data.period.range.start)} – ${formatShortDate(data.period.range.end)}`}
+            hideNames={session.prefs.privacy === 'full'}
+          />
           <TourTarget id="safe">
             <SafeToSpendCard o={data.period} />
           </TourTarget>

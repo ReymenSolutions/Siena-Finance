@@ -104,8 +104,12 @@ export interface BalancePoint {
  */
 export type PeriodGranularity = 'MONTH' | 'FORTNIGHT' | 'CUSTOM';
 
-export function periodRange(granularity: PeriodGranularity, date: LocalDate, today?: LocalDate): DateRange {
-  if (granularity === 'CUSTOM') return { start: date, end: today && today > date ? today : date };
+export function periodRange(granularity: PeriodGranularity, date: LocalDate, today?: LocalDate, customEnd?: LocalDate | null): DateRange {
+  if (granularity === 'CUSTOM') {
+    // «Hasta» is optional: without it the period runs up to today.
+    const end = customEnd ?? (today && today > date ? today : date);
+    return { start: date, end: end < date ? date : end };
+  }
   return granularity === 'FORTNIGHT' ? fortnightRange(date) : monthRange(date);
 }
 
@@ -113,6 +117,8 @@ export interface PeriodOverviewInput {
   /** Any day inside the period shown. */
   readonly month: LocalDate;
   readonly granularity?: PeriodGranularity;
+  /** CUSTOM only: the last day (default: today). */
+  readonly customEnd?: LocalDate | null;
   readonly today: LocalDate;
   readonly fx: FxTable;
   readonly accounts: readonly Account[];
@@ -139,7 +145,7 @@ export function periodBounds(accounts: readonly Account[], transactions: readonl
 
 export function calculatePeriodOverview(input: PeriodOverviewInput): PeriodOverview {
   const granularity = input.granularity ?? 'MONTH';
-  const range = periodRange(granularity, input.month, input.today);
+  const range = periodRange(granularity, input.month, input.today, input.customEnd);
   const current = periodRange(granularity, input.today, input.today);
   const status: PeriodStatus = range.end < current.start ? 'past' : range.start > current.end ? 'future' : 'current';
   const liquid = (asOf: LocalDate) => calculateLiquidCash(input.valuationsAsOf(asOf)).liquidMinor;
@@ -179,16 +185,36 @@ export function calculatePeriodOverview(input: PeriodOverviewInput): PeriodOverv
   };
 }
 
-/** Transfers into loan accounts («Debo», e.g. the car loan taken out of payroll) in the range, in base currency. */
+/** A transfer into a loan account («Debo», e.g. the car loan taken out of payroll) from one that is not a loan. */
+function isLoanPayment(tx: Transaction, loans: ReadonlySet<AccountId>): boolean {
+  return tx.deletedAt === null && tx.type === 'TRANSFER' && !!tx.destinationAccountId && loans.has(tx.destinationAccountId) && !loans.has(tx.accountId);
+}
+
+const loanIds = (accounts: readonly Account[]) => new Set<AccountId>(accounts.filter((a) => a.purpose === 'LOAN').map((a) => a.id));
+
+/** Payments on loans in the range, in base currency. */
 function loanPayments(input: PeriodOverviewInput, range: DateRange): bigint {
-  const loans = new Set<AccountId>(input.accounts.filter((a) => a.purpose === 'LOAN').map((a) => a.id));
+  const loans = loanIds(input.accounts);
   let total = 0n;
   for (const tx of input.transactions) {
-    if (tx.deletedAt !== null || tx.type !== 'TRANSFER' || !tx.destinationAccountId || !loans.has(tx.destinationAccountId) || loans.has(tx.accountId)) continue;
-    if (tx.occurredOn < range.start || tx.occurredOn > range.end) continue;
+    if (!isLoanPayment(tx, loans) || tx.occurredOn < range.start || tx.occurredOn > range.end) continue;
     total += tx.baseAmountMinor ?? toBase(input.fx, tx.amountMinor, tx.currency, tx.occurredOn) ?? 0n;
   }
   return total;
+}
+
+/**
+ * The movements behind «Ingresos» or «Gastos» of a period, newest first: the same ones the figure adds up (income;
+ * expenses, refunds and payments on loans), so the breakdown always matches the number above it.
+ */
+export function periodMovements(kind: 'income' | 'expense', transactions: readonly Transaction[], accounts: readonly Account[], range: DateRange): Transaction[] {
+  const loans = loanIds(accounts);
+  return transactions
+    .filter((tx) => {
+      if (tx.deletedAt !== null || tx.occurredOn < range.start || tx.occurredOn > range.end) return false;
+      return kind === 'income' ? tx.type === 'INCOME' : tx.type === 'EXPENSE' || tx.type === 'REFUND' || isLoanPayment(tx, loans);
+    })
+    .sort((a, b) => b.occurredOn.localeCompare(a.occurredOn) || b.occurredAt.localeCompare(a.occurredAt));
 }
 
 function project(input: PeriodOverviewInput, range: DateRange, registeredBalanceMinor: bigint): PeriodProjection {

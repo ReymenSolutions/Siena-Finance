@@ -19,7 +19,8 @@ export default async function ({ page, shot, base }) {
 
   // A second liquid account: Nu with $8,000.
   await page.goto(`${base}/accounts/new`, { waitUntil: 'networkidle' }); await wait();
-  await click('Débito', { exact: true });
+  await page.getByLabel(/^Tipo de cuenta:/).first().click(); await page.waitForTimeout(400);
+  await page.getByText('Débito', { exact: true }).last().click(); await page.waitForTimeout(500);
   await page.getByPlaceholder('BBVA Débito').fill('Nu');
   await page.getByLabel('Monto').first().fill('8000');
   await click('Guardar', { exact: true, wait: 2000 });

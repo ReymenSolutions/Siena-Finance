@@ -47,7 +47,8 @@ export default async function ({ page, shot, base }) {
 
   // Now the Nu account exists: the Wallet card shows it as a one-tap suggestion. The purchase moves.
   await page.goto(`${base}/accounts/new`, { waitUntil: 'networkidle' }); await wait();
-  await click('Tarjeta de crédito', { exact: true });
+  await page.getByLabel(/^Tipo de cuenta:/).first().click(); await page.waitForTimeout(400);
+  await page.getByText('Tarjeta de crédito', { exact: true }).last().click(); await page.waitForTimeout(500);
   await page.getByPlaceholder('American Express').fill('Nu Crédito');
   await page.getByLabel('Monto').first().fill('0');
   await click('Guardar', { exact: true, wait: 2000 });

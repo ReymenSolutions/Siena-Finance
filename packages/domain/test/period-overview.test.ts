@@ -82,6 +82,18 @@ describe('period overview (home)', () => {
     expect(sep.balanceMinor).toBe(sep.openingMinor + sep.incomeMinor - sep.expenseMinor + sep.otherMinor);
   });
 
+  it('a custom period can end on a chosen day (default: today), and the breakdown lists what the figures add up', async () => {
+    const e = await env();
+    const upTo = await e.services.finance.periodOverview(e.ctx, '2026-09-01', '2026-09-15', 'CUSTOM', '2026-09-05');
+    expect(upTo).toMatchObject({ range: { start: '2026-09-01', end: '2026-09-05' }, status: 'past', incomeMinor: 1_520_000n, expenseMinor: 1_044_900n });
+    const snap = await e.services.finance.snapshot(e.ctx);
+    const { periodMovements } = await import('../src');
+    const incomes = periodMovements('income', snap.transactions, snap.accounts, upTo.range);
+    expect(incomes.map((t) => t.type)).toEqual(['INCOME']);
+    const expenses = periodMovements('expense', snap.transactions, snap.accounts, upTo.range);
+    expect(expenses.reduce((s, t) => s + (t.baseAmountMinor ?? 0n), 0n)).toBe(upTo.expenseMinor);
+  });
+
   it('the current month: card spending and transfers show as other movements, never hidden', async () => {
     const e = await env();
     const sep = await e.services.finance.periodOverview(e.ctx, '2026-09-15', '2026-09-15');

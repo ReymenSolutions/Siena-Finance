@@ -14,6 +14,9 @@ Tocar «Inicio» estando en Inicio: si la pantalla está desplazada hacia abajo,
 
 `ui/feedback.tsx`, `ToastProvider({ aboveTabBar })`: pegado al borde inferior (24 px) y, si hay barra inferior, por encima de ella (96 px). `_layout.tsx` calcula `aboveTabBar` con la ruta. Un aviso no se ve si hay una hoja (`Sheet`) abierta encima: en esos casos confirma dentro de la hoja (ej. «Copiado al portapapeles» en Registros).
 
+## Campos con varias opciones
+Usa `Select` / `MultiSelect` (`ui/select.tsx`): campo cerrado + lista al tocar. No muestres listas largas de cuentas, categorías o filtros como chips.
+
 ## Campos de texto
 
 `ui/primitives.tsx` (`Input`): de una línea se centra por su altura mínima; **de varias líneas** (`multiline`) lleva relleno vertical y alineación arriba. No agregues `paddingVertical: 0` a un `multiline`.
@@ -31,8 +34,8 @@ Tocar «Inicio» estando en Inicio: si la pantalla está desplazada hacia abajo,
 
 `app/logs.tsx` (solo administradores): búsqueda por una palabra, filtros por categoría y gravedad, hoja de detalle con «Copiar este registro» y «Copiar errores recientes». Diseño y retención: [logging.md](logging.md).
 
-## Inicio por mes o quincena
-Interruptor «Mes / Quincena» (`app/(tabs)/index.tsx`, `features/home-summary.tsx`: `PeriodSelector`, `periodLabel`, `shiftPeriod`). Se guarda en `siena.home.period`. Por quincena no hay proyección.
+## Inicio por mes o periodo personalizado
+Interruptor «Mes / Personalizado» (Desde, Hasta opcional; tocar Ingresos o Gastos abre su desglose) (`app/(tabs)/index.tsx`, `features/home-summary.tsx`: `PeriodSelector`, `periodLabel`, `shiftPeriod`). Se guarda en `siena.home.period`. Por quincena no hay proyección.
 
 ## Tarjeta: compras a meses y Apple Pay
 Gasto en tarjeta → «Pagar a meses» (`features/transaction-form.tsx`). En la cuenta de la tarjeta: «Compras a meses» (`CardInstallmentsCard`). Integraciones → Atajos de iOS → «Registro automático». Prueba: `apps/mobile/e2e/card-installments.mjs`.

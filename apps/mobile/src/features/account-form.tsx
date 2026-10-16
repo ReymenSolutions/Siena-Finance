@@ -11,6 +11,7 @@ import { useReady } from '../data/session';
 import { hapticSuccess, useToast } from '../ui/feedback';
 import { MoneyInput } from '../ui/money';
 import { Banner, Button, Chip, ChipGroup, Field, Input, Row, Screen, Text, Toggle } from '../ui/primitives';
+import { Select } from '../ui/select';
 import { space } from '../ui/theme';
 
 const CURRENCIES = ['MXN', 'USD', 'EUR'];
@@ -75,21 +76,19 @@ export function AccountForm({ existing, initialType }: { existing?: Account; ini
     <Screen back title={existing ? 'Editar cuenta' : 'Nueva cuenta'} footer={<Button label="Guardar" busy={busy} disabled={!name.trim()} onPress={save} />}>
       {!existing ? (
         <Field label="Tipo">
-          <ChipGroup>
-            {ACCOUNT_TYPES.map((t) => (
-              <Chip
-                key={t}
-                label={ACCOUNT_TYPE_LABELS[t]}
-                selected={type === t}
-                onPress={() => {
-                  setType(t);
-                  if (!liquidTouched) setLiquid(isLiquidByDefault(t));
-                  // SOFIPOs and digital savings: start with a tier to fill in.
-                  if (t === 'HIGH_YIELD' && tiers.length === 0) setTiers([{ upTo: '', rate: '' }]);
-                }}
-              />
-            ))}
-          </ChipGroup>
+          <Select
+            label="Tipo de cuenta"
+            value={type}
+            onChange={(v) => {
+              if (!v) return;
+              const t = v as AccountType;
+              setType(t);
+              if (!liquidTouched) setLiquid(isLiquidByDefault(t));
+              // SOFIPOs and digital savings: start with a tier to fill in.
+              if (t === 'HIGH_YIELD' && tiers.length === 0) setTiers([{ upTo: '', rate: '' }]);
+            }}
+            options={ACCOUNT_TYPES.map((t) => ({ id: t, label: ACCOUNT_TYPE_LABELS[t] }))}
+          />
         </Field>
       ) : null}
       <Field label="Nombre">

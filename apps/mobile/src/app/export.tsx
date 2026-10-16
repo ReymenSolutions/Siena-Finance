@@ -9,7 +9,8 @@ import { shareBinaryFile, shareTextFile, XLSX_MIME } from '../features/share-fil
 import { sharePdf } from '../features/share-pdf';
 import { formatMonth } from '../data/format';
 import { useToast } from '../ui/feedback';
-import { Banner, Button, Card, Chip, ChipGroup, Field, Loading, Screen, Text } from '../ui/primitives';
+import { Banner, Button, Card, Field, Loading, Screen, Text } from '../ui/primitives';
+import { MultiSelect, Select } from '../ui/select';
 
 type Range = 'month' | '3m' | 'year' | 'all';
 
@@ -95,18 +96,10 @@ export default function Export() {
   return (
     <Screen back title="Exportar">
       <Field label="Periodo">
-        <ChipGroup>
-          {([['month', 'Este mes'], ['3m', 'Últimos 3 meses'], ['year', 'Este año'], ['all', 'Todo']] as const).map(([v, l]) => (
-            <Chip key={v} label={l} selected={range === v} onPress={() => setRange(v)} />
-          ))}
-        </ChipGroup>
+        <Select label="Periodo" value={range} onChange={(v) => v && setRange(v as typeof range)} options={[{ id: 'month', label: 'Este mes' }, { id: '3m', label: 'Últimos 3 meses' }, { id: 'year', label: 'Este año' }, { id: 'all', label: 'Todo' }]} />
       </Field>
       <Field label="Cuentas" hint="Sin selección se exportan todas.">
-        <ChipGroup>
-          {data.accounts.map((a) => (
-            <Chip key={a.id} label={a.name} selected={accountIds.includes(a.id)} onPress={() => setAccountIds((s) => (s.includes(a.id) ? s.filter((x) => x !== a.id) : [...s, a.id]))} />
-          ))}
-        </ChipGroup>
+        <MultiSelect label="Cuentas" placeholder="Todas las cuentas" value={accountIds} onChange={setAccountIds} options={data.accounts.map((a) => ({ id: a.id, label: a.name }))} />
       </Field>
       <Card>
         <Text variant="heading">Excel completo (.xlsx)</Text>
@@ -126,11 +119,7 @@ export default function Export() {
       <Card>
         <Text variant="heading">Resumen financiero (PDF)</Text>
         <Text tone="muted">Patrimonio, cuentas, flujo del periodo, categorías, comercios, presupuestos, inversiones y suscripciones.</Text>
-        <ChipGroup>
-          {([['month', 'Este mes'], ['last', 'Mes anterior'], ['year', 'Este año']] as const).map(([v, l]) => (
-            <Chip key={v} label={l} selected={pdfPeriod === v} onPress={() => setPdfPeriod(v)} />
-          ))}
-        </ChipGroup>
+        <Select label="Periodo del PDF" value={pdfPeriod} onChange={(v) => v && setPdfPeriod(v as typeof pdfPeriod)} options={[{ id: 'month', label: 'Este mes' }, { id: 'last', label: 'Mes anterior' }, { id: 'year', label: 'Este año' }]} />
         {session.prefs.privacy !== 'normal' ? <Text variant="caption" tone="warning">El PDF incluye los montos completos aunque el modo privacidad esté activo.</Text> : null}
         <Button icon="download" kind="secondary" label="Generar PDF" busy={pdfBusy} onPress={() => void makePdf()} />
       </Card>

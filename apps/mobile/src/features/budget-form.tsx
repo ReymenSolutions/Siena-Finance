@@ -8,6 +8,7 @@ import { today } from './lookups';
 import { DatePicker } from './pickers';
 import { ConfirmSheet, hapticSuccess, useToast } from '../ui/feedback';
 import { MoneyInput } from '../ui/money';
+import { MultiSelect, Select } from '../ui/select';
 import { Banner, Button, Chip, ChipGroup, Field, Input, Loading, Screen, Segmented } from '../ui/primitives';
 
 const THRESHOLDS = [50, 75, 90, 100];
@@ -70,17 +71,11 @@ export function BudgetForm({ existing }: { existing?: Budget }) {
       <Segmented options={[{ value: 'CATEGORIES', label: 'Por categorías' }, { value: 'GLOBAL', label: 'Global' }]} value={scope} onChange={setScope} />
       {scope === 'CATEGORIES' ? (
         <Field label="Categorías" hint="Incluye sus subcategorías. Puedes elegir varias.">
-          <ChipGroup>
-            {roots.map((c) => (
-              <Chip key={c.id} icon={c.icon} label={c.name} selected={selected.includes(c.id)} onPress={() => setSelected((s) => (s.includes(c.id) ? s.filter((x) => x !== c.id) : [...s, c.id]))} />
-            ))}
-          </ChipGroup>
+          <MultiSelect label="Categorías" placeholder="Elegir categorías…" value={selected} onChange={setSelected} options={roots.map((c) => ({ id: c.id, label: c.name, icon: c.icon }))} />
         </Field>
       ) : null}
       <Field label="Periodo">
-        <ChipGroup>
-          {BUDGET_PERIODS.map((p) => <Chip key={p} label={BUDGET_PERIOD_LABELS[p]} selected={period === p} onPress={() => setPeriod(p)} />)}
-        </ChipGroup>
+        <Select label="Periodo" value={period} onChange={(v) => v && setPeriod(v as BudgetPeriod)} options={BUDGET_PERIODS.map((x) => ({ id: x, label: BUDGET_PERIOD_LABELS[x] }))} />
       </Field>
       {period === 'CUSTOM' ? (
         <>

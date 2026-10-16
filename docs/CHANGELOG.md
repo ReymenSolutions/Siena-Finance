@@ -6,6 +6,13 @@ Despliegue (siempre): `cd /opt/siena && ./deploy/siena/update.sh`, y cerrar y vo
 
 ## 2026-10-17
 
+### Inicio: desglose de ingresos y gastos, y periodo «Personalizado» con Desde y Hasta
+- **Desglose:** en la tarjeta de Balance, tocar «Ingresos» o «Gastos» abre la lista de movimientos que suman esa cifra (fecha, comercio o nota, cuenta, categoría, monto), del más reciente al más antiguo; en Gastos también salen los reembolsos y los pagos a créditos. `periodMovements` (dominio) usa las mismas reglas que la cifra, así siempre cuadran. `features/period-breakdown.tsx`.
+- **Periodo:** se quita «Quincena»; queda «Mes» y **«Personalizado»** (antes «Desde fecha»). En «Cambiar» ahora hay «Desde» y «Hasta (opcional)»; sin «Hasta» el periodo llega hasta hoy. Se guardan por dispositivo (`siena.home.periodStart` / `periodEnd`). Un valor guardado «Quincena» pasa a «Mes». Dominio: `periodOverview(..., 'CUSTOM', customEnd)`.
+
+### Campos con varias opciones: lista desplegable (Select)
+Nuevo `ui/select.tsx` (`Select` y `MultiSelect`): el campo muestra lo elegido y, al tocarlo, abre la lista completa de opciones. Aplicado a: **Cuenta** (`AccountPicker`, usado en gastos, ingresos, transferencias, recurrentes y demás formularios), **Categoría** (`CategoryPicker`; los «frecuentes» siguen como atajos), filtros de **Movimientos** (periodo, tipo, cuenta, categoría, etiqueta), **Presupuesto** (periodo y categorías), **Exportar** (periodos y cuentas) y **tipo de cuenta**. Pendiente: otras pantallas que aún usan chips para listas largas (Siena Agent, administración, importar estado de cuenta, inversiones). Efecto en pruebas: los flujos e2e que tocaban chips de cuenta o tipo de cuenta deben abrir primero el campo; se actualizaron `auto-detected`, `credit-card`, `notif-liquidity` y `card-installments`. `credit-card.mjs` ya fallaba antes de este cambio al leer el monto del pago (rediseño del pago de tarjeta) y sigue pendiente de actualizar; `debts-cards.mjs` no se revisó.
+
 ### Inicio: los pagos a créditos cuentan como gastos
 El cobro del crédito automotriz por nómina es una transferencia a una cuenta «Debo» y no se sumaba en «Gastos» (solo se veía en «Otros movimientos»). Ahora `expenseMinor` del resumen de Inicio incluye los pagos a cuentas «Debo» (`debtPaymentsMinor`, aparte en «¿Cómo se calculó?»). No cambia Estadísticas, presupuestos ni exportaciones, solo la tarjeta de Balance. Si el cobro aún no aparece, es porque el recurrente automático solo se registra cuando llega su fecha y se abre Siena. Prueba: `period-overview.test.ts`.
 

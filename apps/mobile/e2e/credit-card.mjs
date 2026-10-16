@@ -14,7 +14,8 @@ export default async function ({ page, shot, base }) {
 
   // A card that owed 5,000 at its cut-off on the 5th, due on the 25th.
   await go('/accounts/new');
-  await click('Tarjeta de crédito', { exact: true, wait: 300 });
+  await page.getByLabel(/^Tipo de cuenta:/).first().click(); await page.waitForTimeout(400);
+  await page.getByText('Tarjeta de crédito', { exact: true }).last().click(); await page.waitForTimeout(500);
   await page.getByPlaceholder('American Express').fill('Oro');
   await page.getByLabel('Monto').first().fill('5000');
   await page.getByLabel('Día de corte').fill('5');

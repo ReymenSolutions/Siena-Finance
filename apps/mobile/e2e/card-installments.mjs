@@ -12,28 +12,30 @@ export default async function ({ page, shot, base }) {
   await page.getByLabel('Monto').first().fill('20000');
   await click('Empezar', { wait: 1500 });
 
-  // Home by fortnight.
+  // Home: balance for the month, breakdown of income, and a custom period (from – optional until).
   await need('SEPTIEMBRE 2026', 'el mes por omisión');
-  await page.getByText('Quincena', { exact: true }).first().click();
-  await page.waitForTimeout(1500);
-  await need('1–15 SEPTIEMBRE 2026', 'la primera quincena');
-  await shot('ci1-quincena');
-  await click('Quincena siguiente', { wait: 1200 });
-  await need('16–30 SEPTIEMBRE 2026', 'la segunda quincena');
-  // From a chosen day (payday), up to today.
-  await page.getByText('Desde fecha', { exact: true }).first().click();
+  await page.getByLabel('Ver el desglose de los ingresos').first().click();
   await page.waitForTimeout(800);
-  await need('¿Desde qué día?', 'el selector de fecha');
-  await shot('ci1b-desde-fecha');
+  await need('Ingresos del periodo', 'el desglose de ingresos');
+  await shot('ci1-desglose');
+  await page.getByRole('button', { name: 'Cerrar' }).first().click().catch(() => undefined);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(500);
+  await page.getByText('Personalizado', { exact: true }).first().click();
+  await page.waitForTimeout(800);
+  await need('¿Desde qué día?', 'el selector de fechas');
+  await need('Hasta (opcional)', 'el campo Hasta');
+  await shot('ci1b-personalizado');
   await click('Listo', { wait: 1200 });
-  await need('HASTA HOY', 'el periodo desde una fecha');
+  await need('HASTA HOY', 'sin «Hasta»: hasta hoy');
   await page.getByText('Mes', { exact: true }).first().click();
   await page.waitForTimeout(1200);
   await need('SEPTIEMBRE 2026', 'de vuelta al mes');
 
   // A card that owed 5,000 at its cut-off on the 5th, due on the 25th.
   await go('/accounts/new');
-  await click('Tarjeta de crédito', { exact: true, wait: 300 });
+  await page.getByLabel(/^Tipo de cuenta:/).first().click(); await page.waitForTimeout(400);
+  await page.getByText('Tarjeta de crédito', { exact: true }).last().click(); await page.waitForTimeout(500);
   await page.getByPlaceholder('American Express').fill('Oro');
   await page.getByLabel('Monto').first().fill('5000');
   await page.getByLabel('Día de corte').fill('5');
@@ -43,8 +45,11 @@ export default async function ({ page, shot, base }) {
   // A purchase a meses on the card.
   await go('/expense/new');
   await page.getByLabel('Monto').first().fill('12000');
-  await page.getByText('Oro', { exact: true }).first().click();
+  await page.getByLabel(/^Cuenta:/).first().click();
   await page.waitForTimeout(500);
+  await shot('ci1c-lista-cuentas');
+  await page.getByText('Oro', { exact: false }).last().click();
+  await page.waitForTimeout(600);
   await need('Pagar a meses', 'la opción de pagar a meses en una tarjeta');
   await page.getByText('12 meses', { exact: true }).first().click();
   await page.waitForTimeout(500);
