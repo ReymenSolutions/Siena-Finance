@@ -41,9 +41,14 @@ export default async function ({ page, shot, base }) {
   await page.getByText('Oro', { exact: true }).first().click();
   await page.waitForTimeout(1500);
   await click('Pagar tarjeta', { wait: 1200 });
-  const value = await page.getByLabel('Monto').first().inputValue();
-  if (!value.replace(/[,\s]/g, '').startsWith('5000')) throw new Error(`el monto debería venir en 5000, vino «${value}»`);
-  await click('Guardar', { exact: true, wait: 1500 });
+  // The sheet offers the statement's options and starts on «Pago para no generar intereses» ($5,000).
+  const payButton = page.getByRole('button', { name: /Registrar pago de 5000/  });
+  await page.waitForTimeout(1500);
+  await shot('cc1a-before');
+  await payButton.waitFor({ timeout: 8000 });
+  await shot('cc1b-pay-sheet');
+  await payButton.click();
+  await page.waitForTimeout(1800);
   await go('/accounts');
   await page.getByText('Oro', { exact: true }).first().click();
   await page.waitForTimeout(1500);

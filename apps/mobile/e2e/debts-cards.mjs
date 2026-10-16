@@ -20,7 +20,8 @@ export default async function ({ page, shot, base }) {
 
   // A card with $16,192 used.
   await page.goto(`${base}/accounts/new`, { waitUntil: 'networkidle' }); await wait(page, 1500);
-  await click(page, 'Tarjeta de crédito', { exact: true });
+  await page.getByLabel(/^Tipo de cuenta:/).first().click(); await wait(page, 400);
+  await page.getByText('Tarjeta de crédito', { exact: true }).last().click(); await wait(page, 500);
   await page.getByPlaceholder('American Express').fill('Tarjeta Banorte');
   await page.getByLabel('Monto').first().fill('16192');
   await click(page, 'Guardar', { exact: true, wait: 2000 });
@@ -40,8 +41,10 @@ export default async function ({ page, shot, base }) {
   await page.goto(`${base}/accounts`, { waitUntil: 'networkidle' }); await wait(page, 2000);
   await page.getByText('Tarjeta Banorte', { exact: true }).first().click(); await wait(page, 2000);
   await click(page, 'Pagar tarjeta', { exact: true, wait: 2000 });
-  await page.getByLabel('Monto').first().fill('5000');
-  await click(page, 'Guardar', { exact: true, wait: 2500 });
+  // «Otra cantidad» (the sheet starts on the statement's options), then register it.
+  await page.getByText('Otra cantidad', { exact: true }).first().click(); await wait(page, 500);
+  await page.locator('input[aria-label="Otra cantidad"]').first().fill('5000');
+  await click(page, 'Registrar pago de', { wait: 2500 });
   await page.goto(`${base}/debts?tab=summary`, { waitUntil: 'networkidle' }); await wait(page, 2500);
   t = await text(page);
   if (!t.includes('$11,192') || t.includes('$16,192')) throw new Error(`después del pago debería deber $11,192: ${t.slice(0, 500)}`);
