@@ -95,10 +95,14 @@ export interface BalancePoint {
   readonly projectedMinor: bigint | null;
 }
 
-/** The home figures cover a calendar month or a fortnight (1–15, 16–end of month). */
-export type PeriodGranularity = 'MONTH' | 'FORTNIGHT';
+/**
+ * The home figures cover a calendar month, a fortnight (1–15, 16–end of month) or, for people paid on other days,
+ * «CUSTOM»: from a chosen day (e.g. payday) up to today.
+ */
+export type PeriodGranularity = 'MONTH' | 'FORTNIGHT' | 'CUSTOM';
 
-export function periodRange(granularity: PeriodGranularity, date: LocalDate): DateRange {
+export function periodRange(granularity: PeriodGranularity, date: LocalDate, today?: LocalDate): DateRange {
+  if (granularity === 'CUSTOM') return { start: date, end: today && today > date ? today : date };
   return granularity === 'FORTNIGHT' ? fortnightRange(date) : monthRange(date);
 }
 
@@ -132,8 +136,8 @@ export function periodBounds(accounts: readonly Account[], transactions: readonl
 
 export function calculatePeriodOverview(input: PeriodOverviewInput): PeriodOverview {
   const granularity = input.granularity ?? 'MONTH';
-  const range = periodRange(granularity, input.month);
-  const current = periodRange(granularity, input.today);
+  const range = periodRange(granularity, input.month, input.today);
+  const current = periodRange(granularity, input.today, input.today);
   const status: PeriodStatus = range.end < current.start ? 'past' : range.start > current.end ? 'future' : 'current';
   const liquid = (asOf: LocalDate) => calculateLiquidCash(input.valuationsAsOf(asOf)).liquidMinor;
 

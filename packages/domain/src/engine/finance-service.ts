@@ -237,7 +237,7 @@ export class FinanceService {
       transactions: s.transactions,
       investmentTransactions: s.investmentTransactions,
       valuationsAsOf: (asOf) => this.valuationsAsOf(s, asOf),
-      summary: calculatePeriodSummary(s.transactions, s.categories, periodRange(granularity, month), today),
+      summary: calculatePeriodSummary(s.transactions, s.categories, periodRange(granularity, month, today), today),
       safeToSpend: calculateSafeToSpend({ today, valuations, pending, globalBudget, protectedReserveMinor: s.settings?.protectedReserveMinor ?? 0n, fx: s.fx }),
       pending,
       globalBudget,

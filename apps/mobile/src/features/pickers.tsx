@@ -92,15 +92,18 @@ export function CategoryPicker({
   );
 }
 
-export function DatePicker({ value, onChange, today }: { value: LocalDate; onChange: (d: LocalDate) => void; today: LocalDate }) {
+export function DatePicker({ value, onChange, today, presets = [] }: { value: LocalDate; onChange: (d: LocalDate) => void; today: LocalDate; presets?: readonly { label: string; date: LocalDate }[] }) {
   const yesterday = addDays(today, -1);
-  const [custom, setCustom] = useState(value !== today && value !== yesterday);
+  const [custom, setCustom] = useState(value !== today && value !== yesterday && !presets.some((x) => x.date === value));
   const [text, setText] = useState(value);
   return (
     <View style={{ gap: space.sm }}>
       <ChipGroup>
         <Chip label="Hoy" selected={!custom && value === today} onPress={() => (setCustom(false), onChange(today))} />
         <Chip label="Ayer" selected={!custom && value === yesterday} onPress={() => (setCustom(false), onChange(yesterday))} />
+        {presets.map((x) => (
+          <Chip key={x.date} label={x.label} selected={!custom && value === x.date} onPress={() => (setCustom(false), onChange(x.date))} />
+        ))}
         <Chip label="Otra fecha" selected={custom} onPress={() => setCustom(true)} />
       </ChipGroup>
       {custom ? (

@@ -20,6 +20,13 @@ export default async function ({ page, shot, base }) {
   await shot('ci1-quincena');
   await click('Quincena siguiente', { wait: 1200 });
   await need('16–30 SEPTIEMBRE 2026', 'la segunda quincena');
+  // From a chosen day (payday), up to today.
+  await page.getByText('Desde fecha', { exact: true }).first().click();
+  await page.waitForTimeout(800);
+  await need('¿Desde qué día?', 'el selector de fecha');
+  await shot('ci1b-desde-fecha');
+  await click('Listo', { wait: 1200 });
+  await need('HASTA HOY', 'el periodo desde una fecha');
   await page.getByText('Mes', { exact: true }).first().click();
   await page.waitForTimeout(1200);
   await need('SEPTIEMBRE 2026', 'de vuelta al mes');

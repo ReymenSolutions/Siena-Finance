@@ -4,7 +4,9 @@ import { ACCOUNT_TYPE_LABELS, periodRange, summarizeGoals, summarizeLoans, summa
 import { useEffect, useState } from 'react';
 import { router } from 'expo-router';
 import { Pressable, View } from 'react-native';
-import { formatRelative, greeting } from '../../data/format';
+import { formatRelative, formatShortDate, greeting } from '../../data/format';
+import { Sheet } from '../../ui/feedback';
+import { DatePicker } from '../../features/pickers';
 import { useIsAdmin } from '../../features/shortcuts-relay';
 import type { PrivacyLevel } from '../../data/prefs';
 import { useData, useReady } from '../../data/session';
@@ -19,16 +21,25 @@ import type { IconName } from '../../ui/Icon';
 import { Icon } from '../../ui/Icon';
 import { SienaAgentLauncher } from '../../ui/SienaAgentLauncher';
 import { Amount } from '../../ui/money';
-import { Banner, Card, Divider, EmptyState, IconButton, ListItem, Loading, Row, Screen, Segmented, SectionTitle, Text } from '../../ui/primitives';
+import { Banner, Button, Card, Divider, EmptyState, IconButton, ListItem, Loading, Row, Screen, Segmented, SectionTitle, Text } from '../../ui/primitives';
 import { kv } from '../../data/kv';
 import { space, usePalette } from '../../ui/theme';
 
 const NEXT_PRIVACY: Record<PrivacyLevel, PrivacyLevel> = { normal: 'amounts', amounts: 'full', full: 'normal' };
 
 const PERIOD_KEY = 'siena.home.period';
+const START_KEY = 'siena.home.periodStart';
+const readStart = (): string | null => {
+  try {
+    return kv.getItemSync(START_KEY);
+  } catch {
+    return null;
+  }
+};
 const readGranularity = (): PeriodGranularity => {
   try {
-    return kv.getItemSync(PERIOD_KEY) === 'FORTNIGHT' ? 'FORTNIGHT' : 'MONTH';
+    const v = kv.getItemSync(PERIOD_KEY);
+    return v === 'FORTNIGHT' || v === 'CUSTOM' ? v : 'MONTH';
   } catch {
     return 'MONTH';
   }
@@ -90,13 +101,25 @@ export default function Home() {
   const [anchor, setAnchor] = useState(day);
   const chooseGranularity = (g: PeriodGranularity) => {
     setGranularity(g);
+    if (g === 'CUSTOM' && !readStart()) setPicking(true);
     try {
       kv.setItemSync(PERIOD_KEY, g);
     } catch {
       // A preference only.
     }
   };
-  const month = periodRange(granularity, anchor).start;
+  // «Desde una fecha» (e.g. the payday): from that day up to today.
+  const [customStart, setCustomStart] = useState<string>(() => readStart() ?? day);
+  const [picking, setPicking] = useState(false);
+  const chooseStart = (d: string) => {
+    setCustomStart(d);
+    try {
+      kv.setItemSync(START_KEY, d);
+    } catch {
+      // A preference only.
+    }
+  };
+  const month = granularity === 'CUSTOM' ? customStart : periodRange(granularity, anchor).start;
   useMarketAutoRefresh();
   const { data, error } = useData(async (s) => {
     const [overview, period, snapshot, pending] = await Promise.all([
@@ -105,9 +128,11 @@ export default function Home() {
       s.services.finance.snapshot(s.ctx),
       s.services.imports.pendingReviews(s.ctx),
     ]);
+    const lastIncome = snapshot.transactions.filter((t) => t.deletedAt === null && t.type === 'INCOME' && t.occurredOn <= day).map((t) => t.occurredOn).sort().at(-1) ?? null;
     return {
       overview,
       period,
+      lastIncome,
       lookups: buildLookups(snapshot),
       pending,
       receivables: summarizeReceivables(snapshot.accounts, snapshot.transactions, snapshot.fx, day).filter((r) => !r.settled),
@@ -177,9 +202,29 @@ export default function Home() {
             options={[
               { value: 'MONTH', label: 'Mes' },
               { value: 'FORTNIGHT', label: 'Quincena' },
+              { value: 'CUSTOM', label: 'Desde fecha' },
             ]}
           />
-          <PeriodSelector anchor={month} granularity={granularity} onChange={setAnchor} earliest={data.period.earliestMonth} latest={data.period.latestMonth} />
+          {granularity === 'CUSTOM' ? (
+            <Row style={{ justifyContent: 'center' }} gap={space.sm}>
+              <Text variant="label">{`DESDE EL ${formatShortDate(customStart as never).toUpperCase()} · HASTA HOY`}</Text>
+              <Pressable accessibilityRole="button" onPress={() => setPicking(true)} hitSlop={8}>
+                <Text variant="caption" tone="accent">Cambiar</Text>
+              </Pressable>
+            </Row>
+          ) : (
+            <PeriodSelector anchor={month} granularity={granularity} onChange={setAnchor} earliest={data.period.earliestMonth} latest={data.period.latestMonth} />
+          )}
+          <Sheet visible={picking} onClose={() => setPicking(false)} title="¿Desde qué día?">
+            <Text tone="muted">Por ejemplo, el día que te depositaron la quincena: Inicio cuenta ingresos y gastos desde ahí.</Text>
+            <DatePicker
+              value={customStart as never}
+              onChange={chooseStart}
+              today={day}
+              presets={data.lastIncome ? [{ label: `Último ingreso · ${formatShortDate(data.lastIncome)}`, date: data.lastIncome }] : []}
+            />
+            <Button label="Listo" onPress={() => setPicking(false)} />
+          </Sheet>
           <TourTarget id="balance">
             <BalanceCard o={data.period} />
           </TourTarget>

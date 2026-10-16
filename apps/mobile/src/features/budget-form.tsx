@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { errorMessage } from '../data/errors';
 import { useData, useReady } from '../data/session';
 import { today } from './lookups';
+import { DatePicker } from './pickers';
 import { ConfirmSheet, hapticSuccess, useToast } from '../ui/feedback';
 import { MoneyInput } from '../ui/money';
 import { Banner, Button, Chip, ChipGroup, Field, Input, Loading, Screen, Segmented } from '../ui/primitives';
@@ -23,7 +24,8 @@ export function BudgetForm({ existing }: { existing?: Budget }) {
   const [start, setStart] = useState(existing?.customStart ?? '');
   const [end, setEnd] = useState(existing?.customEnd ?? '');
   // A new budget starts at zero today; «inicio del periodo» counts what was already spent in the period.
-  const [fromToday, setFromToday] = useState(true);
+  const [startMode, setStartMode] = useState<'today' | 'period' | 'date'>(existing ? (existing.startsOn ? 'date' : 'period') : 'today');
+  const [startDate, setStartDate] = useState(existing?.startsOn ?? today());
   const [finishing, setFinishing] = useState(false);
   const [alerts, setAlerts] = useState<number[]>([...(existing?.alertThresholds ?? THRESHOLDS)]);
   const [busy, setBusy] = useState(false);
@@ -45,7 +47,7 @@ export function BudgetForm({ existing }: { existing?: Budget }) {
       period,
       customStart: period === 'CUSTOM' ? start : null,
       customEnd: period === 'CUSTOM' ? end : null,
-      startsOn: existing ? existing.startsOn : period !== 'CUSTOM' && fromToday ? today() : null,
+      startsOn: period === 'CUSTOM' ? null : startMode === 'today' ? today() : startMode === 'date' ? startDate : null,
       alertThresholds: alerts,
     };
     try {
@@ -86,12 +88,14 @@ export function BudgetForm({ existing }: { existing?: Budget }) {
           <Field label="Fin (AAAA-MM-DD)"><Input value={end} onChangeText={setEnd} placeholder="2026-12-31" /></Field>
         </>
       ) : null}
-      {!existing && period !== 'CUSTOM' ? (
-        <Field label="Empieza a contar" hint={fromToday ? 'Parte de cero hoy: no cuenta lo gastado antes.' : 'Cuenta también lo que ya gastaste en este periodo.'}>
+      {period !== 'CUSTOM' ? (
+        <Field label="Empieza a contar" hint={startMode === 'today' ? 'Parte de cero hoy: no cuenta lo gastado antes.' : startMode === 'date' ? 'Cuenta lo gastado desde ese día (por ejemplo, el día que te depositaron la quincena).' : 'Cuenta también lo que ya gastaste en este periodo.'}>
           <ChipGroup>
-            <Chip label="Desde hoy" selected={fromToday} onPress={() => setFromToday(true)} />
-            <Chip label="Inicio del periodo" selected={!fromToday} onPress={() => setFromToday(false)} />
+            <Chip label="Desde hoy" selected={startMode === 'today'} onPress={() => setStartMode('today')} />
+            <Chip label="Inicio del periodo" selected={startMode === 'period'} onPress={() => setStartMode('period')} />
+            <Chip label="Desde otra fecha" selected={startMode === 'date'} onPress={() => setStartMode('date')} />
           </ChipGroup>
+          {startMode === 'date' ? <DatePicker value={startDate} onChange={setStartDate} today={today()} /> : null}
         </Field>
       ) : null}
       {existing?.closedOn ? <Banner tone="muted">Presupuesto finalizado el {existing.closedOn}. Queda en el historial.</Banner> : null}

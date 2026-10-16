@@ -4,6 +4,14 @@ Cada cambio de producto, servidor o despliegue se anota aquí (más reciente pri
 
 Despliegue (siempre): `cd /opt/siena && ./deploy/siena/update.sh`, y cerrar y volver a abrir la PWA en el iPhone.
 
+## 2026-10-17
+
+### Inicio y presupuesto desde la fecha de tu quincena
+Caso real: la nómina cayó el 14 de oct, el presupuesto se creó el 16 y «Quincena» (1–15 / 16–31) mostraba ingresos $0. Cambios:
+- Inicio: tercera opción **Desde fecha** (`PeriodGranularity` `CUSTOM`): cuenta ingresos, gastos y saldo anterior desde el día que elijas hasta hoy; sugiere «Último ingreso · 14 oct». Se recuerda por dispositivo (`siena.home.periodStart`). Sin proyección.
+- Presupuesto: «Empieza a contar» ahora tiene **Desde otra fecha** (cualquier día, también pasado) y se puede cambiar al editar un presupuesto ya creado (`startsOn`). Para tu caso: edita el presupuesto → Desde otra fecha → 14 de octubre.
+Pruebas: `period-overview.test.ts` (CUSTOM), e2e `card-installments.mjs` y `budget-lifecycle.mjs`.
+
 ## 2026-10-16
 
 ### Inicio: balance, ingresos y gastos por mes o por quincena

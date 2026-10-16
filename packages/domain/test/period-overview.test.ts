@@ -60,6 +60,17 @@ describe('period overview (home)', () => {
     expect(first.expenseMinor + second.expenseMinor).toBe(month.expenseMinor);
   });
 
+  it('from a chosen day (payday) up to today: income and spending counted from there', async () => {
+    const e = await env();
+    // From the 6th: the 1 Sep payroll and the 5 Sep expense are before it.
+    const custom = await e.services.finance.periodOverview(e.ctx, '2026-09-06', '2026-09-15', 'CUSTOM');
+    expect(custom).toMatchObject({ granularity: 'CUSTOM', status: 'current', range: { start: '2026-09-06', end: '2026-09-15' }, incomeMinor: 0n, projection: null });
+    expect(custom.openingMinor).toBe(2_500_000n + 1_520_000n - 1_044_900n); // liquid at the end of the 5th
+    // From the 1st: the payroll and both expenses.
+    const from1 = await e.services.finance.periodOverview(e.ctx, '2026-09-01', '2026-09-15', 'CUSTOM');
+    expect(from1).toMatchObject({ incomeMinor: 1_520_000n, expenseMinor: 1_144_900n });
+  });
+
   it('the current month: card spending and transfers show as other movements, never hidden', async () => {
     const e = await env();
     const sep = await e.services.finance.periodOverview(e.ctx, '2026-09-15', '2026-09-15');
