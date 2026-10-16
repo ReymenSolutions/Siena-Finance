@@ -71,6 +71,17 @@ describe('period overview (home)', () => {
     expect(from1).toMatchObject({ incomeMinor: 1_520_000n, expenseMinor: 1_144_900n });
   });
 
+  it('payments on a loan (car loan taken out of payroll) count as spending of the period', async () => {
+    const e = await env();
+    const bank = (await e.services.accounts.listAccounts(e.ctx)).find((a) => a.name === 'BBVA')!;
+    const loan = await e.services.accounts.createAccount(e.ctx, { name: 'Crédito automotriz', type: 'OTHER', currency: 'MXN', purpose: 'LOAN', openingBalance: '60000' });
+    await e.services.transactions.recordTransfer(e.ctx, { fromAccountId: bank.id, toAccountId: loan.id, amount: '3000', occurredOn: '2026-09-08' });
+    const sep = await e.services.finance.periodOverview(e.ctx, '2026-09-15', '2026-09-15');
+    expect(sep).toMatchObject({ debtPaymentsMinor: 300_000n, expenseMinor: 1_144_900n + 300_000n });
+    // The reconciliation still adds up: nothing is counted twice.
+    expect(sep.balanceMinor).toBe(sep.openingMinor + sep.incomeMinor - sep.expenseMinor + sep.otherMinor);
+  });
+
   it('the current month: card spending and transfers show as other movements, never hidden', async () => {
     const e = await env();
     const sep = await e.services.finance.periodOverview(e.ctx, '2026-09-15', '2026-09-15');

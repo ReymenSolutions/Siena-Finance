@@ -68,7 +68,10 @@ export interface PeriodOverview {
   readonly balanceMinor: bigint;
   readonly changeMinor: bigint;
   readonly incomeMinor: bigint;
+  /** Spending of the period plus what was paid on loans (créditos: «Debo»), which leave your money like any expense. */
   readonly expenseMinor: bigint;
+  /** The part of `expenseMinor` that went to paying loans. */
+  readonly debtPaymentsMinor: bigint;
   readonly otherMinor: bigint;
   readonly availableRatio: number | null;
   /** Only for the current month: the future cannot be spent yet and the past is closed. */
@@ -144,7 +147,8 @@ export function calculatePeriodOverview(input: PeriodOverviewInput): PeriodOverv
   const openingMinor = liquid(addDays(range.start, -1));
   const balanceMinor = liquid(range.end);
   const incomeMinor = input.summary.incomeMinor;
-  const expenseMinor = input.summary.expenseMinor;
+  const debtPaymentsMinor = loanPayments(input, range);
+  const expenseMinor = input.summary.expenseMinor + debtPaymentsMinor;
   const base = openingMinor + incomeMinor;
   const available = base > 0n ? ratio(balanceMinor > 0n ? balanceMinor : 0n, base) : null;
   const unconvertedValuations = input.valuationsAsOf(range.end).filter((v) => v.account.includeInLiquidity && v.baseTotalMinor === null).length;
@@ -163,6 +167,7 @@ export function calculatePeriodOverview(input: PeriodOverviewInput): PeriodOverv
     changeMinor: balanceMinor - openingMinor,
     incomeMinor,
     expenseMinor,
+    debtPaymentsMinor,
     otherMinor: balanceMinor - (openingMinor + incomeMinor - expenseMinor),
     availableRatio: available === null ? null : Math.min(1, Math.max(0, available)),
     safeToSpend: status === 'current' ? input.safeToSpend : null,
@@ -172,6 +177,18 @@ export function calculatePeriodOverview(input: PeriodOverviewInput): PeriodOverv
     earliestMonth: bounds.earliest,
     latestMonth: bounds.latest,
   };
+}
+
+/** Transfers into loan accounts («Debo», e.g. the car loan taken out of payroll) in the range, in base currency. */
+function loanPayments(input: PeriodOverviewInput, range: DateRange): bigint {
+  const loans = new Set<AccountId>(input.accounts.filter((a) => a.purpose === 'LOAN').map((a) => a.id));
+  let total = 0n;
+  for (const tx of input.transactions) {
+    if (tx.deletedAt !== null || tx.type !== 'TRANSFER' || !tx.destinationAccountId || !loans.has(tx.destinationAccountId) || loans.has(tx.accountId)) continue;
+    if (tx.occurredOn < range.start || tx.occurredOn > range.end) continue;
+    total += tx.baseAmountMinor ?? toBase(input.fx, tx.amountMinor, tx.currency, tx.occurredOn) ?? 0n;
+  }
+  return total;
 }
 
 function project(input: PeriodOverviewInput, range: DateRange, registeredBalanceMinor: bigint): PeriodProjection {

@@ -6,6 +6,9 @@ Despliegue (siempre): `cd /opt/siena && ./deploy/siena/update.sh`, y cerrar y vo
 
 ## 2026-10-17
 
+### Inicio: los pagos a créditos cuentan como gastos
+El cobro del crédito automotriz por nómina es una transferencia a una cuenta «Debo» y no se sumaba en «Gastos» (solo se veía en «Otros movimientos»). Ahora `expenseMinor` del resumen de Inicio incluye los pagos a cuentas «Debo» (`debtPaymentsMinor`, aparte en «¿Cómo se calculó?»). No cambia Estadísticas, presupuestos ni exportaciones, solo la tarjeta de Balance. Si el cobro aún no aparece, es porque el recurrente automático solo se registra cuando llega su fecha y se abre Siena. Prueba: `period-overview.test.ts`.
+
 ### Inicio y presupuesto desde la fecha de tu quincena
 Caso real: la nómina cayó el 14 de oct, el presupuesto se creó el 16 y «Quincena» (1–15 / 16–31) mostraba ingresos $0. Cambios:
 - Inicio: tercera opción **Desde fecha** (`PeriodGranularity` `CUSTOM`): cuenta ingresos, gastos y saldo anterior desde el día que elijas hasta hoy; sugiere «Último ingreso · 14 oct». Se recuerda por dispositivo (`siena.home.periodStart`). Sin proyección.

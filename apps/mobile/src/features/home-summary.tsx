@@ -1,6 +1,7 @@
 import type { NetWorth, PeriodOverview } from '@siena/domain';
 import { LiquidityAccounts } from './liquidity';
 import type { PeriodGranularity } from '@siena/domain';
+import { formatMinor } from '@siena/domain';
 import { NET_WORTH_GROUP_LABELS, addDays, periodRange } from '@siena/domain';
 import { router } from 'expo-router';
 import { useState } from 'react';
@@ -137,7 +138,7 @@ export function BalanceCard({ o }: { o: PeriodOverview }) {
       <Sheet visible={explain} onClose={() => setExplain(false)} title="¿Cómo se calculó?">
         <Line label="Saldo anterior" minor={o.openingMinor} currency={c} plain sub="Dinero líquido al cierre del periodo anterior" />
         <Line label="Ingresos" minor={o.incomeMinor} currency={c} />
-        <Line label="Gastos" minor={-o.expenseMinor} currency={c} sub="Netos de reembolsos, incluidos los de tarjeta" />
+        <Line label="Gastos" minor={-o.expenseMinor} currency={c} sub={o.debtPaymentsMinor > 0n ? `Netos de reembolsos, incluidos los de tarjeta y ${formatMinor(o.debtPaymentsMinor, c)} de pagos a créditos` : 'Netos de reembolsos, incluidos los de tarjeta'} />
         {o.otherMinor !== 0n ? (
           <Line label="Otros movimientos" minor={o.otherMinor} currency={c} sub="Tarjetas aún no pagadas, transferencias a ahorro o inversión, ajustes y saldos iniciales" />
         ) : null}
