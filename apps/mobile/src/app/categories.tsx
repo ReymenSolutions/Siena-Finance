@@ -1,11 +1,12 @@
 import type { Category, DuplicateGroup } from '@siena/domain';
+import { Select } from '../ui/select';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { errorMessage } from '../data/errors';
 import { useData, useReady } from '../data/session';
 import { ConfirmSheet, Sheet } from '../ui/feedback';
-import { Banner, Button, Card, Chip, ChipGroup, Divider, Field, Input, ListItem, Loading, Screen, Segmented, Text } from '../ui/primitives';
+import { Banner, Button, Card, ChipGroup, Divider, Field, Input, ListItem, Loading, Screen, Segmented, Text } from '../ui/primitives';
 import { radius, usePalette } from '../ui/theme';
 
 const COLORS = ['#E07A5F', '#81B29A', '#3D5A80', '#6D597A', '#F2CC8F', '#E63946', '#2A9D8F', '#F4A261', '#457B9D', '#9B5DE5', '#00B4D8', '#588157', '#BC6C25', '#FF006E', '#495057', '#ADB5BD'];
@@ -92,12 +93,7 @@ export default function Categories() {
           </ChipGroup>
         </Field>
         <Field label="Dentro de" hint="Opcional: conviértela en subcategoría">
-          <ChipGroup>
-            <Chip label="Ninguna" selected={parentId === null} onPress={() => setParentId(null)} />
-            {roots.filter((r) => editing === 'new' || r.id !== editing?.id).map((r) => (
-              <Chip key={r.id} label={r.name} selected={parentId === r.id} onPress={() => setParentId(r.id)} />
-            ))}
-          </ChipGroup>
+          <Select label="Dentro de" placeholder="Ninguna" clearLabel="Ninguna" value={parentId} onChange={setParentId} options={roots.filter((r) => editing === 'new' || r.id !== editing?.id).map((r) => ({ id: r.id, label: r.name, icon: r.icon }))} />
         </Field>
         {error ? <Banner tone="negative">{error}</Banner> : null}
         <Button label="Guardar" disabled={!name.trim()} onPress={save} />

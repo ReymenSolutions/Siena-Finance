@@ -6,6 +6,9 @@ Despliegue (siempre): `cd /opt/siena && ./deploy/siena/update.sh`, y cerrar y vo
 
 ## 2026-10-17
 
+### Categorías: selector siempre visible
+En los formularios con categoría, los «Frecuentes» siguen como atajos (ahora rotulados) y debajo está siempre el selector «Todas las categorías» (lista de categorías principales; si la elegida tiene subcategorías, abajo aparece «Subcategoría de …»). También pasan a lista: «Dentro de» al editar una categoría y las categorías del negocio en Recomendar presupuesto. `features/pickers.tsx`, `app/categories.tsx`, `app/budget/recommend.tsx`.
+
 ### Categorías con subcategoría visible, y listas en Inversiones
 - **Categoría / Subcategoría:** al elegir una categoría que tiene subcategorías, debajo aparece el campo «Subcategoría de {categoría}» (opcional; «Solo {categoría}» la deja sin subcategoría). La lista de categorías dice cuántas subcategorías tiene cada una. `CategoryPicker`. Prueba: `apps/mobile/e2e/category-select.mjs`.
 - **Inversiones:** los chips de listas pasan a `Select` / `MultiSelect` (ahora genéricos, con tipos): portafolio (tolerancia, cuentas, moneda), monitoreo (cuenta, activo, tipo de regla, tesis, referencia, política de riesgo, severidad; historial con severidad, estado y activo), investigación temática (tendencia, cuentas, activos, fuentes, activo del escenario), investigación, creación de tesis, Scout de oportunidades (cuentas, universo, activos, categorías, estrategia, unidad), editor de tesis (estrategia, unidad, estado, assessment, riesgos, condiciones, targets), dividendos (activo) y estudio de la acción (capitalización). Se dejan como botones los que son acciones (guardar el estado de una oportunidad, comparar revisiones) y «Acción / ETF». Administración no se tocó. **No se corrieron** los e2e largos de Siena Agent / inversiones: los que tocan esos chips por nombre (p. ej. Scout, tesis, monitoreo) deben abrir primero el campo; quedan por actualizar.

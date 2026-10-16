@@ -1,4 +1,5 @@
 import type { BudgetPlanPrefs, BudgetRecommendation } from '@siena/domain';
+import { MultiSelect } from '../../ui/select';
 import { DEFAULT_BUDGET_PLAN, formatMinor, recommendBudget } from '@siena/domain';
 import { router } from 'expo-router';
 import { useState } from 'react';
@@ -59,8 +60,6 @@ export default function RecommendBudget() {
     void session.services.settings.updateSettings(session.ctx, { budgetPlan: { mode: merged.mode, savingsBps: merged.savingsBps, excluded: [...merged.excluded] } }).catch((e: unknown) => setError(errorMessage(e)));
   };
   const toggle = (key: string, on: boolean) => change({ excluded: on ? plan.excluded.filter((k) => k !== key) : [...plan.excluded, key] });
-  const toggleBusiness = (id: string) =>
-    change({ businessCategoryIds: plan.businessCategoryIds.includes(id) ? plan.businessCategoryIds.filter((x) => x !== id) : [...plan.businessCategoryIds, id] });
   const pct = plan.savingsBps / 100;
 
   const amountFor = (monthly: bigint) => (period === 'MONTHLY' ? monthly : period === 'BIWEEKLY' ? monthly / 2n : (monthly * 12n) / 52n);
@@ -209,11 +208,13 @@ export default function RecommendBudget() {
         <Text variant="caption" tone="muted">
           Marca las categorías de lo que compras para tu negocio (insumos, gas, mercancía). Se restan de lo que vendes para calcular tu ganancia y no cuentan como gasto personal.
         </Text>
-        <ChipGroup>
-          {expenseCategories.map((c) => (
-            <Chip key={c.id} icon={c.icon} label={c.name} selected={plan.businessCategoryIds.includes(c.id)} onPress={() => toggleBusiness(c.id)} />
-          ))}
-        </ChipGroup>
+        <MultiSelect
+          label="Categorías del negocio"
+          placeholder="Elegir categorías…"
+          value={plan.businessCategoryIds}
+          onChange={(ids) => change({ businessCategoryIds: ids })}
+          options={expenseCategories.map((c) => ({ id: c.id, label: c.name, icon: c.icon }))}
+        />
         {r.businessMinor > 0n ? (
           <Text variant="caption" tone="muted">
             Gastos del negocio: <Amount minor={r.businessMinor} currency={base} variant="caption" tone="muted" /> al mes en promedio.

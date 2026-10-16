@@ -62,11 +62,15 @@ export function CategoryPicker({
   return (
     <View style={{ gap: space.sm }}>
       {quick.length > 0 ? (
-        <ChipGroup>
-          {quick.map((c) => (
-            <Chip key={`q${c.id}`} icon={c.icon} label={c.name} selected={value === c.id} onPress={() => onChange(value === c.id ? null : c.id)} />
-          ))}
-        </ChipGroup>
+        <View style={{ gap: 6 }}>
+          <Text variant="caption" tone="muted">Frecuentes</Text>
+          <ChipGroup>
+            {quick.map((c) => (
+              <Chip key={`q${c.id}`} icon={c.icon} label={c.name} selected={value === c.id} onPress={() => onChange(value === c.id ? null : c.id)} />
+            ))}
+          </ChipGroup>
+          <Text variant="caption" tone="muted">Todas las categorías</Text>
+        </View>
       ) : null}
       <Select
         label="Categoría"
