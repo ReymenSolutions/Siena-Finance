@@ -46,4 +46,9 @@ export interface RecurringRule extends SyncMetadata, WorkspaceOwned {
    */
   readonly autoPost: boolean;
   readonly autoPostSince: LocalDate | null;
+  /**
+   * Set when this rule is the monthly payment of a purchase «a meses» on a credit card (the number of payments):
+   * a monthly TRANSFER to the card that ends after that many payments. Null: an ordinary recurring.
+   */
+  readonly installmentMonths: number | null;
 }

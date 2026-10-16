@@ -1,4 +1,4 @@
-import type { ChartPoint, ChartRange, PriceChart } from '@siena/domain';
+import type { ChartPoint, ChartRange, ExtendedQuote, PriceChart } from '@siena/domain';
 import { CHART_RANGES, CHART_GLOSSARY, guidedReading, technicals } from '@siena/domain';
 import type { ReadingPoint, Tone } from '@siena/domain';
 import { useEffect, useState } from 'react';
@@ -178,6 +178,7 @@ export function StockChart({ symbol }: { symbol: string }) {
         </View>
         {change != null ? <Text style={{ color }}>{`${up ? '+' : ''}${num(change)} (${pct(ratio)})`}</Text> : null}
       </Row>
+      {chart?.extended ? <ExtendedPrice quote={chart.extended} currency={chart.currency} /> : null}
       {chart && closes.length > 1 ? (
         <>
           <PriceArea points={chart.points} range={range} color={color} previousClose={chart.previousClose} onScrub={setScrub} />
@@ -209,5 +210,20 @@ export function StockChart({ symbol }: { symbol: string }) {
         </>
       ) : null}
     </Card>
+  );
+}
+
+/** The price after the close or before the open, apart from the regular price: «Después del cierre 167.40 USD +1.14 (+0.69%)». */
+function ExtendedPrice({ quote, currency }: { quote: ExtendedQuote; currency: string }) {
+  const p = usePalette();
+  const up = quote.change >= 0;
+  const time = new Date(quote.asOf).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: true });
+  return (
+    <Row style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+      <Text variant="caption" tone="muted">{quote.session === 'POST' ? 'Después del cierre' : 'Antes de la apertura'} · {time}</Text>
+      <Text variant="caption" style={{ color: up ? p.positive : p.negative }}>
+        {`${num(quote.price)} ${currency}  ${up ? '+' : ''}${num(quote.change)} (${pct(quote.changePercent)})`}
+      </Text>
+    </Row>
   );
 }

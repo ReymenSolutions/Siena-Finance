@@ -37,6 +37,29 @@ describe('period overview (home)', () => {
     expect(aug.availableRatio).toBeCloseTo(25_000 / 30_000, 6);
   });
 
+  it('by fortnight: each half of the month reconciles on its own, and the sum matches the month', async () => {
+    const e = await env();
+    const first = await e.services.finance.periodOverview(e.ctx, '2026-09-10', '2026-09-20', 'FORTNIGHT');
+    expect(first).toMatchObject({
+      granularity: 'FORTNIGHT',
+      status: 'past',
+      range: { start: '2026-09-01', end: '2026-09-15' },
+      openingMinor: 2_500_000n,
+      incomeMinor: 1_520_000n, // the 1st
+      expenseMinor: 1_144_900n,
+      safeToSpend: null,
+      projection: null,
+    });
+    const second = await e.services.finance.periodOverview(e.ctx, '2026-09-20', '2026-09-20', 'FORTNIGHT');
+    expect(second).toMatchObject({ status: 'current', range: { start: '2026-09-16', end: '2026-09-30' }, openingMinor: first.balanceMinor, incomeMinor: 0n, expenseMinor: 0n });
+    // No month-end projection by fortnight.
+    expect(second.projection).toBeNull();
+    const month = await e.services.finance.periodOverview(e.ctx, '2026-09-20', '2026-09-20');
+    expect(month.granularity).toBe('MONTH');
+    expect(first.incomeMinor + second.incomeMinor).toBe(month.incomeMinor);
+    expect(first.expenseMinor + second.expenseMinor).toBe(month.expenseMinor);
+  });
+
   it('the current month: card spending and transfers show as other movements, never hidden', async () => {
     const e = await env();
     const sep = await e.services.finance.periodOverview(e.ctx, '2026-09-15', '2026-09-15');

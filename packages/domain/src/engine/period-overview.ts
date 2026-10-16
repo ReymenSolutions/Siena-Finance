@@ -3,7 +3,7 @@ import type { InvestmentTransaction } from '../investments/model';
 import type { Account, Transaction } from '../ledger/model';
 import type { PendingOccurrence } from '../recurring/engine';
 import type { DateRange, LocalDate } from '../shared/dates';
-import { addDays, addMonths, diffDays, monthRange, startOfMonth } from '../shared/dates';
+import { addDays, addMonths, diffDays, fortnightRange, monthRange, startOfMonth } from '../shared/dates';
 import { ratio } from '../shared/decimal';
 import type { AccountId } from '../shared/ids';
 import type { FxTable } from './fx';
@@ -61,6 +61,7 @@ export interface PeriodProjection {
  */
 export interface PeriodOverview {
   readonly range: DateRange;
+  readonly granularity: PeriodGranularity;
   readonly status: PeriodStatus;
   readonly baseCurrency: string;
   readonly openingMinor: bigint;
@@ -94,8 +95,17 @@ export interface BalancePoint {
   readonly projectedMinor: bigint | null;
 }
 
+/** The home figures cover a calendar month or a fortnight (1–15, 16–end of month). */
+export type PeriodGranularity = 'MONTH' | 'FORTNIGHT';
+
+export function periodRange(granularity: PeriodGranularity, date: LocalDate): DateRange {
+  return granularity === 'FORTNIGHT' ? fortnightRange(date) : monthRange(date);
+}
+
 export interface PeriodOverviewInput {
+  /** Any day inside the period shown. */
   readonly month: LocalDate;
+  readonly granularity?: PeriodGranularity;
   readonly today: LocalDate;
   readonly fx: FxTable;
   readonly accounts: readonly Account[];
@@ -121,8 +131,9 @@ export function periodBounds(accounts: readonly Account[], transactions: readonl
 }
 
 export function calculatePeriodOverview(input: PeriodOverviewInput): PeriodOverview {
-  const range = monthRange(input.month);
-  const current = monthRange(input.today);
+  const granularity = input.granularity ?? 'MONTH';
+  const range = periodRange(granularity, input.month);
+  const current = periodRange(granularity, input.today);
   const status: PeriodStatus = range.end < current.start ? 'past' : range.start > current.end ? 'future' : 'current';
   const liquid = (asOf: LocalDate) => calculateLiquidCash(input.valuationsAsOf(asOf)).liquidMinor;
 
@@ -135,10 +146,12 @@ export function calculatePeriodOverview(input: PeriodOverviewInput): PeriodOverv
   const unconvertedValuations = input.valuationsAsOf(range.end).filter((v) => v.account.includeInLiquidity && v.baseTotalMinor === null).length;
   const bounds = periodBounds(input.accounts, input.transactions, input.today);
 
-  const projection = status === 'current' ? project(input, range, balanceMinor) : null;
+  // The projection is a month-end estimate (payments and savings are planned by month): not shown by fortnight.
+  const projection = status === 'current' && granularity === 'MONTH' ? project(input, range, balanceMinor) : null;
 
   return {
     range,
+    granularity,
     status,
     baseCurrency: input.fx.baseCurrency,
     openingMinor,

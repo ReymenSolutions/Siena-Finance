@@ -199,6 +199,7 @@ const ruleSchema = z.object({
   isActive: z.boolean(),
   autoPost: z.boolean().default(false),
   autoPostSince: localDate.nullable().default(null),
+  installmentMonths: z.number().int().nullable().default(null),
 });
 const rateSchema = z.object({
   ...owned,
@@ -290,6 +291,7 @@ const integrationSchema = z.object({
   accountId: id,
   saveLocation: z.boolean(),
   notify: z.boolean(),
+  autoRegister: z.boolean().default(false),
   relayUrl: z.string().max(300).nullable(),
   remoteIntegrationId: z.string().max(100).nullable(),
   tokenPreview: z.string().max(8).nullable(),

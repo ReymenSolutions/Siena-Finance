@@ -338,7 +338,7 @@ function Connected({
   busy: string | null;
   testResult: 'ok' | 'waiting' | null;
   onTest: () => void;
-  onChange: (patch: { accountId?: string; saveLocation?: boolean; notify?: boolean }) => void;
+  onChange: (patch: { accountId?: string; saveLocation?: boolean; notify?: boolean; autoRegister?: boolean }) => void;
   cards: readonly { card: string; purchases: number; accountId: string }[];
   onAssignCard: (card: string, accountId: string) => void;
   onRotate: () => void;
@@ -356,6 +356,7 @@ function Connected({
         <StatusRow label="Cuenta predeterminada" value={account?.name ?? '—'} />
         <StatusRow label="Guardar ubicación" value={integration.saveLocation ? 'Activado' : 'Desactivado'} />
         <StatusRow label="Notificaciones" value={integration.notify ? 'Activadas' : 'Desactivadas'} />
+        <StatusRow label="Registro automático" value={integration.autoRegister ? 'Activado' : 'Confirmar dudosas'} />
         <StatusRow label="Token" value={integration.tokenPreview ? `•••• ${integration.tokenPreview}` : '—'} tone="muted" />
         {relayUrl ? <Text variant="caption" tone="faint">Servidor: {relayUrl}</Text> : null}
         {remoteError ? <Text variant="caption" tone="warning">{remoteError}</Text> : null}
@@ -385,6 +386,17 @@ function Connected({
           onSaveLocation={(saveLocation) => onChange({ saveLocation })}
           onNotify={(notify) => onChange({ notify })}
         />
+        <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text>Registro automático</Text>
+            <Text variant="caption" tone="muted">
+              {integration.autoRegister
+                ? 'Activado: cada compra se registra sola con la mejor categoría que Siena encuentre (o sin categoría) y no te pide confirmarla.'
+                : 'Desactivado: la compra se registra y, si Siena no reconoce el comercio, te pide confirmar su categoría en «Revisar compra».'}
+            </Text>
+          </View>
+          <Toggle value={integration.autoRegister} onValueChange={(autoRegister) => onChange({ autoRegister })} accessibilityLabel="Registro automático de compras" />
+        </Row>
         <Button kind="ghost" label="Borrar ubicaciones guardadas" onPress={onClearLocations} />
       </Card>
 

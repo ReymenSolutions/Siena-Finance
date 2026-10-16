@@ -1,10 +1,11 @@
 import type { Transaction } from '@siena/domain';
-import { addDays, findPossibleDuplicates, formatMinor, isLocalDate, LocalRuleProvider, parseMoney, rememberedCategory, suggestExpenseCategory } from '@siena/domain';
+import { addDays, findPossibleDuplicates, firstInstallmentOn, formatMinor, installmentAmountMinor, isLocalDate, LocalRuleProvider, parseMoney, rememberedCategory, suggestExpenseCategory } from '@siena/domain';
 import { router } from 'expo-router';
 import { goBack } from './navigation';
 import { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { errorMessage } from '../data/errors';
+import { formatLongDate } from '../data/format';
 import { useData, useReady } from '../data/session';
 import { hapticSuccess, useToast } from '../ui/feedback';
 import { MoneyInput } from '../ui/money';
@@ -13,6 +14,9 @@ import { today } from './lookups';
 import { AccountPicker, CategoryPicker, DatePicker, parseTags } from './pickers';
 
 const rules = new LocalRuleProvider();
+
+/** Months a purchase on a credit card can be paid in. */
+const MONTH_OPTIONS = [3, 6, 9, 12, 18, 24];
 
 export interface TransactionFormProps {
   kind: 'EXPENSE' | 'INCOME';
@@ -41,6 +45,9 @@ export function TransactionForm({ kind, existing, initial = {} }: TransactionFor
   const [date, setDate] = useState(existing?.occurredOn ?? (initial.date && isLocalDate(initial.date) && initial.date <= day ? initial.date : day));
   const [note, setNote] = useState(existing?.note ?? initial.note ?? '');
   const [editedTags, setTags] = useState<string | null>(null);
+  // «Pagar a meses» (credit card expenses only): how many payments, and the account they come out of.
+  const [months, setMonths] = useState<number | null>(null);
+  const [payFrom, setPayFrom] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -93,6 +100,19 @@ export function TransactionForm({ kind, existing, initial = {} }: TransactionFor
   const type = kind === 'INCOME' ? 'INCOME' : refund ? 'REFUND' : 'EXPENSE';
   const title = existing ? 'Editar movimiento' : kind === 'INCOME' ? 'Ingreso' : refund ? 'Reembolso' : 'Gasto';
 
+  const onCard = type === 'EXPENSE' && !existing && account?.type === 'CREDIT_CARD';
+  const payers = account ? data.snapshot.accounts.filter((a) => a.purpose === null && a.currency === account.currency && a.type !== 'CREDIT_CARD' && a.type !== 'BROKERAGE' && a.type !== 'INVESTMENT' && a.archivedAt === null) : [];
+  const payer = payFrom && payers.some((a) => a.id === payFrom) ? payFrom : (payers.find((a) => a.includeInLiquidity)?.id ?? payers[0]?.id ?? null);
+  const plan = (() => {
+    if (!onCard || !months || !account || !amount) return null;
+    try {
+      const total = parseMoney(amount, account.currency).amountMinor;
+      return total > 0n ? { each: installmentAmountMinor(total, months), first: firstInstallmentOn(account, date) } : null;
+    } catch {
+      return null;
+    }
+  })();
+
   const duplicates = (() => {
     if (existing || !account || !amount) return [];
     try {
@@ -124,9 +144,21 @@ export function TransactionForm({ kind, existing, initial = {} }: TransactionFor
       } else {
         // Only sources a form may legitimately carry (e.g. a scanned receipt).
         const source = initial.source === 'RECEIPT' || initial.source === 'AI_TEXT' || initial.source === 'AI_VOICE' ? initial.source : undefined;
+        if (onCard && months && !payer) return setError('Elige la cuenta de donde saldrán las mensualidades');
         const tx = await (type === 'INCOME' ? s.recordIncome : type === 'REFUND' ? s.recordRefund : s.recordExpense).call(s, session.ctx, { ...common, ...(source ? { source } : {}) });
+        let scheduled = false;
+        let warning: string | null = null;
+        if (onCard && months && payer) {
+          try {
+            await session.services.recurring.createInstallmentPlan(session.ctx, { name: merchant.trim() || 'Compra', cardAccountId: accountId, fromAccountId: payer, amount, months, purchaseOn: date });
+            scheduled = true;
+          } catch (e) {
+            // The purchase is recorded (saving again would duplicate it): say what is missing and leave the form.
+            warning = `Gasto registrado, pero no se pudieron programar las mensualidades: ${errorMessage(e)}`;
+          }
+        }
         toast({
-          message: `${type === 'INCOME' ? 'Ingreso' : type === 'REFUND' ? 'Reembolso' : 'Gasto'} registrado`,
+          message: warning ?? `${type === 'INCOME' ? 'Ingreso' : type === 'REFUND' ? 'Reembolso' : 'Gasto'} registrado${scheduled ? ` a ${months} meses` : ''}`,
           action: {
             label: 'Deshacer',
             onPress: () => void s.deleteTransaction(session.ctx, tx.id).then(session.refresh),
@@ -190,6 +222,21 @@ export function TransactionForm({ kind, existing, initial = {} }: TransactionFor
       <Field label="Cuenta">
         <AccountPicker accounts={data.snapshot.accounts} value={accountId} onChange={setAccountId} />
       </Field>
+      {onCard ? (
+        <Field label="Pagar a meses" hint={plan ? `${months} pagos de ${formatMinor(plan.each, account!.currency)} · el primero el ${formatLongDate(plan.first)}` : 'Registras la compra completa y Siena programa las mensualidades.'}>
+          <ChipGroup>
+            <Chip label="De contado" selected={months === null} onPress={() => setMonths(null)} />
+            {MONTH_OPTIONS.map((m) => (
+              <Chip key={m} label={`${m} meses`} selected={months === m} onPress={() => setMonths(m)} />
+            ))}
+          </ChipGroup>
+        </Field>
+      ) : null}
+      {onCard && months ? (
+        <Field label="Las mensualidades salen de">
+          {payers.length > 0 ? <AccountPicker accounts={payers} value={payer} onChange={setPayFrom} /> : <Text tone="muted" variant="caption">No tienes una cuenta en {account!.currency} de donde pagar.</Text>}
+        </Field>
+      ) : null}
       <Field label="Fecha">
         <DatePicker value={date} onChange={setDate} today={day} />
       </Field>

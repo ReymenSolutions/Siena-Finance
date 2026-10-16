@@ -46,7 +46,7 @@ export class ObligationService {
     const repos = this.deps.store.forWorkspace(ctx);
     const accounts = (await repos.accounts.list()).filter((a) => a.type === 'CREDIT_CARD' && a.statementDay);
     if (accounts.length === 0) return 0;
-    const statements = creditCardStatements(accounts, await repos.transactions.query({}), today);
+    const statements = creditCardStatements(accounts, await repos.transactions.query({}), today, await repos.recurringRules.list());
     let sent = 0;
     for (const s of statements) {
       const pay = formatMoneyLabel(s.payToAvoidInterestMinor, s.account.currency);

@@ -23,8 +23,8 @@ import type { FxTable } from './fx';
 import { toBase } from './fx';
 import type { AccountValuation, NetWorth } from './networth';
 import { calculateLiquidCash, calculateNetWorth, valueAccount } from './networth';
-import type { PeriodOverview } from './period-overview';
-import { calculatePeriodOverview } from './period-overview';
+import type { PeriodGranularity, PeriodOverview } from './period-overview';
+import { calculatePeriodOverview, periodRange } from './period-overview';
 import type { SafeToSpend } from './safe-to-spend';
 import { calculateSafeToSpend } from './safe-to-spend';
 import type { PeriodSummary } from './stats';
@@ -221,7 +221,7 @@ export class FinanceService {
    * Seguro para gastar, Proyección). Every figure comes from the same engines
    * as the rest of Siena: period summary, liquid cash, safe-to-spend.
    */
-  async periodOverview(ctx: AccessContext, month: LocalDate, today: LocalDate): Promise<PeriodOverview> {
+  async periodOverview(ctx: AccessContext, month: LocalDate, today: LocalDate, granularity: PeriodGranularity = 'MONTH'): Promise<PeriodOverview> {
     requireScope(ctx, 'safe_to_spend:read');
     const s = await this.snapshot(ctx);
     const valuations = this.valuations(s);
@@ -230,13 +230,14 @@ export class FinanceService {
     const pending = pendingOccurrences(s.rules, s.transactions, today, endOfMonth(addMonths(today, 1)));
     return calculatePeriodOverview({
       month,
+      granularity,
       today,
       fx: s.fx,
       accounts: s.accounts,
       transactions: s.transactions,
       investmentTransactions: s.investmentTransactions,
       valuationsAsOf: (asOf) => this.valuationsAsOf(s, asOf),
-      summary: calculatePeriodSummary(s.transactions, s.categories, monthRange(month), today),
+      summary: calculatePeriodSummary(s.transactions, s.categories, periodRange(granularity, month), today),
       safeToSpend: calculateSafeToSpend({ today, valuations, pending, globalBudget, protectedReserveMinor: s.settings?.protectedReserveMinor ?? 0n, fx: s.fx }),
       pending,
       globalBudget,

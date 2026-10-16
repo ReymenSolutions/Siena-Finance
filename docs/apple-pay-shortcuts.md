@@ -141,6 +141,7 @@ En el teléfono, al abrir Siena (o al tocar la push, con un development build):
   3. marca conocida del sistema (0.92);
   4. palabra clave genérica (0.6).
 - Con un umbral de 0.85, el gasto queda como `AUTO_CONFIRMED`. Por debajo, o si falta el comercio, queda como `NEEDS_REVIEW` y la categoría se guarda solo como sugerencia.
+- Con **Registro automático** (Integraciones → Atajos de iOS) toda compra se registra sola con la mejor categoría y no pasa a revisión; apagado, las que Siena no reconoce esperan tu confirmación.
 - Se genera la notificación «Siena detectó un gasto de $349.90 · Costco · Tarjeta BBVA», que abre **Revisar compra**; ahí se confirma con un toque.
 - Si corriges la categoría, Siena crea o actualiza una `MerchantRule` del usuario para la próxima vez.
 

@@ -1,6 +1,7 @@
 import type { NetWorth, PeriodOverview } from '@siena/domain';
 import { LiquidityAccounts } from './liquidity';
-import { NET_WORTH_GROUP_LABELS, addMonths, startOfMonth } from '@siena/domain';
+import type { PeriodGranularity } from '@siena/domain';
+import { NET_WORTH_GROUP_LABELS, addDays, periodRange } from '@siena/domain';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
@@ -16,24 +17,40 @@ import { radius, space, usePalette } from '../ui/theme';
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** ‹ Septiembre 2026 › — moving changes every figure below, not just the label. */
-export function PeriodSelector({ month, onChange, earliest, latest }: { month: string; onChange: (m: string) => void; earliest: string; latest: string }) {
+/** Day of the month of a «AAAA-MM-DD» date, without the leading zero. */
+const dayOf = (d: string) => String(Number(d.slice(8, 10)));
+
+/** «1–15 Octubre 2026» for a fortnight, «Octubre 2026» for a month. */
+export function periodLabel(granularity: PeriodGranularity, anchor: string): string {
+  const range = periodRange(granularity, anchor as never);
+  const month = capitalize(formatMonth(range.start));
+  return granularity === 'FORTNIGHT' ? `${dayOf(range.start)}–${dayOf(range.end)} ${month}` : month;
+}
+
+/** The anchor day of the period before / after the one that contains `anchor`. */
+export function shiftPeriod(granularity: PeriodGranularity, anchor: string, by: -1 | 1): string {
+  const range = periodRange(granularity, anchor as never);
+  return by < 0 ? addDays(range.start, -1) : addDays(range.end, 1);
+}
+
+/** ‹ Septiembre 2026 › (or ‹ 16–30 Septiembre 2026 ›) — moving changes every figure below, not just the label. */
+export function PeriodSelector({ anchor, granularity, onChange, earliest, latest }: { anchor: string; granularity: PeriodGranularity; onChange: (anchor: string) => void; earliest: string; latest: string }) {
   const p = usePalette();
-  const prev = startOfMonth(addMonths(month as never, -1));
-  const next = startOfMonth(addMonths(month as never, 1));
-  const canPrev = prev >= earliest;
-  const canNext = next <= latest;
-  const label = capitalize(formatMonth(month as never));
+  const prev = shiftPeriod(granularity, anchor, -1);
+  const next = shiftPeriod(granularity, anchor, 1);
+  const canPrev = periodRange(granularity, prev as never).end >= earliest;
+  const canNext = periodRange(granularity, next as never).start <= latest;
+  const label = periodLabel(granularity, anchor);
   return (
     <Row style={{ justifyContent: 'center' }} gap={space.xs}>
       <View style={{ opacity: canPrev ? 1 : 0.3 }} pointerEvents={canPrev ? 'auto' : 'none'}>
-        <IconButton icon="back" label="Mes anterior" onPress={() => onChange(prev)} color={p.textMuted} />
+        <IconButton icon="back" label={granularity === 'FORTNIGHT' ? 'Quincena anterior' : 'Mes anterior'} onPress={() => onChange(prev)} color={p.textMuted} />
       </View>
-      <Text variant="label" accessibilityRole="header" style={{ minWidth: 150, textAlign: 'center', letterSpacing: 1 }}>
+      <Text variant="label" accessibilityRole="header" style={{ minWidth: 170, textAlign: 'center', letterSpacing: 1 }}>
         {label.toUpperCase()}
       </Text>
       <View style={{ opacity: canNext ? 1 : 0.3 }} pointerEvents={canNext ? 'auto' : 'none'}>
-        <IconButton icon="chevron" label="Mes siguiente" onPress={() => onChange(next)} color={p.textMuted} />
+        <IconButton icon="chevron" label={granularity === 'FORTNIGHT' ? 'Quincena siguiente' : 'Mes siguiente'} onPress={() => onChange(next)} color={p.textMuted} />
       </View>
     </Row>
   );
@@ -59,7 +76,7 @@ function Line({ label, minor, currency, strong, sub, plain }: { label: string; m
   );
 }
 
-/** Balance disponible, saldo anterior, disponible %, ingresos y gastos of the selected month. */
+/** Balance disponible, saldo anterior, disponible %, ingresos y gastos of the selected month (or fortnight). */
 export function BalanceCard({ o }: { o: PeriodOverview }) {
   const [explain, setExplain] = useState(false);
   const c = o.baseCurrency;
@@ -118,7 +135,7 @@ export function BalanceCard({ o }: { o: PeriodOverview }) {
         ) : null}
       </HeroSurface>
       <Sheet visible={explain} onClose={() => setExplain(false)} title="¿Cómo se calculó?">
-        <Line label="Saldo anterior" minor={o.openingMinor} currency={c} plain sub="Dinero líquido al cierre del mes anterior" />
+        <Line label="Saldo anterior" minor={o.openingMinor} currency={c} plain sub="Dinero líquido al cierre del periodo anterior" />
         <Line label="Ingresos" minor={o.incomeMinor} currency={c} />
         <Line label="Gastos" minor={-o.expenseMinor} currency={c} sub="Netos de reembolsos, incluidos los de tarjeta" />
         {o.otherMinor !== 0n ? (

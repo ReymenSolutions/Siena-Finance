@@ -128,12 +128,12 @@ export function decodeRowJson(json: string): unknown {
 const WIRE_DEFAULTS: Partial<Record<AccountTable, Record<string, unknown>>> = {
   accounts: { purpose: null, targetMinor: null, dueOn: null, installmentMinor: null, interestRateBps: null, interestVat: false, interestVatBps: null, yieldTiers: null, yieldRatesOn: null, goalAccountIds: [], lendRateBps: null, lendPeriod: null, lendStartOn: null, lendPeriodsCharged: 0, lendInterestMinor: 0n },
   settings: { budgetPlan: DEFAULT_BUDGET_PLAN, quickAccounts: { expenseAccountId: null, incomeAccountId: null }, contingencyPlans: [], watchlist: [] },
-  recurringRules: { autoPost: false, autoPostSince: null },
+  recurringRules: { autoPost: false, autoPostSince: null, installmentMonths: null },
   budgets: { startsOn: null, closedOn: null },
-  shortcutIntegrations: { cardAccounts: [] },
+  shortcutIntegrations: { cardAccounts: [], autoRegister: false },
 };
 /** Fields that are NOT NULL in the local store: an explicit null from the wire also gets the default. */
-const NEVER_NULL = new Set(['budgetPlan', 'interestVat', 'goalAccountIds', 'lendPeriodsCharged', 'lendInterestMinor', 'quickAccounts', 'contingencyPlans', 'watchlist', 'autoPost', 'cardAccounts']);
+const NEVER_NULL = new Set(['budgetPlan', 'interestVat', 'goalAccountIds', 'lendPeriodsCharged', 'lendInterestMinor', 'quickAccounts', 'contingencyPlans', 'watchlist', 'autoPost', 'cardAccounts', 'autoRegister']);
 
 export function withWireDefaults(table: string, decoded: unknown): unknown {
   const defaults = WIRE_DEFAULTS[table as AccountTable];

@@ -67,6 +67,19 @@ export interface ChartStats {
   readonly name: string | null;
 }
 
+/**
+ * The price outside the regular session (before the open «PRE», after the close «POST»), when the stock trades there:
+ * measured against the regular session's last price.
+ */
+export interface ExtendedQuote {
+  readonly session: 'PRE' | 'POST';
+  readonly price: number;
+  /** ISO instant of that price. */
+  readonly asOf: string;
+  readonly change: number;
+  readonly changePercent: number | null;
+}
+
 /** A price series for the chart (GBM-style: the day, week, month… of a stock). */
 export interface PriceChart {
   readonly symbol: string;
@@ -77,6 +90,8 @@ export interface PriceChart {
   readonly price: number;
   readonly previousClose: number | null;
   readonly stats: ChartStats;
+  /** Price before the open or after the close, only while the market is not in its regular session. */
+  readonly extended?: ExtendedQuote | null;
   readonly asOf: string;
   readonly source: string;
 }

@@ -1,5 +1,5 @@
 import { opLog } from './logs';
-import type { ChartPoint, ChartRange, FxQuote, MarketDataProvider, MarketQuote, PriceChart, SymbolMatch } from '@siena/domain';
+import type { ChartPoint, ChartRange, ExtendedQuote, FxQuote, MarketDataProvider, MarketQuote, PriceChart, SymbolMatch } from '@siena/domain';
 
 /**
  * Market data providers for the Siena server (Alpha 0.4). API keys live only
@@ -158,6 +158,31 @@ export class FrankfurterProvider implements Pick<MarketDataProvider, 'getExchang
   }
 }
 
+/** Start and end (unix seconds) of one trading period of the day, from the chart's metadata. */
+function tradingPeriod(meta: Record<string, unknown>, which: 'pre' | 'regular' | 'post'): { start: number; end: number } | null {
+  const period = (meta.currentTradingPeriod as Record<string, { start?: unknown; end?: unknown }> | undefined)?.[which];
+  const start = num(period?.start);
+  const end = num(period?.end);
+  return start !== null && end !== null && end > start ? { start, end } : null;
+}
+
+/**
+ * The extended price: the latest trade outside the regular session of the day (before the open or after the close),
+ * measured against the regular session's last price. Null when nothing traded outside it.
+ */
+function extendedQuote(outside: readonly ChartPoint[], regular: { start: number; end: number } | null, regularPrice: number): ExtendedQuote | null {
+  const last = outside[outside.length - 1];
+  if (!last || !regular || regularPrice <= 0) return null;
+  const change = last.c - regularPrice;
+  return {
+    session: last.t < regular.start ? 'PRE' : 'POST',
+    price: last.c,
+    asOf: new Date(last.t * 1000).toISOString(),
+    change: Math.round(change * 10_000) / 10_000,
+    changePercent: Math.round((change / regularPrice) * 10_000) / 100,
+  };
+}
+
 /** Yahoo's range and sampling for each chart range (about 80–250 points: enough to draw, light to send). */
 const CHART_SPEC: Record<ChartRange, { range: string; interval: string }> = {
   '1D': { range: '1d', interval: '5m' },
@@ -210,7 +235,8 @@ export class YahooProvider implements Pick<MarketDataProvider, 'getQuotes' | 'se
   async getChart(symbol: string, range: ChartRange): Promise<PriceChart | null> {
     if (!SYMBOL.test(symbol)) return null;
     const spec = CHART_SPEC[range];
-    const r = (await this.get(`${this.baseUrl}/v8/finance/chart/${encodeURIComponent(symbol)}?range=${spec.range}&interval=${spec.interval}&includePrePost=false`)) as {
+    // The day also asks for pre and post market, to read the extended price from the same answer.
+    const r = (await this.get(`${this.baseUrl}/v8/finance/chart/${encodeURIComponent(symbol)}?range=${spec.range}&interval=${spec.interval}&includePrePost=${range === '1D'}`)) as {
       chart?: { result?: { meta?: Record<string, unknown>; timestamp?: unknown; indicators?: { quote?: { close?: unknown; open?: unknown; volume?: unknown }[] } }[] | null };
     };
     const result = r.chart?.result?.[0];
@@ -224,13 +250,18 @@ export class YahooProvider implements Pick<MarketDataProvider, 'getQuotes' | 'se
     const currency = typeof meta.currency === 'string' ? meta.currency.toUpperCase() : null;
     const price = num(meta.regularMarketPrice);
     if (!currency || !CURRENCY.test(currency) || !price || price <= 0) return null;
+    const regular = tradingPeriod(meta, 'regular');
     const points: ChartPoint[] = [];
+    const outside: ChartPoint[] = [];
     stamps.forEach((t, i) => {
       const time = num(t);
       const close = num(closes[i]);
       if (time === null || close === null || close <= 0) return; // gaps (halts, holidays) are skipped
       const volume = num(volumes[i]);
-      points.push({ t: time, c: close, ...(volume !== null ? { v: volume } : {}) });
+      const point = { t: time, c: close, ...(volume !== null ? { v: volume } : {}) };
+      // The line shows the regular session; what is traded before or after goes to the extended price.
+      if (range === '1D' && regular && (time < regular.start || time >= regular.end)) outside.push(point);
+      else points.push(point);
     });
     if (points.length < 2) return null;
     const firstOpen = num(opens.find((o) => num(o) !== null));
@@ -253,9 +284,32 @@ export class YahooProvider implements Pick<MarketDataProvider, 'getQuotes' | 'se
         exchange: typeof meta.fullExchangeName === 'string' ? meta.fullExchangeName.slice(0, 40) : typeof meta.exchangeName === 'string' ? meta.exchangeName.slice(0, 40) : null,
         name: name ? name.slice(0, 120) : null,
       },
+      extended: range === '1D' ? extendedQuote(outside, regular, price) : await this.extendedFor(symbol, price),
       asOf: new Date((num(meta.regularMarketTime) ?? points[points.length - 1]!.t) * 1000).toISOString(),
       source: 'yahoo',
     };
+  }
+
+  /** The extended price when the chart asked for another range than the day: one light extra request, never fatal. */
+  private async extendedFor(symbol: string, regularPrice: number): Promise<ExtendedQuote | null> {
+    try {
+      const r = (await this.get(`${this.baseUrl}/v8/finance/chart/${encodeURIComponent(symbol)}?range=1d&interval=5m&includePrePost=true`)) as {
+        chart?: { result?: { meta?: Record<string, unknown>; timestamp?: unknown; indicators?: { quote?: { close?: unknown }[] } }[] | null };
+      };
+      const result = r.chart?.result?.[0];
+      const regular = tradingPeriod(result?.meta ?? {}, 'regular');
+      const stamps = Array.isArray(result?.timestamp) ? (result!.timestamp as unknown[]) : [];
+      const closes = Array.isArray(result?.indicators?.quote?.[0]?.close) ? (result!.indicators!.quote![0]!.close as unknown[]) : [];
+      const outside: ChartPoint[] = [];
+      stamps.forEach((t, i) => {
+        const time = num(t);
+        const close = num(closes[i]);
+        if (time !== null && close !== null && close > 0 && regular && (time < regular.start || time >= regular.end)) outside.push({ t: time, c: close });
+      });
+      return extendedQuote(outside, regular, regularPrice);
+    } catch {
+      return null;
+    }
   }
 
   async getQuotes(symbols: readonly string[]): Promise<MarketQuote[]> {

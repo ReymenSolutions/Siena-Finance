@@ -206,6 +206,7 @@ const RULES = spec<RecurringRule>('recurring_rules', [
   ['isActive', 'is_active', 'bool'],
   ['autoPost', 'auto_post', 'bool'],
   ['autoPostSince', 'auto_post_since', 'text'],
+  ['installmentMonths', 'installment_months', 'int'],
 ]);
 const RATES = spec<ExchangeRate>('exchange_rates', [
   ...(OWNED as unknown as readonly Field<ExchangeRate>[]),
@@ -282,6 +283,7 @@ const INTEGRATIONS = spec<ShortcutIntegration>('shortcut_integrations', [
   ['accountId', 'account_id', 'text'],
   ['saveLocation', 'save_location', 'bool'],
   ['notify', 'notify', 'bool'],
+  ['autoRegister', 'auto_register', 'bool'],
   ['relayUrl', 'relay_url', 'text'],
   ['remoteIntegrationId', 'remote_integration_id', 'text'],
   ['tokenPreview', 'token_preview', 'text'],

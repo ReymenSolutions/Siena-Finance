@@ -31,6 +31,12 @@ Tocar «Inicio» estando en Inicio: si la pantalla está desplazada hacia abajo,
 
 `app/logs.tsx` (solo administradores): búsqueda por una palabra, filtros por categoría y gravedad, hoja de detalle con «Copiar este registro» y «Copiar errores recientes». Diseño y retención: [logging.md](logging.md).
 
+## Inicio por mes o quincena
+Interruptor «Mes / Quincena» (`app/(tabs)/index.tsx`, `features/home-summary.tsx`: `PeriodSelector`, `periodLabel`, `shiftPeriod`). Se guarda en `siena.home.period`. Por quincena no hay proyección.
+
+## Tarjeta: compras a meses y Apple Pay
+Gasto en tarjeta → «Pagar a meses» (`features/transaction-form.tsx`). En la cuenta de la tarjeta: «Compras a meses» (`CardInstallmentsCard`). Integraciones → Atajos de iOS → «Registro automático». Prueba: `apps/mobile/e2e/card-installments.mjs`.
+
 ## Presupuestos
 Nuevo presupuesto: «Empieza a contar» (Desde hoy / Inicio del periodo). Al editar uno: «Finalizar presupuesto» (queda en «Finalizados» de la pestaña Presupuesto) o «Eliminar» (borra también el historial). Cada tarjeta muestra el rango que cuenta («Del 16 oct al 31 oct»). Detalle en [CHANGELOG](CHANGELOG.md) (2026-10-16).
 

@@ -6,7 +6,7 @@ import { View } from 'react-native';
 import { errorMessage } from '../../data/errors';
 import { useData, useReady } from '../../data/session';
 import { AutoContributions } from '../../features/auto-contributions';
-import { CardStatementCard } from '../../features/card-statement';
+import { CardInstallmentsCard, CardStatementCard } from '../../features/card-statement';
 import { PayCardSheet } from '../../features/pay-card';
 import { canCountAsAvailable, LiquidityToggle } from '../../features/liquidity';
 import { AccountForm } from '../../features/account-form';
@@ -36,7 +36,7 @@ export default function AccountDetail() {
     const balance = account ? calculateAccountBalance(account, snapshot.transactions, snapshot.investmentTransactions) : 0n;
     const lookups = buildLookups(snapshot);
     const txs = account ? filterTransactions(snapshot.transactions, { accountIds: [account.id] }, snapshot) : [];
-    const statement = account ? creditCardStatement(account, snapshot.transactions, today()) : null;
+    const statement = account ? creditCardStatement(account, snapshot.transactions, today(), snapshot.rules) : null;
     return { account, balance, lookups, txs, rules: snapshot.rules, accounts: snapshot.accounts, statement };
   }, [id]);
 
@@ -103,6 +103,7 @@ export default function AccountDetail() {
         </Card>
       ) : null}
       {data.statement ? <CardStatementCard statement={data.statement} /> : null}
+      {isCard ? <CardInstallmentsCard card={account} rules={data.rules} /> : null}
       <YieldCard account={account} balanceMinor={data.balance} onEdit={() => setEditing(true)} />
       {isCard && !account.statementDay ? <Banner>Agrega tu día de corte y de pago (Editar) para ver cuánto pagar para no generar intereses y recibir avisos.</Banner> : null}
       <Row gap={space.sm}>

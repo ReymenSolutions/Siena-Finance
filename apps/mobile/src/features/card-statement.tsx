@@ -1,4 +1,6 @@
-import type { CreditCardStatement } from '@siena/domain';
+import type { Account, CreditCardStatement, RecurringRule } from '@siena/domain';
+import { cardInstallmentRules, installmentProgress } from '@siena/domain';
+import { View } from 'react-native';
 import { Amount } from '../ui/money';
 import { Banner, Card, Divider, Row, Text } from '../ui/primitives';
 import { formatDayMonth, formatRelative, formatShortDate } from '../data/format';
@@ -18,7 +20,9 @@ export function CardStatementCard({ statement: s }: { statement: CreditCardState
       <Text variant="label" tone="muted">Pago para no generar intereses</Text>
       <Amount minor={s.payToAvoidInterestMinor} currency={c} variant="display" tone={s.status === 'OVERDUE' ? 'negative' : 'default'} />
       {s.status === 'NONE' ? (
-        <Text variant="caption" tone="muted">No tenías saldo al corte del {formatShortDate(s.statementOn)}: no hay nada que pagar.</Text>
+        <Text variant="caption" tone="muted">
+          {s.statementBalanceMinor > 0n ? `Tu corte del ${formatShortDate(s.statementOn)} son compras a meses: este mes no hay pago pendiente.` : `No tenías saldo al corte del ${formatShortDate(s.statementOn)}: no hay nada que pagar.`}
+        </Text>
       ) : s.status === 'PAID' ? (
         <Banner tone="accent">Ya cubriste tu corte del {formatShortDate(s.statementOn)}. No generas intereses.</Banner>
       ) : s.status === 'OVERDUE' ? (
@@ -33,6 +37,12 @@ export function CardStatementCard({ statement: s }: { statement: CreditCardState
         <Text variant="caption" tone="muted">Saldo al corte ({formatDayMonth(s.statementOn)})</Text>
         <Amount minor={s.statementBalanceMinor} currency={c} variant="caption" tone="muted" />
       </Row>
+      {s.deferredMinor > 0n ? (
+        <Row style={{ justifyContent: 'space-between' }}>
+          <Text variant="caption" tone="muted">De compras a meses (pagos futuros)</Text>
+          <Amount minor={-s.deferredMinor} currency={c} variant="caption" tone="muted" />
+        </Row>
+      ) : null}
       {s.paidSinceMinor > 0n ? (
         <Row style={{ justifyContent: 'space-between' }}>
           <Text variant="caption" tone="muted">Pagado desde el corte</Text>
@@ -43,6 +53,33 @@ export function CardStatementCard({ statement: s }: { statement: CreditCardState
         <Text variant="caption" tone="muted">Compras para el siguiente corte ({formatDayMonth(s.nextStatementOn)})</Text>
         <Amount minor={s.newChargesMinor} currency={c} variant="caption" tone="muted" />
       </Row>
+    </Card>
+  );
+}
+
+/** The purchases a meses of a card: the monthly payment, how many are paid and when the next one is. */
+export function CardInstallmentsCard({ card, rules }: { card: Account; rules: readonly RecurringRule[] }) {
+  const day = today();
+  const plans = cardInstallmentRules(card, rules)
+    .map((rule) => ({ rule, progress: installmentProgress(rule, day) }))
+    .filter((p) => p.progress.remaining > 0);
+  if (plans.length === 0) return null;
+  return (
+    <Card>
+      <Text variant="label" tone="muted">Compras a meses</Text>
+      {plans.map(({ rule, progress }) => (
+        <Row key={rule.id} style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+          <View style={{ flex: 1 }}>
+            <Text numberOfLines={1}>{rule.name.replace(/ · \d+ meses$/, '')}</Text>
+            <Text variant="caption" tone="muted">
+              Pago {Math.min(progress.paid + 1, progress.total)} de {progress.total}
+              {progress.nextOn ? ` · el siguiente, ${formatShortDate(progress.nextOn)}` : ''}
+            </Text>
+          </View>
+          <Amount minor={rule.amountMinor} currency={rule.currency} variant="label" />
+        </Row>
+      ))}
+      <Text variant="caption" tone="faint">Se programan en Recurrentes; ahí puedes cancelar o ajustar una.</Text>
     </Card>
   );
 }

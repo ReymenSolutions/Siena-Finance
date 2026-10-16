@@ -1,4 +1,6 @@
 import type { Account, Transaction } from '../ledger/model';
+import { occurrencesBetween } from '../recurring/engine';
+import type { RecurringRule } from '../recurring/model';
 import type { LocalDate } from '../shared/dates';
 import { addDays, addMonths, daysInMonth, diffDays, makeLocalDate, parts } from '../shared/dates';
 import { balanceDelta } from './balances';
@@ -35,12 +37,32 @@ export interface CreditCardStatement {
    * already paid. Purchases after the cut-off go to the next statement.
    */
   readonly payToAvoidInterestMinor: bigint;
+  /**
+   * Part of the statement balance that is purchases «a meses» whose payments are not due yet (they come with later
+   * statements): already left out of `payToAvoidInterestMinor`.
+   */
+  readonly deferredMinor: bigint;
   /** Purchases after the cut-off (next statement). */
   readonly newChargesMinor: bigint;
   /** Owed right now, positive. */
   readonly currentOwedMinor: bigint;
   readonly daysLeft: number;
   readonly status: CardStatus;
+}
+
+/** When the statement that closed on `statementOn` is due. */
+export function statementDueOn(account: Account, statementOn: LocalDate): LocalDate {
+  return account.paymentDueDay ? monthlyDateAfter(account.paymentDueDay, statementOn) : addDays(statementOn, DEFAULT_GRACE_DAYS);
+}
+
+/**
+ * The date of the first payment of a purchase «a meses» made on `purchaseOn`: when the statement that will bill it is
+ * due (a purchase on the cut-off day is still in that statement). A card without a cut-off day: a month later.
+ */
+export function firstInstallmentOn(account: Account, purchaseOn: LocalDate): LocalDate {
+  if (!account.statementDay) return addMonths(purchaseOn, 1);
+  const cut = previousMonthlyDate(account.statementDay, purchaseOn);
+  return statementDueOn(account, purchaseOn <= cut ? cut : monthlyDateAfter(account.statementDay, cut));
 }
 
 const dayIn = (year: number, month: number, day: number) => makeLocalDate(year, month, Math.min(day, daysInMonth(year, month)));
@@ -69,11 +91,11 @@ function monthlyDateAfter(day: number, after: LocalDate): LocalDate {
  * and what is already going to the next statement. Null for accounts that are
  * not cards or have no cut-off day.
  */
-export function creditCardStatement(account: Account, transactions: readonly Transaction[], today: LocalDate): CreditCardStatement | null {
+export function creditCardStatement(account: Account, transactions: readonly Transaction[], today: LocalDate, rules: readonly RecurringRule[] = []): CreditCardStatement | null {
   if (account.type !== 'CREDIT_CARD' || !account.statementDay) return null;
   const statementOn = previousMonthlyDate(account.statementDay, today);
   const nextStatementOn = monthlyDateAfter(account.statementDay, statementOn);
-  const dueOn = account.paymentDueDay ? monthlyDateAfter(account.paymentDueDay, statementOn) : addDays(statementOn, DEFAULT_GRACE_DAYS);
+  const dueOn = statementDueOn(account, statementOn);
 
   let atStatement = account.openingBalanceMinor;
   let current = account.openingBalanceMinor;
@@ -88,10 +110,13 @@ export function creditCardStatement(account: Account, transactions: readonly Tra
     else charges -= delta;
   }
   const statementBalance = atStatement < 0n ? -atStatement : 0n;
-  const remaining = statementBalance > credits ? statementBalance - credits : 0n;
+  // Purchases a meses already billed in full in the balance, whose later payments come with later statements.
+  const deferred = deferredInstallmentsMinor(account, rules, dueOn);
+  const toPay = statementBalance > deferred ? statementBalance - deferred : 0n;
+  const remaining = toPay > credits ? toPay - credits : 0n;
   const daysLeft = diffDays(today, dueOn);
   const status: CardStatus =
-    statementBalance === 0n ? 'NONE' : remaining === 0n ? 'PAID' : daysLeft < 0 ? 'OVERDUE' : daysLeft <= CARD_DUE_SOON_DAYS ? 'DUE_SOON' : 'PENDING';
+    toPay === 0n ? 'NONE' : remaining === 0n ? 'PAID' : daysLeft < 0 ? 'OVERDUE' : daysLeft <= CARD_DUE_SOON_DAYS ? 'DUE_SOON' : 'PENDING';
   return {
     account,
     statementOn,
@@ -101,6 +126,7 @@ export function creditCardStatement(account: Account, transactions: readonly Tra
     statementBalanceMinor: statementBalance,
     paidSinceMinor: credits,
     payToAvoidInterestMinor: remaining,
+    deferredMinor: statementBalance < deferred ? statementBalance : deferred,
     newChargesMinor: charges,
     currentOwedMinor: current < 0n ? -current : 0n,
     daysLeft,
@@ -109,11 +135,43 @@ export function creditCardStatement(account: Account, transactions: readonly Tra
 }
 
 /** Every active card with a cut-off day, the most urgent first. */
-export function creditCardStatements(accounts: readonly Account[], transactions: readonly Transaction[], today: LocalDate): CreditCardStatement[] {
+export function creditCardStatements(accounts: readonly Account[], transactions: readonly Transaction[], today: LocalDate, rules: readonly RecurringRule[] = []): CreditCardStatement[] {
   const rank: Record<CardStatus, number> = { OVERDUE: 0, DUE_SOON: 1, PENDING: 2, PAID: 3, NONE: 4 };
   return accounts
     .filter((a) => a.deletedAt === null && a.archivedAt === null)
-    .map((a) => creditCardStatement(a, transactions, today))
+    .map((a) => creditCardStatement(a, transactions, today, rules))
     .filter((s): s is CreditCardStatement => s !== null)
     .sort((a, b) => rank[a.status] - rank[b.status] || a.dueOn.localeCompare(b.dueOn));
+}
+
+/** The payment rules of the purchases a meses of a card, still running. */
+export function cardInstallmentRules(account: Account, rules: readonly RecurringRule[]): RecurringRule[] {
+  return rules.filter((r) => r.deletedAt === null && r.isActive && r.installmentMonths !== null && r.type === 'TRANSFER' && r.destinationAccountId === account.id);
+}
+
+/**
+ * What of the purchases a meses is still to be billed after the statement due on `dueOn`: each payment after that date,
+ * for the purchases that are already in the statement balance (their first payment is that statement's, not later).
+ */
+export function deferredInstallmentsMinor(account: Account, rules: readonly RecurringRule[], dueOn: LocalDate): bigint {
+  let total = 0n;
+  for (const rule of cardInstallmentRules(account, rules)) {
+    if (rule.startOn > dueOn || !rule.endOn) continue;
+    total += rule.amountMinor * BigInt(occurrencesBetween(rule, addDays(dueOn, 1), rule.endOn).length);
+  }
+  return total;
+}
+
+/** How a purchase a meses stands: payments made (up to today) and left. */
+export function installmentProgress(rule: RecurringRule, today: LocalDate): { total: number; paid: number; remaining: number; nextOn: LocalDate | null } {
+  const total = rule.installmentMonths ?? 0;
+  const all = rule.endOn ? occurrencesBetween(rule, rule.startOn, rule.endOn) : [];
+  const paid = all.filter((d) => d <= today).length;
+  return { total, paid, remaining: Math.max(0, total - paid), nextOn: all.find((d) => d > today) ?? null };
+}
+
+/** Payment of each month: the total split in equal parts, rounded to the nearest cent. */
+export function installmentAmountMinor(totalMinor: bigint, months: number): bigint {
+  const n = BigInt(months);
+  return (totalMinor * 2n + n) / (2n * n);
 }

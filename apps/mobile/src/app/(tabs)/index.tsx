@@ -1,5 +1,6 @@
 import type { AccountValuation } from '@siena/domain';
-import { ACCOUNT_TYPE_LABELS, startOfMonth, summarizeGoals, summarizeLoans, summarizeReceivables } from '@siena/domain';
+import type { PeriodGranularity } from '@siena/domain';
+import { ACCOUNT_TYPE_LABELS, periodRange, summarizeGoals, summarizeLoans, summarizeReceivables } from '@siena/domain';
 import { useEffect, useState } from 'react';
 import { router } from 'expo-router';
 import { Pressable, View } from 'react-native';
@@ -18,10 +19,20 @@ import type { IconName } from '../../ui/Icon';
 import { Icon } from '../../ui/Icon';
 import { SienaAgentLauncher } from '../../ui/SienaAgentLauncher';
 import { Amount } from '../../ui/money';
-import { Banner, Card, Divider, EmptyState, IconButton, ListItem, Loading, Row, Screen, SectionTitle, Text } from '../../ui/primitives';
+import { Banner, Card, Divider, EmptyState, IconButton, ListItem, Loading, Row, Screen, Segmented, SectionTitle, Text } from '../../ui/primitives';
+import { kv } from '../../data/kv';
 import { space, usePalette } from '../../ui/theme';
 
 const NEXT_PRIVACY: Record<PrivacyLevel, PrivacyLevel> = { normal: 'amounts', amounts: 'full', full: 'normal' };
+
+const PERIOD_KEY = 'siena.home.period';
+const readGranularity = (): PeriodGranularity => {
+  try {
+    return kv.getItemSync(PERIOD_KEY) === 'FORTNIGHT' ? 'FORTNIGHT' : 'MONTH';
+  } catch {
+    return 'MONTH';
+  }
+};
 
 type AttentionItem = { key: string; tone: 'warning' | 'negative'; icon: IconName; title: string; subtitle: string; href: string };
 
@@ -74,12 +85,23 @@ function MyAccounts({ valuations, hideNames }: { valuations: readonly AccountVal
 export default function Home() {
   const session = useReady();
   const day = today();
-  const [month, setMonth] = useState(() => startOfMonth(day));
+  // Balance, ingresos and gastos by month or by fortnight (this device's choice); `anchor` is any day of the period shown.
+  const [granularity, setGranularity] = useState<PeriodGranularity>(readGranularity);
+  const [anchor, setAnchor] = useState(day);
+  const chooseGranularity = (g: PeriodGranularity) => {
+    setGranularity(g);
+    try {
+      kv.setItemSync(PERIOD_KEY, g);
+    } catch {
+      // A preference only.
+    }
+  };
+  const month = periodRange(granularity, anchor).start;
   useMarketAutoRefresh();
   const { data, error } = useData(async (s) => {
     const [overview, period, snapshot, pending] = await Promise.all([
       s.services.finance.overview(s.ctx, day),
-      s.services.finance.periodOverview(s.ctx, month, day),
+      s.services.finance.periodOverview(s.ctx, month, day, granularity),
       s.services.finance.snapshot(s.ctx),
       s.services.imports.pendingReviews(s.ctx),
     ]);
@@ -92,7 +114,7 @@ export default function Home() {
       loans: summarizeLoans(snapshot.accounts, snapshot.transactions, snapshot.fx, day).filter((l) => !l.paidOff),
       goals: summarizeGoals(snapshot.accounts, snapshot.transactions, day).filter((g) => !g.reached),
     };
-  }, [day, month]);
+  }, [day, month, granularity]);
   const isAdmin = useIsAdmin();
   // First time after creating the account: the guided tour of this screen.
   const tour = useTour();
@@ -149,7 +171,15 @@ export default function Home() {
         />
       ) : (
         <>
-          <PeriodSelector month={month} onChange={setMonth} earliest={data.period.earliestMonth} latest={data.period.latestMonth} />
+          <Segmented<PeriodGranularity>
+            value={granularity}
+            onChange={chooseGranularity}
+            options={[
+              { value: 'MONTH', label: 'Mes' },
+              { value: 'FORTNIGHT', label: 'Quincena' },
+            ]}
+          />
+          <PeriodSelector anchor={month} granularity={granularity} onChange={setAnchor} earliest={data.period.earliestMonth} latest={data.period.latestMonth} />
           <TourTarget id="balance">
             <BalanceCard o={data.period} />
           </TourTarget>

@@ -133,14 +133,16 @@ export class TransactionImportService {
     const suggestion = classifyMerchant(merchant, { merchantRules, transactions, categories }, { today: toLocalDate(new Date(occurredAt)), baseCurrency: fx.baseCurrency });
     const threshold = options.autoConfirmThreshold ?? DEFAULT_AUTO_CONFIRM_THRESHOLD;
     const confident = suggestion.categoryId !== null && (suggestion.confidence ?? 0) >= threshold;
-    const status = merchant && confident ? 'AUTO_CONFIRMED' : 'NEEDS_REVIEW';
+    // With «Registro automático» nothing waits for review: the best guess is used even when Siena is not sure.
+    const auto = integration.autoRegister;
+    const status = (merchant && confident) || auto ? 'AUTO_CONFIRMED' : 'NEEDS_REVIEW';
     const location = integration.saveLocation ? event.location : null;
 
     try {
       return await this.deps.store.atomically(async () => {
         const transaction = await this.transactions.importExpense(ctx, {
           accountId: account.id,
-          categoryId: confident ? suggestion.categoryId : null,
+          categoryId: confident || auto ? suggestion.categoryId : null,
           merchantName: merchant?.name ?? null,
           amount: event.amount,
           currency: account.currency,
@@ -158,7 +160,7 @@ export class TransactionImportService {
           reviewedAt: null,
           paymentMethod: event.paymentMethod,
           rawMerchant: event.merchant,
-          suggestedCategoryId: confident ? null : suggestion.categoryId,
+          suggestedCategoryId: confident || auto ? null : suggestion.categoryId,
           categoryConfidence: suggestion.confidence,
           latitude: location?.latitude ?? null,
           longitude: location?.longitude ?? null,
@@ -441,6 +443,7 @@ const integrationInput = z.object({
   accountId: z.string().min(1),
   saveLocation: z.boolean().default(false),
   notify: z.boolean().default(true),
+  autoRegister: z.boolean().default(false),
   relayUrl: z.string().url().max(200).nullable().optional(),
   remoteIntegrationId: z.string().max(100).nullable().optional(),
   tokenPreview: z.string().max(8).nullable().optional(),
@@ -473,6 +476,7 @@ export class ShortcutIntegrationService {
       accountId: data.accountId as AccountId,
       saveLocation: data.saveLocation,
       notify: data.notify,
+      autoRegister: data.autoRegister,
       relayUrl: data.relayUrl ?? null,
       remoteIntegrationId: data.remoteIntegrationId ?? null,
       tokenPreview: data.tokenPreview ?? null,
@@ -491,7 +495,7 @@ export class ShortcutIntegrationService {
     return integration;
   }
 
-  async update(ctx: AccessContext, id: ShortcutIntegrationId, patch: { accountId?: string; saveLocation?: boolean; notify?: boolean; name?: string }): Promise<ShortcutIntegration> {
+  async update(ctx: AccessContext, id: ShortcutIntegrationId, patch: { accountId?: string; saveLocation?: boolean; notify?: boolean; autoRegister?: boolean; name?: string }): Promise<ShortcutIntegration> {
     requireScope(ctx, 'integrations:manage');
     const repos = this.deps.store.forWorkspace(ctx);
     const current = await this.require(repos, id);
@@ -502,6 +506,7 @@ export class ShortcutIntegrationService {
       ...(data.accountId !== undefined ? { accountId: data.accountId as AccountId } : {}),
       ...(data.saveLocation !== undefined ? { saveLocation: data.saveLocation } : {}),
       ...(data.notify !== undefined ? { notify: data.notify } : {}),
+      ...(data.autoRegister !== undefined ? { autoRegister: data.autoRegister } : {}),
     });
     await repos.shortcutIntegrations.save(updated);
     return updated;

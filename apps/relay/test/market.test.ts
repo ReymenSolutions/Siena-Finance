@@ -151,18 +151,45 @@ describe('gráfica de una acción', () => {
     await expect(y.getChart('NOPE', '1D')).rejects.toThrow(/upstream 404/); // upstream 404 → error, caught by the caller
   });
 
+  it('Yahoo: the price after the close (and before the open) is read apart from the regular line, for any range', async () => {
+    const regular = { start: 1_790_980_000, end: 1_790_990_500 };
+    const answer = {
+      chart: {
+        result: [
+          {
+            meta: { currency: 'USD', regularMarketPrice: 166.26, regularMarketTime: 1_790_990_400, chartPreviousClose: 160.04, currentTradingPeriod: { pre: { start: 1_790_970_000, end: regular.start }, regular, post: { start: regular.end, end: 1_791_005_000 } } },
+            timestamp: [1_790_975_000, 1_790_985_000, 1_790_990_400, 1_790_992_000, 1_790_999_000],
+            indicators: { quote: [{ open: [], close: [159.9, 163, 166.26, 166.9, 167.4], volume: [] }] },
+          },
+        ],
+      },
+    };
+    const calls: string[] = [];
+    const y = new YahooProvider(fakeFetch({ '/v8/finance/chart/VST': answer }, calls));
+    const day = (await y.getChart('VST', '1D'))!;
+    expect(calls[0]).toContain('includePrePost=true');
+    expect(day.points.map((p) => p.c)).toEqual([163, 166.26]); // the regular session only
+    expect(day.extended).toEqual({ session: 'POST', price: 167.4, asOf: new Date(1_790_999_000 * 1000).toISOString(), change: 1.14, changePercent: 0.69 });
+    // Another range: the same extended price from one extra light request.
+    const year = (await y.getChart('VST', '1Y'))!;
+    expect(year.extended).toMatchObject({ session: 'POST', price: 167.4 });
+    // Nothing traded outside the session (or no session data): no extended price.
+    expect((await new YahooProvider(fakeFetch({ '/v8/finance/chart/VST': yahoo }, [])).getChart('VST', '1D'))!.extended).toBeNull();
+  });
+
   it('CachedMarket keeps each symbol and range for a minute', async () => {
     const calls: string[] = [];
     let now = 0;
     const m = new CachedMarket({ getQuotes: async () => [], searchSymbol: async () => [] }, { getExchangeRates: async () => [] }, () => now, undefined, new YahooProvider(fakeFetch({ '/v8/finance/chart/VST': yahoo }, calls)));
+    // The extended price of a range other than the day is one more light request (the day's own 5m series), not counted here.
     await m.getChart('VST', '1D');
     await m.getChart('VST', '1D');
     expect(calls).toHaveLength(1);
     await m.getChart('VST', '1M');
-    expect(calls).toHaveLength(2);
+    expect(calls.filter((c) => c.includes('range=1mo'))).toHaveLength(1);
     now = 61_000;
     await m.getChart('VST', '1D');
-    expect(calls).toHaveLength(3);
+    expect(calls.filter((c) => c.includes('range=1d&interval=5m'))).toHaveLength(3); // the day twice (each minute) + the extra of 1M
   });
 });
 

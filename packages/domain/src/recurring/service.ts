@@ -7,6 +7,7 @@ import { requireAccount, requireCategory } from '../ledger/transaction-service';
 import { DomainError } from '../shared/errors';
 import type { RecurringRuleId, TransactionId } from '../shared/ids';
 import { occurrencesBetween } from './engine';
+import { firstInstallmentOn, installmentAmountMinor } from '../engine/credit-cards';
 import { TransactionService } from '../ledger/transaction-service';
 import type { Transaction } from '../ledger/model';
 import { publishNotification } from '../notifications/service';
@@ -19,7 +20,7 @@ import { deterministicUuid } from '../shared/ids';
 import { formatMoneyLabel } from '../shared/money';
 
 const maxDate = (a: LocalDate, b: LocalDate): LocalDate => (a > b ? a : b);
-import { parseMoney } from '../shared/money';
+import { formatMinor, parseMoney } from '../shared/money';
 import { amountField, localDateField, optionalText, nameText } from '../shared/schemas';
 import { newSyncMetadata } from '../shared/sync';
 import { parseInput } from '../shared/validation';
@@ -45,6 +46,8 @@ const ruleInput = z
     autoPost: z.boolean().default(false),
     /** First date recorded automatically (default: the first occurrence from today). */
     autoPostSince: localDateField.optional().nullable(),
+    /** Payments of a purchase a meses on a card (see `RecurringRule.installmentMonths`). */
+    installmentMonths: z.number().int().min(2).max(60).optional().nullable(),
   })
   .refine((r) => r.type !== 'TRANSFER' || !!r.destinationAccountId, { message: 'Elige la cuenta destino', path: ['destinationAccountId'] })
   .refine((r) => !r.endOn || r.endOn >= r.startOn, { message: 'La fecha final debe ser posterior al inicio', path: ['endOn'] });
@@ -89,6 +92,41 @@ export class RecurringService {
     await repos.recurringRules.save(rule);
     await recordAudit(this.deps, ctx, repos, 'CREATE', 'recurring_rule', rule.id);
     return rule;
+  }
+
+  /**
+   * A purchase «a meses» on a credit card: the purchase itself is recorded on the card as always (the whole amount is
+   * owed); this schedules its monthly payments as a recurring transfer from `fromAccountId` to the card, which end
+   * after `months` payments and show up in the calendar and in what is left to spend. The first payment is when the
+   * statement that bills the purchase is due.
+   */
+  async createInstallmentPlan(
+    ctx: AccessContext,
+    input: { name: string; cardAccountId: string; fromAccountId: string; amount: string; months: number; purchaseOn: LocalDate },
+  ): Promise<RecurringRule> {
+    requireScope(ctx, 'transactions:write');
+    const repos = this.deps.store.forWorkspace(ctx);
+    const card = await requireAccount(repos, input.cardAccountId);
+    if (card.type !== 'CREDIT_CARD') throw new DomainError('VALIDATION_FAILED', 'Las compras a meses son de tarjetas de crédito');
+    if (!Number.isInteger(input.months) || input.months < 2 || input.months > 60) throw new DomainError('VALIDATION_FAILED', 'Elige entre 2 y 60 meses');
+    const payer = await requireAccount(repos, input.fromAccountId);
+    if (payer.currency !== card.currency) throw new DomainError('VALIDATION_FAILED', 'Las mensualidades deben salir de una cuenta en la misma moneda de la tarjeta');
+    const total = parseMoney(input.amount, card.currency).amountMinor;
+    if (total <= 0n) throw new DomainError('VALIDATION_FAILED', 'El monto debe ser mayor a cero');
+    const startOn = firstInstallmentOn(card, input.purchaseOn);
+    return this.createRule(ctx, {
+      name: `${input.name.trim() || 'Compra'} · ${input.months} meses`.slice(0, 80),
+      type: 'TRANSFER',
+      amount: formatMinor(installmentAmountMinor(total, input.months), card.currency),
+      accountId: input.fromAccountId,
+      destinationAccountId: card.id,
+      frequency: 'MONTHLY',
+      interval: 1,
+      startOn,
+      endOn: addMonths(startOn, input.months - 1),
+      dayOfMonth: parts(startOn).day,
+      installmentMonths: input.months,
+    });
   }
 
   /**
@@ -162,6 +200,7 @@ export class RecurringService {
       autoPostSince: data.autoPost
         ? (data.autoPostSince ?? (existing?.autoPost ? existing.autoPostSince : null) ?? maxDate(data.startOn, toLocalDate(this.deps.clock.now())))
         : null,
+      installmentMonths: data.installmentMonths ?? existing?.installmentMonths ?? null,
     };
   }
 

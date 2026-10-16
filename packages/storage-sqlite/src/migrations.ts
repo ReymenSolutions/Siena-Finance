@@ -695,6 +695,22 @@ ALTER TABLE budgets ADD COLUMN starts_on TEXT;
 ALTER TABLE budgets ADD COLUMN closed_on TEXT;
 `,
   },
+  {
+    version: 24,
+    name: 'card-installments',
+    sql: `
+-- Monthly payment of a purchase «a meses» on a credit card: how many payments it has (null: an ordinary recurring).
+ALTER TABLE recurring_rules ADD COLUMN installment_months INTEGER;
+`,
+  },
+  {
+    version: 25,
+    name: 'shortcut-auto-register',
+    sql: `
+-- «Registro automático» of Apple Pay purchases: register every one by itself instead of asking to review the unsure ones.
+ALTER TABLE shortcut_integrations ADD COLUMN auto_register INTEGER NOT NULL DEFAULT 0 CHECK (auto_register IN (0, 1));
+`,
+  },
 ];
 
 export function migrate(db: SqlDriver, migrations: readonly Migration[] = MIGRATIONS): number[] {

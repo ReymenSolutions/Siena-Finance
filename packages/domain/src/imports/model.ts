@@ -64,6 +64,11 @@ export interface ShortcutIntegration extends SyncMetadata, WorkspaceOwned {
   readonly accountId: AccountId;
   readonly saveLocation: boolean;
   readonly notify: boolean;
+  /**
+   * Register every purchase by itself, with the best category Siena can guess (or none), and never ask to review it.
+   * Off: purchases whose merchant Siena does not recognise wait in «Revisar compra» for the person to confirm.
+   */
+  readonly autoRegister: boolean;
   readonly relayUrl: string | null;
   readonly remoteIntegrationId: string | null;
   readonly tokenPreview: string | null;
