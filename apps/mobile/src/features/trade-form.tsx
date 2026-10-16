@@ -9,7 +9,8 @@ import { formatPercent, formatQuantity } from '../data/format';
 import { useData, useReady } from '../data/session';
 import { hapticSuccess, useToast } from '../ui/feedback';
 import { Amount, MoneyInput, QuantityInput } from '../ui/money';
-import { Banner, Button, Card, Chip, ChipGroup, Field, Input, Loading, Row, Screen, Segmented, Text } from '../ui/primitives';
+import { Select } from '../ui/select';
+import { Banner, Button, Card, Chip, Field, Input, Loading, Row, Screen, Segmented, Text } from '../ui/primitives';
 import { space } from '../ui/theme';
 import { today } from './lookups';
 import { useTickerLookup } from './market';
@@ -158,22 +159,24 @@ export function TradeForm({ side, initial }: { side: 'BUY' | 'SELL'; initial: Re
         <Input value={symbol} onChangeText={(t) => (setSymbol(t.toUpperCase()), setAssetName(null))} autoFocus={!symbol} autoCapitalize="characters" autoCorrect={false} placeholder="NBIS" accessibilityLabel="Ticker" />
       </Field>
       {suggestions.length > 0 ? (
-        <ChipGroup>
-          {suggestions.map((a) => (
-            <Chip key={a!.id} label={`${a!.isFavorite ? '★ ' : ''}${a!.symbol}`} selected={symbol === a!.symbol} onPress={() => setSymbol(a!.symbol)} />
-          ))}
-        </ChipGroup>
+        <Select label="Mis activos" placeholder="Elegir de mis activos…" value={suggestions.some((a) => a!.symbol === symbol) ? symbol : null} onChange={(v) => v && setSymbol(v)} options={suggestions.map((a) => ({ id: a!.symbol, label: `${a!.isFavorite ? '★ ' : ''}${a!.symbol}`, subtitle: a!.name }))} />
       ) : null}
       {side === 'BUY' && symbol && !asset && lookup.matches.length > 0 ? (
         <View style={{ gap: 4 }}>
           <Text variant="caption" tone="muted">Coincidencias</Text>
-          <ChipGroup>
-            {lookup.matches
-              .filter((m) => m.symbol !== symbol.trim().toUpperCase() || !assetName)
-              .map((m) => (
-                <Chip key={m.symbol} label={`${m.symbol} · ${m.name.length > 22 ? `${m.name.slice(0, 22)}…` : m.name}`} onPress={() => (setSymbol(m.symbol), setAssetName(m.name), m.type && /ETF|ETP/i.test(m.type) ? setAssetType('ETF') : undefined)} />
-              ))}
-          </ChipGroup>
+          <Select
+            label="Coincidencias"
+            placeholder="Elegir una coincidencia…"
+            value={null}
+            onChange={(v) => {
+              const m = lookup.matches.find((x) => x.symbol === v);
+              if (!m) return;
+              setSymbol(m.symbol);
+              setAssetName(m.name);
+              if (m.type && /ETF|ETP/i.test(m.type)) setAssetType('ETF');
+            }}
+            options={lookup.matches.filter((m) => m.symbol !== symbol.trim().toUpperCase() || !assetName).map((m) => ({ id: m.symbol, label: m.symbol, subtitle: m.name }))}
+          />
         </View>
       ) : null}
       {assetName && !asset ? <Text variant="caption" tone="muted">{assetName}</Text> : null}
@@ -188,10 +191,7 @@ export function TradeForm({ side, initial }: { side: 'BUY' | 'SELL'; initial: Re
       ) : null}
       {side === 'BUY' && symbol && !asset ? (
         <Field label="Tipo de activo" hint={`${symbol} se agregará a tus activos.`}>
-          <ChipGroup>
-            <Chip label="Acción" selected={assetType === 'STOCK'} onPress={() => setAssetType('STOCK')} />
-            <Chip label="ETF" selected={assetType === 'ETF'} onPress={() => setAssetType('ETF')} />
-          </ChipGroup>
+          <Select label="Tipo de activo" value={assetType} onChange={(v) => v && setAssetType(v)} options={[{ id: 'STOCK' as const, label: 'Acción' }, { id: 'ETF' as const, label: 'ETF' }]} />
         </Field>
       ) : null}
       {side === 'SELL' && position ? (

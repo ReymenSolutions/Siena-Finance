@@ -6,6 +6,9 @@ Despliegue (siempre): `cd /opt/siena && ./deploy/siena/update.sh`, y cerrar y vo
 
 ## 2026-10-17
 
+### Comprar y vender acciones: listas en lugar de chips
+En `features/trade-form.tsx` los chips de «Mis activos», «Coincidencias» (resultados de búsqueda del ticker) y «Tipo de activo» (Acción / ETF) pasan a `Select`; el campo de ticker sigue igual.
+
 ### Categorías: selector siempre visible
 En los formularios con categoría, los «Frecuentes» siguen como atajos (ahora rotulados) y debajo está siempre el selector «Todas las categorías» (lista de categorías principales; si la elegida tiene subcategorías, abajo aparece «Subcategoría de …»). También pasan a lista: «Dentro de» al editar una categoría y las categorías del negocio en Recomendar presupuesto. `features/pickers.tsx`, `app/categories.tsx`, `app/budget/recommend.tsx`.
 
