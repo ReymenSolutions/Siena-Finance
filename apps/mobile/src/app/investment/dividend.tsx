@@ -1,3 +1,4 @@
+import { Select } from '../../ui/select';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { errorMessage } from '../../data/errors';
@@ -6,7 +7,7 @@ import { today } from '../../features/lookups';
 import { AccountPicker, DatePicker } from '../../features/pickers';
 import { hapticSuccess, useToast } from '../../ui/feedback';
 import { MoneyInput } from '../../ui/money';
-import { Banner, Button, Chip, ChipGroup, Field, Loading, Screen, Text } from '../../ui/primitives';
+import { Banner, Button, Field, Loading, Screen, Text } from '../../ui/primitives';
 
 /** Dividends are investment income, kept apart from salary (spec §84). */
 export default function Dividend() {
@@ -45,11 +46,7 @@ export default function Dividend() {
     <Screen back title="Dividendo" footer={<Button label="Registrar dividendo" busy={busy} disabled={!symbol || !amount} onPress={save} />}>
       <MoneyInput value={amount} onChange={setAmount} autoFocus currency={account?.currency} accessibilityLabel="Dividendo bruto" />
       <Field label="Activo">
-        <ChipGroup>
-          {data.assets.map((a) => (
-            <Chip key={a.id} label={a.symbol} selected={symbol === a.symbol} onPress={() => setSymbol(a.symbol)} />
-          ))}
-        </ChipGroup>
+        <Select label="Activo" placeholder="Elegir activo…" value={symbol} onChange={(v) => v && setSymbol(v)} options={data.assets.map((a) => ({ id: a.symbol, label: a.symbol }))} />
         {data.assets.length === 0 ? <Text tone="muted" variant="caption">Registra primero una compra.</Text> : null}
       </Field>
       <Field label="Retención de impuestos" hint="Opcional. El dividendo neto es bruto menos retención.">

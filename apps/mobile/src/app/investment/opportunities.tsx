@@ -1,3 +1,4 @@
+import { MultiSelect, Select } from '../../ui/select';
 import { openSienaAgent } from '../../features/siena-agent';
 import { ResearchCandidateForm } from '../../features/ResearchCandidateForm';
 import { useState } from 'react';
@@ -24,7 +25,6 @@ export default function Opportunities(){
  const selection={workspaceId:session.workspace.id,accountIds:[...accounts].sort(),baseCurrency:session.workspace.baseCurrency};
  const raw={selection,assetIds,universeSource:source,categories,strategy,timeHorizon:{value:Number(horizon),unit:horizonUnit},filters,dimensions,limits,thematicRunIds:[...new Set(themes.flatMap(t=>t.auditRunId?[t.auditRunId]:[]))]};
  const parsed=scoutRequestSchema.safeParse(raw),current=parsed.success&&report&&JSON.stringify(parsed.data)===JSON.stringify(report.request);
- const toggle=(list:string[],id:string)=>list.includes(id)?list.filter(v=>v!==id):[...list,id];
  async function action(mode:'screen'|'analyze'|'enrich'){
   setBusy(true);setError(null);setNotice(null);setHandoff(null);
   try{const request=scoutRequestSchema.parse(raw);if(!data)throw new Error('Datos locales no disponibles');await session.services.investmentIntelligence.selectPortfolio(session.ctx,selection);
@@ -49,12 +49,12 @@ export default function Opportunities(){
   <Text tone="muted">Tu lista de seguimiento conserva sus símbolos y objetivos. Para Scout, registra el listado original explícitamente; no se asigna una identidad por ticker ni se crean compras.</Text>
   <Card><Text variant="heading">Explorar todo el mercado</Text><Banner>NO DISPONIBLE · Requiere un proveedor con descubrimiento de instrumentos, evidencia financiera y licencia de uso SaaS confirmada. FMP Basic no cubre este flujo; habilitar Scout no habilita datos de mercado.</Banner><Button label="Descubrir oportunidades en el mercado" disabled onPress={()=>undefined}/></Card>
   <Text>FMP Basic: full universe discovery, fundamentals, adjusted OHLCV, technical screening completo, news y earnings UNAVAILABLE. Profile/EOD requieren key y mapping; live pendiente.</Text>
-  <SectionTitle title="Universo y cuentas"/><ChipGroup>{brokers.map(a=><Chip key={a.id} label={`${a.name} · ${a.currency}`} selected={accounts.includes(a.id)} onPress={()=>setAccounts(toggle(accounts,a.id))}/>)}</ChipGroup>
-  <ChipGroup>{(['MANUAL','KNOWN_ASSETS','HOLDINGS','WATCHLIST','THEMATIC'] as const).map(s=><Chip key={s} label={s} selected={source===s} onPress={()=>selectSource(s)}/>)}</ChipGroup>
+  <SectionTitle title="Universo y cuentas"/><MultiSelect label="Cuentas" value={accounts} onChange={setAccounts} options={brokers.map(a=>({id:a.id,label:`${a.name} · ${a.currency}`}))}/>
+  <Select label="Universo" value={source} onChange={(v)=>v&&selectSource(v as typeof source)} options={(['MANUAL','KNOWN_ASSETS','HOLDINGS','WATCHLIST','THEMATIC'] as const).map(s=>({id:s,label:s}))}/>
   <Text>{assetIds.length} instrumentos seleccionados · límite {limits.maxUniverseSize}. Si excede el límite, reduce selección.</Text>
-  <ChipGroup>{assets.map(a=><Chip key={a.id} label={`${a.symbol} · ${a.identity?.originalMarket??'Sin listing'} · ${a.currency}`} selected={assetIds.includes(a.id)} onPress={()=>setAssetIds(toggle(assetIds,a.id))}/>)}</ChipGroup>
-  <SectionTitle title="Categorías y estrategia"/><ChipGroup>{SCOUT_CATEGORIES.map(c=><Chip key={c} label={c} selected={categories.includes(c)} onPress={()=>setCategories(toggle(categories,c) as ScoutCategory[])}/>)}</ChipGroup>
-  <ChipGroup>{(['LONG_TERM','SWING','POSITION_TRADE','CORE','DIVIDEND','SPECULATIVE','WATCHLIST'] as const).map(s=><Chip key={s} label={s} selected={strategy===s} onPress={()=>setStrategy(s)}/>)}</ChipGroup><Input accessibilityLabel="Horizonte Scout" value={horizon} onChangeText={setHorizon}/><ChipGroup>{(['DAYS','WEEKS','MONTHS','YEARS'] as const).map(u=><Chip key={u} label={u} selected={horizonUnit===u} onPress={()=>setHorizonUnit(u)}/>)}</ChipGroup>
+  <MultiSelect label="Activos" value={assetIds} onChange={setAssetIds} options={assets.map(a=>({id:a.id,label:`${a.symbol} · ${a.identity?.originalMarket??'Sin listing'} · ${a.currency}`}))}/>
+  <SectionTitle title="Categorías y estrategia"/><MultiSelect label="Categorías" value={categories} onChange={(v)=>setCategories(v as ScoutCategory[])} options={SCOUT_CATEGORIES.map(c=>({id:c,label:c}))}/>
+  <Select label="Estrategia" value={strategy} onChange={(v)=>v&&setStrategy(v as typeof strategy)} options={(['LONG_TERM','SWING','POSITION_TRADE','CORE','DIVIDEND','SPECULATIVE','WATCHLIST'] as const).map(s=>({id:s,label:s}))}/><Input accessibilityLabel="Horizonte Scout" value={horizon} onChangeText={setHorizon}/><Select label="Unidad del horizonte" value={horizonUnit} onChange={(v)=>v&&setHorizonUnit(v as typeof horizonUnit)} options={(['DAYS','WEEKS','MONTHS','YEARS'] as const).map(u=>({id:u,label:u}))}/>
   <SectionTitle title="Filtros deterministas"/><Text>UNKNOWN no es PASS ni FAIL. Unidades: pct, pp, multiple, index, boolean o moneda. Métricas no disponibles permanecen UNKNOWN.</Text>
   {filters.map((f,i)=><Card key={f.id}><Input accessibilityLabel={`Métrica filtro ${i+1}`} value={f.metric} onChangeText={metric=>setFilters(filters.map((v,j)=>j===i?{...v,metric}:v))}/><Input accessibilityLabel={`Unidad filtro ${i+1}`} value={f.unit} onChangeText={unit=>setFilters(filters.map((v,j)=>j===i?{...v,unit}:v))}/><Input accessibilityLabel={`Umbral filtro ${i+1}`} value={String(f.threshold)} onChangeText={value=>setFilters(filters.map((v,j)=>j===i?{...v,threshold:Number(value.trim()||'NaN')}:v))}/><ChipGroup>{(['GTE','LTE','EQ'] as const).map(op=><Chip key={op} label={op} selected={f.operator===op} onPress={()=>setFilters(filters.map((v,j)=>j===i?{...v,operator:op}:v))}/>)}</ChipGroup><Button label={f.required?'Obligatorio':'Opcional'} onPress={()=>setFilters(filters.map((v,j)=>j===i?{...v,required:!v.required}:v))}/><Button label="Eliminar filtro" onPress={()=>setFilters(filters.filter((_,j)=>j!==i))}/></Card>)}
   <Button label="Añadir filtro" onPress={()=>setFilters([...filters,{id:`f${Date.now()}`,metric:'revenueGrowthYoYPct',unit:'pct',threshold:10,operator:'GTE',required:true}])}/>

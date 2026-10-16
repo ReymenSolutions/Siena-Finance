@@ -1,3 +1,4 @@
+import { MultiSelect, Select } from '../../ui/select';
 import { openSienaAgent } from '../../features/siena-agent';
 import { buildPortfolioReport, evaluatePortfolioRisk, defaultRiskLimits, brokerageSelectionSchema } from '@siena/domain';
 import type { PortfolioReport, VersionedInvestmentProposal } from '@siena/domain';
@@ -7,7 +8,7 @@ import { useData, useReady } from '../../data/session';
 import { errorMessage } from '../../data/errors';
 import { formatMoney } from '../../data/format';
 import { loadPortfolio, createPortfolioProposal, portfolioProposals, decidePortfolioProposal } from '../../features/investment-portfolio';
-import { Banner, Button, Card, Chip, ChipGroup, EmptyState, Input, Loading, Screen, SectionTitle, Text } from '../../ui/primitives';
+import { Banner, Button, Card, EmptyState, Input, Loading, Screen, SectionTitle, Text } from '../../ui/primitives';
 
 function PolicyEditor({ report }: { report: PortfolioReport }) {
   const session = useReady(); const p = report.policy;
@@ -24,7 +25,7 @@ function PolicyEditor({ report }: { report: PortfolioReport }) {
   }
   return <Card><Text variant="heading">Política de riesgo · {p.origin}</Text><Text tone="muted">Defaults del sistema, sin inferir tus preferencias. Guardar registra USER_CONFIGURED y requiere sincronización antes de otro análisis del servidor.</Text>
     <Text variant="caption">Máximo por posición (%)</Text><Input accessibilityLabel="Máximo por posición (%)" value={single} onChangeText={setSingle} keyboardType="decimal-pad" /><Text variant="caption">Máximo por sector (%)</Text><Input accessibilityLabel="Máximo por sector (%)" value={sector} onChangeText={setSector} keyboardType="decimal-pad" /><Text variant="caption">Máximo alto riesgo (%)</Text><Input accessibilityLabel="Máximo alto riesgo (%)" value={high} onChangeText={setHigh} keyboardType="decimal-pad" /><Text variant="caption">Reserva cash (%)</Text><Input accessibilityLabel="Reserva cash (%)" value={reserve} onChangeText={setReserve} keyboardType="decimal-pad" />
-    <ChipGroup>{(['LOW','MODERATE','HIGH'] as const).map((r) => <Chip key={r} label={r} selected={tolerance === r} onPress={() => setTolerance(r)} />)}</ChipGroup>
+    <Select label="Tolerancia al riesgo" value={tolerance} onChange={(v)=>v&&setTolerance(v as typeof tolerance)} options={(['LOW','MODERATE','HIGH'] as const).map((r)=>({id:r,label:r}))}/>
     {error ? <Banner tone="warning">{error}</Banner> : null}<Button label="Guardar política" busy={busy} onPress={() => void save()} />
   </Card>;
 }
@@ -60,8 +61,8 @@ export default function Portfolio() {
   const brokers = data.snapshot.accounts.filter((a) => a.type === 'BROKERAGE' && a.deletedAt === null && a.archivedAt === null);
   return <Screen back title="Mi portafolio"><Button label="Preguntar a Siena" onPress={()=>openSienaAgent({source:"PORTFOLIO",mode:"PORTFOLIO",workspaceId:session.workspace.id,accountIds:accounts})}/><Button label="Crear alerta" onPress={()=>router.push('/investment/monitoring/edit')}/>
     <Banner>Desarrollo/testing · Abrir consume 0 tokens AI. ACCOUNTING_CASH es cash contable, no saldo certificado, SETTLED_CASH ni BUYING_POWER.</Banner>
-    <SectionTitle title="Cuentas BROKERAGE" /><ChipGroup>{brokers.map((a) => <Chip key={a.id} label={`${a.name} · ${a.currency}`} selected={accounts.includes(a.id)} onPress={() => setAccounts((v) => v.includes(a.id) ? v.filter((id) => id !== a.id) : [...v, a.id])} />)}</ChipGroup>
-    <SectionTitle title="Moneda de valoración" /><ChipGroup>{[...new Set([session.workspace.baseCurrency, 'USD','MXN'])].map((c) => <Chip key={c} label={c} selected={base === c} onPress={() => setBase(c)} />)}</ChipGroup>
+    <SectionTitle title="Cuentas BROKERAGE" /><MultiSelect label="Cuentas BROKERAGE" value={accounts} onChange={setAccounts} options={brokers.map((a)=>({id:a.id,label:`${a.name} · ${a.currency}`}))}/>
+    <SectionTitle title="Moneda de valoración" /><Select label="Moneda de valoración" value={base} onChange={(v)=>v&&setBase(v)} options={[...new Set([session.workspace.baseCurrency,'USD','MXN'])].map((c)=>({id:c,label:c}))}/>
     {!report ? <EmptyState title="Selecciona cuentas" message="No se crea una entidad Portfolio ni se incluyen cuentas automáticamente." /> : <>
       {remote.key === key && remote.error ? <Banner tone="warning">{remote.error} · Vista local disponible; sincroniza antes de analizar.</Banner> : null}
       <Card><Text variant="heading">Summary · {report.dataQualityState}</Text><Text variant="caption">{remote.key === key && remote.report ? 'Snapshot relay' : 'Snapshot local'} · {report.createdAt}</Text><Text>Total completo: {money(report.analytics.totalValueMinor)}</Text><Text>Subtotal conocido: {money(report.analytics.knownSubtotalMinor)}</Text><Text>Valoraciones faltantes: {report.analytics.missingValuation}</Text><Text>Cash contable: {money(report.analytics.cashMinor)}</Text><Text>Cost basis abierto: {money(report.analytics.investedCapitalMinor)}</Text><Text>Realized P&L: {money(report.analytics.realizedPnlMinor)}</Text><Text>Unrealized P&L: {money(report.analytics.unrealizedPnlMinor)}</Text><Text variant="caption">FIFO nativo traducido al FX de valoración; drawdown no disponible.</Text></Card>

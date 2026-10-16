@@ -54,6 +54,10 @@ export function CategoryPicker({
 }) {
   const ofKind = categories.filter((c) => c.kind === kind && c.deletedAt === null);
   const roots = ofKind.filter((c) => c.parentId === null);
+  const selected = ofKind.find((c) => c.id === value);
+  // The category on top: the chosen one, or the parent of the chosen subcategory.
+  const root = selected ? (selected.parentId ? ofKind.find((c) => c.id === selected.parentId) ?? selected : selected) : null;
+  const children = root ? ofKind.filter((c) => c.parentId === root.id) : [];
   const quick = frequent.map((id) => ofKind.find((c) => c.id === id)).filter((c): c is Category => !!c).slice(0, 6);
   return (
     <View style={{ gap: space.sm }}>
@@ -69,15 +73,28 @@ export function CategoryPicker({
         title="Elige la categoría"
         placeholder="Elegir categoría…"
         clearLabel="Sin categoría"
-        value={value}
-        onChange={(id) => {
-          onChange(id);
-        }}
-        options={roots.flatMap((c) => [
-          { id: c.id, label: c.name, icon: c.icon },
-          ...ofKind.filter((x) => x.parentId === c.id).map((x) => ({ id: x.id, label: x.name, icon: x.icon, indent: true })),
-        ])}
+        value={root?.id ?? null}
+        onChange={(id) => onChange(id)}
+        options={roots.map((c) => {
+          const n = ofKind.filter((x) => x.parentId === c.id).length;
+          return { id: c.id, label: c.name, icon: c.icon, ...(n > 0 ? { subtitle: `${n} ${n === 1 ? 'subcategoría' : 'subcategorías'}` } : {}) };
+        })}
       />
+      {/* Its subcategories, right below: visible as soon as the category has any. */}
+      {root && children.length > 0 ? (
+        <View style={{ gap: 6 }}>
+          <Text variant="caption" tone="muted">Subcategoría de {root.name}</Text>
+          <Select
+            label={`Subcategoría de ${root.name}`}
+            title={`Subcategorías de ${root.name}`}
+            placeholder="Elegir subcategoría (opcional)…"
+            clearLabel={`Solo ${root.name}`}
+            value={selected && selected.parentId === root.id ? selected.id : null}
+            onChange={(id) => onChange(id ?? root.id)}
+            options={children.map((c) => ({ id: c.id, label: c.name, icon: c.icon }))}
+          />
+        </View>
+      ) : null}
     </View>
   );
 }

@@ -5,8 +5,8 @@ import { Sheet } from './feedback';
 import { Button, Text } from './primitives';
 import { radius, space, usePalette } from './theme';
 
-export interface SelectOption {
-  readonly id: string;
+export interface SelectOption<T extends string = string> {
+  readonly id: T;
   readonly label: string;
   readonly subtitle?: string;
   readonly icon?: string;
@@ -59,7 +59,7 @@ function OptionRow({ option, selected, multi, onPress }: { option: SelectOption;
  * A field with several options, as a list: it shows the chosen one and, on tap, opens the full list to pick from
  * (instead of laying every option out as chips). `clearLabel` adds an option that leaves it empty.
  */
-export function Select({
+export function Select<T extends string = string>({
   options,
   value,
   onChange,
@@ -69,9 +69,9 @@ export function Select({
   clearLabel,
   disabled,
 }: {
-  options: readonly SelectOption[];
-  value: string | null;
-  onChange: (id: string | null) => void;
+  options: readonly SelectOption<T>[];
+  value: T | null;
+  onChange: (id: T | null) => void;
   label: string;
   placeholder?: string;
   title?: string;
@@ -80,7 +80,7 @@ export function Select({
 }) {
   const [open, setOpen] = useState(false);
   const chosen = options.find((o) => o.id === value);
-  const pick = (id: string | null) => {
+  const pick = (id: T | null) => {
     setOpen(false);
     onChange(id);
   };
@@ -98,7 +98,7 @@ export function Select({
 }
 
 /** Like `Select`, choosing several: the list stays open while ticking and closes with «Listo». */
-export function MultiSelect({
+export function MultiSelect<T extends string = string>({
   options,
   value,
   onChange,
@@ -106,9 +106,9 @@ export function MultiSelect({
   placeholder = 'Todas',
   title,
 }: {
-  options: readonly SelectOption[];
-  value: readonly string[];
-  onChange: (ids: string[]) => void;
+  options: readonly SelectOption<T>[];
+  value: readonly T[];
+  onChange: (ids: T[]) => void;
   label: string;
   placeholder?: string;
   title?: string;

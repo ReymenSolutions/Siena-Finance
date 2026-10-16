@@ -1,3 +1,4 @@
+import { Select } from '../ui/select';
 import type { WatchItem, WatchStudy } from '@siena/domain';
 import { CAP_TIER_LABELS, CAP_TIERS, EMPTY_STUDY, STUDY_CRITERIA, studyProgress } from '@siena/domain';
 import { useState } from 'react';
@@ -5,7 +6,7 @@ import { Pressable, View } from 'react-native';
 import { errorMessage } from '../data/errors';
 import type { useReady } from '../data/session';
 import { hapticSuccess, useToast } from '../ui/feedback';
-import { Banner, Button, Card, Chip, ChipGroup, Field, Input, Text } from '../ui/primitives';
+import { Banner, Button, Card, Field, Input, Text } from '../ui/primitives';
 import { space } from '../ui/theme';
 
 /** «Estudio de la empresa»: the six points to check before buying one stock, each with why it matters. */
@@ -41,9 +42,7 @@ export function StockStudy({ item, session }: { item: WatchItem; session: Return
         <Field key={c.key} label={c.label}>
           <Text variant="caption" tone="muted">{c.question}</Text>
           {c.key === 'capTier' ? (
-            <ChipGroup>
-              {CAP_TIERS.map((t) => <Chip key={t} label={CAP_TIER_LABELS[t]} selected={study.capTier === t} onPress={() => set('capTier', study.capTier === t ? '' : t)} />)}
-            </ChipGroup>
+            <Select label="Capitalización" placeholder="Elegir…" clearLabel="Sin definir" value={study.capTier || null} onChange={(v) => set('capTier', v ?? '')} options={CAP_TIERS.map((t) => ({ id: t, label: CAP_TIER_LABELS[t] }))} />
           ) : (
             <Input value={study[c.key]} onChangeText={(t) => set(c.key, t)} accessibilityLabel={c.label} maxLength={c.key === 'country' || c.key === 'sector' ? 60 : 300} />
           )}
