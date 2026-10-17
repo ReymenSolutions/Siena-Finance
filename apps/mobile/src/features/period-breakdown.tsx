@@ -27,6 +27,7 @@ export function PeriodBreakdownSheet({
   lookups,
   rangeLabel,
   hideNames,
+  title,
 }: {
   kind: BreakdownKind | null;
   onClose: () => void;
@@ -36,10 +37,12 @@ export function PeriodBreakdownSheet({
   lookups: Lookups;
   rangeLabel: string;
   hideNames: boolean;
+  /** Overrides the default «Ingresos / Gastos del periodo». */
+  title?: string;
 }) {
   const income = kind === 'income';
   return (
-    <Sheet visible={kind !== null} onClose={onClose} title={income ? 'Ingresos del periodo' : 'Gastos del periodo'}>
+    <Sheet visible={kind !== null} onClose={onClose} title={title ?? (income ? 'Ingresos del periodo' : 'Gastos del periodo')}>
       <Text variant="caption" tone="muted">{rangeLabel}</Text>
       <Amount minor={income ? totalMinor : -totalMinor} currency={currency} variant="title" signed />
       {movements.length === 0 ? <Text tone="muted">No hay movimientos en este periodo.</Text> : null}
@@ -64,7 +67,7 @@ export function PeriodBreakdownSheet({
           </View>
         );
       })}
-      <Text variant="caption" tone="faint">Incluye los movimientos que suman la cifra de la tarjeta{income ? '' : ', los reembolsos y los pagos a créditos'}.</Text>
+      <Text variant="caption" tone="faint">{title ? 'Son los gastos que cuenta este presupuesto en su periodo; los reembolsos restan.' : `Incluye los movimientos que suman la cifra de la tarjeta${income ? '' : ', los reembolsos y los pagos a créditos'}.`}</Text>
     </Sheet>
   );
 }

@@ -2,7 +2,7 @@ import type { BudgetUsage, InvestmentTransaction, Transaction } from '@siena/dom
 import { BUDGET_PERIOD_LABELS } from '@siena/domain';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { formatDay, formatPercent, formatPrice, formatQuantity, formatShortDate } from '../data/format';
 import { useAuthorName } from './authors';
 import { useSession } from '../data/session';
@@ -148,7 +148,7 @@ export function InvestmentRow({ tx, lookups, today, onPress }: { tx: InvestmentT
   );
 }
 
-export function BudgetCard({ usage, baseCurrency, compact }: { usage: BudgetUsage; baseCurrency: string; compact?: boolean }) {
+export function BudgetCard({ usage, baseCurrency, compact, onBreakdown }: { usage: BudgetUsage; baseCurrency: string; compact?: boolean; onBreakdown?: () => void }) {
   const over = usage.remainingMinor < 0n;
   const tone = over ? 'negative' : usage.usedRatio >= 0.9 ? 'warning' : 'accent';
   return (
@@ -176,6 +176,11 @@ export function BudgetCard({ usage, baseCurrency, compact }: { usage: BudgetUsag
             {over ? 'Excedido por ' : 'Disponible '}
             <Amount minor={over ? -usage.remainingMinor : usage.remainingMinor} currency={baseCurrency} variant="caption" tone={over ? 'negative' : 'muted'} />
           </Text>
+          {onBreakdown ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={`Ver el desglose de ${usage.budget.name}`} onPress={onBreakdown} hitSlop={8}>
+              <Text variant="caption" tone="accent">Ver desglose ›</Text>
+            </Pressable>
+          ) : null}
           {usage.projectedOverrunOn ? (
             <Text variant="caption" tone="warning">
               Manteniendo tu ritmo actual, podrías superar este presupuesto aproximadamente el {formatShortDate(usage.projectedOverrunOn)}.

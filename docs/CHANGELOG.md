@@ -6,6 +6,9 @@ Despliegue (siempre): `cd /opt/siena && ./deploy/siena/update.sh`, y cerrar y vo
 
 ## 2026-10-17
 
+### Presupuesto: «Ver desglose»
+Cada presupuesto (activos y finalizados) tiene «Ver desglose ›»: abre la lista de gastos que cuenta en su periodo, del más reciente al más antiguo, con fecha, comercio, cuenta y categoría; los reembolsos restan. `budgetMovements` (dominio) usa la misma regla que «Gastado», así que la lista siempre suma esa cifra. Reutiliza `PeriodBreakdownSheet`. Prueba: `apps/mobile/e2e/budget-lifecycle.mjs`.
+
 ### Comprar y vender acciones: listas en lugar de chips
 En `features/trade-form.tsx` los chips de «Mis activos», «Coincidencias» (resultados de búsqueda del ticker) y «Tipo de activo» (Acción / ETF) pasan a `Select`; el campo de ticker sigue igual.
 

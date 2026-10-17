@@ -1,11 +1,14 @@
 import type { BudgetCategorySpend, BudgetUsage, Category } from '@siena/domain';
-import { budgetSpendingByCategory } from '@siena/domain';
+import { budgetMovements, budgetSpendingByCategory } from '@siena/domain';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { formatDayMonth } from '../../data/format';
 import { useData, useReady } from '../../data/session';
 import { today } from '../../features/lookups';
 import { BudgetCard } from '../../features/rows';
+import { buildLookups } from '../../features/lookups';
+import { PeriodBreakdownSheet } from '../../features/period-breakdown';
+import { formatShortDate } from '../../data/format';
 import { BarList } from '../../ui/charts';
 import { Button, Card, Chip, ChipGroup, EmptyState, Loading, Screen, SectionTitle, Text } from '../../ui/primitives';
 import { usePalette } from '../../ui/theme';
@@ -17,12 +20,17 @@ const TOP = 6;
 export default function Budgets() {
   const session = useReady();
   const day = today();
+  const [detail, setDetail] = useState<BudgetUsage | null>(null);
   const { data } = useData(async (s) => {
     const snapshot = await s.services.finance.snapshot(s.ctx);
     const usages = s.services.finance.budgetUsages(snapshot, day);
     return {
       usages,
       closed: s.services.finance.closedBudgetUsages(snapshot, day),
+      lookups: buildLookups(snapshot),
+      moves: new Map(
+        [...usages, ...s.services.finance.closedBudgetUsages(snapshot, day)].map((u) => [u.budget.id as string, budgetMovements(u.budget, snapshot.transactions, snapshot.categories, day, snapshot.fx)]),
+      ),
       categories: snapshot.categories,
       breakdown: new Map(usages.map((u) => [u.budget.id as string, budgetSpendingByCategory(u.budget, snapshot.transactions, snapshot.categories, day, snapshot.fx)])),
     };
@@ -43,7 +51,7 @@ export default function Budgets() {
       ) : (
         <>
           {data.usages.map((u) => (
-            <BudgetCard key={u.budget.id} usage={u} baseCurrency={session.workspace.baseCurrency} />
+            <BudgetCard key={u.budget.id} usage={u} baseCurrency={session.workspace.baseCurrency} onBreakdown={() => setDetail(u)} />
           ))}
           <WhereItGoes usages={data.usages} breakdown={data.breakdown} categories={data.categories} base={session.workspace.baseCurrency} />
           <Button kind="secondary" icon="spark" label="Recomendar presupuesto" onPress={() => router.push('/budget/recommend' as never)} />
@@ -56,9 +64,22 @@ export default function Budgets() {
         <>
           <SectionTitle title="Finalizados" />
           {data.closed.map((u) => (
-            <BudgetCard key={u.budget.id} usage={u} baseCurrency={session.workspace.baseCurrency} />
+            <BudgetCard key={u.budget.id} usage={u} baseCurrency={session.workspace.baseCurrency} onBreakdown={() => setDetail(u)} />
           ))}
         </>
+      ) : null}
+      {data && detail ? (
+        <PeriodBreakdownSheet
+          kind="expense"
+          title={`Desglose · ${detail.budget.name}`}
+          onClose={() => setDetail(null)}
+          movements={data.moves.get(detail.budget.id) ?? []}
+          totalMinor={detail.spentMinor}
+          currency={session.workspace.baseCurrency}
+          lookups={data.lookups}
+          rangeLabel={`${formatShortDate(detail.range.start)} – ${formatShortDate(detail.range.end)}`}
+          hideNames={session.prefs.privacy === 'full'}
+        />
       ) : null}
     </Screen>
   );

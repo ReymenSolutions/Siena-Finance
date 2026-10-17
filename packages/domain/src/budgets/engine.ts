@@ -99,6 +99,16 @@ function countedMovements(
 }
 
 /**
+ * The movements a budget counts in its current period (expenses and refunds), newest first: what its «gastado»
+ * adds up, so the breakdown always matches the figure.
+ */
+export function budgetMovements(budget: Budget, transactions: readonly Transaction[], categories: readonly Category[], today: LocalDate, fx?: FxTable): Transaction[] {
+  return countedMovements(budget, transactions, categories, today, fx)
+    .counted.map((c) => c.tx)
+    .sort((a, b) => b.occurredOn.localeCompare(a.occurredOn) || b.occurredAt.localeCompare(a.occurredAt));
+}
+
+/**
  * What takes the budget: spending per category in the current period, largest
  * first. A global budget groups by top-level category (Comida, Transporte…);
  * a budget for some categories goes one level down (Restaurantes,

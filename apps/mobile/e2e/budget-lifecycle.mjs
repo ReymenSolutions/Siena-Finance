@@ -19,6 +19,10 @@ export default async function ({ page, shot, base }) {
   await go('/budget'); await wait(2500);
   await expectText('Del ', 'rango visible en la tarjeta');
   await shot('bl2-activo');
+  await page.getByLabel('Ver el desglose de Global').first().click(); await wait(800);
+  await expectText('Desglose · Global', 'el desglose del presupuesto');
+  await shot('bl2b-desglose');
+  await page.keyboard.press('Escape'); await page.getByRole('button', { name: 'Cerrar' }).first().click().catch(() => undefined); await wait(500);
   await page.getByLabel('Presupuesto Global').first().click();
   await wait(1200);
   await click('Finalizar presupuesto');
