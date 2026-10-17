@@ -3,7 +3,7 @@ import type { AccessContext } from '../access/access-context';
 import { requireScope } from '../access/access-context';
 import type { BudgetUsage } from '../budgets/engine';
 import { adjustedBudget } from '../budgets/contingency';
-import { calculateBudgetUsage } from '../budgets/engine';
+import { budgetEnded, calculateBudgetUsage } from '../budgets/engine';
 import type { Budget } from '../budgets/model';
 import type { PortfolioSummary, PositionState } from '../investments/engine';
 import { currentPrice, monthlyContributions, replayPositions, summarizePortfolio, valuePosition } from '../investments/engine';
@@ -163,13 +163,13 @@ export class FinanceService {
 
   budgetUsages(s: WorkspaceSnapshot, today: LocalDate): BudgetUsage[] {
     // Active «plan de imprevistos» trim the budget for the periods they cover.
-    return s.budgets.filter((b) => b.closedOn === null).map((b) => calculateBudgetUsage(adjustedBudget(b, s.settings?.contingencyPlans, today), s.transactions, s.categories, today, s.fx));
+    return s.budgets.filter((b) => b.closedOn === null && !budgetEnded(b, today)).map((b) => calculateBudgetUsage(adjustedBudget(b, s.settings?.contingencyPlans, today), s.transactions, s.categories, today, s.fx));
   }
 
   /** Finished budgets with what was spent in them (their range ends the day they were finished), newest first. */
   closedBudgetUsages(s: WorkspaceSnapshot, today: LocalDate): BudgetUsage[] {
     return s.budgets
-      .filter((b) => b.closedOn !== null)
+      .filter((b) => b.closedOn !== null || budgetEnded(b, today))
       .map((b) => calculateBudgetUsage(b, s.transactions, s.categories, today, s.fx))
       .sort((a, b) => b.range.end.localeCompare(a.range.end));
   }

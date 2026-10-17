@@ -7,7 +7,12 @@ import { ratio } from '../shared/decimal';
 import type { CategoryId } from '../shared/ids';
 import type { Budget } from './model';
 
-/** The period the budget counts: its calendar period, trimmed to the day it started and to the day it was finished. */
+/** Whether the budget starts a new period by itself when one ends (see `Budget.recurring`). */
+export function isRecurring(budget: Budget): boolean {
+  return budget.recurring ?? budget.period !== 'CUSTOM';
+}
+
+/** The period the budget counts: its calendar period or custom range (repeated if recurring), trimmed to the day it started and to the day it was finished. */
 export function budgetRange(budget: Budget, today: LocalDate): DateRange {
   const range = periodRange(budget, budget.closedOn ?? today);
   return {
@@ -16,18 +21,33 @@ export function budgetRange(budget: Budget, today: LocalDate): DateRange {
   };
 }
 
+/** A budget that does not repeat and whose only period is over: it is history, not an active budget. */
+export function budgetEnded(budget: Budget, today: LocalDate): boolean {
+  return budget.closedOn === null && !isRecurring(budget) && periodRange(budget, today).end < today;
+}
+
 function periodRange(budget: Budget, today: LocalDate): DateRange {
+  const recurring = isRecurring(budget);
+  if (budget.period === 'CUSTOM') {
+    const start = budget.customStart ?? today;
+    const end = budget.customEnd && budget.customEnd >= start ? budget.customEnd : start;
+    if (!recurring || today <= end) return { start, end };
+    // The same length again and again: the cycle that contains `today`.
+    const length = diffDays(start, end) + 1;
+    const first = addDays(start, Math.floor(diffDays(start, today) / length) * length);
+    return { start: first, end: addDays(first, length - 1) };
+  }
+  // Not repeating: only the period it started in (its start day, else the day it was created).
+  const day = recurring ? today : budget.startsOn ?? (budget.createdAt.slice(0, 10) as LocalDate);
   switch (budget.period) {
     case 'WEEKLY':
-      return { start: startOfWeek(today), end: endOfWeek(today) };
+      return { start: startOfWeek(day), end: endOfWeek(day) };
     case 'BIWEEKLY':
-      return fortnightRange(today);
-    case 'MONTHLY':
-      return monthRange(today);
+      return fortnightRange(day);
     case 'QUARTERLY':
-      return quarterRange(today);
-    case 'CUSTOM':
-      return { start: budget.customStart ?? today, end: budget.customEnd ?? today };
+      return quarterRange(day);
+    default:
+      return monthRange(day);
   }
 }
 

@@ -185,6 +185,7 @@ const BUDGETS = spec<Budget>('budgets', [
   ['customEnd', 'custom_end', 'text'],
   ['startsOn', 'starts_on', 'text'],
   ['closedOn', 'closed_on', 'text'],
+  ['recurring', 'recurring', 'bool'],
   ['alertThresholds', 'alert_thresholds', 'json'],
 ]);
 const RULES = spec<RecurringRule>('recurring_rules', [

@@ -13,6 +13,7 @@ export default async function ({ page, shot, base }) {
   await page.getByLabel('Monto').first().fill('8000');
   await page.getByText('Global', { exact: true }).first().click(); await wait(700);
   await expectText('Desde hoy', 'opción de inicio');
+  await expectText('Convertir en recurrente', 'el interruptor de recurrente');
   await shot('bl1-form');
   await click('Guardar', { exact: true, wait: 2500 });
   await expectText('Presupuesto creado', 'se guardó');

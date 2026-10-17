@@ -711,6 +711,14 @@ ALTER TABLE recurring_rules ADD COLUMN installment_months INTEGER;
 ALTER TABLE shortcut_integrations ADD COLUMN auto_register INTEGER NOT NULL DEFAULT 0 CHECK (auto_register IN (0, 1));
 `,
   },
+  {
+    version: 26,
+    name: 'budget-recurring',
+    sql: `
+-- «Convertir en recurrente»: the budget repeats by itself (null: saved before this, calendar periods repeat and custom ranges do not).
+ALTER TABLE budgets ADD COLUMN recurring INTEGER;
+`,
+  },
 ];
 
 export function migrate(db: SqlDriver, migrations: readonly Migration[] = MIGRATIONS): number[] {

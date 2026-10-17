@@ -178,6 +178,7 @@ const budgetSchema = z.object({
   customEnd: localDate.nullable(),
   startsOn: localDate.nullable().default(null),
   closedOn: localDate.nullable().default(null),
+  recurring: z.boolean().nullable().default(null),
   alertThresholds: z.array(z.number().int().min(1).max(200)),
 });
 const ruleSchema = z.object({

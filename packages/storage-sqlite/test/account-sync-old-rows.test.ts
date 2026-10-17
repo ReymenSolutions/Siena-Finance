@@ -27,7 +27,7 @@ describe('descarga de la cuenta con filas guardadas por versiones anteriores', (
       if (r.table === 'recurringRules') delete row.autoPost;
       if (r.table === 'shortcutIntegrations') delete row.autoRegister;
       if (r.table === 'recurringRules') delete row.installmentMonths;
-      if (r.table === 'budgets') for (const k of ['startsOn', 'closedOn']) delete row[k];
+      if (r.table === 'budgets') for (const k of ['startsOn', 'closedOn', 'recurring']) delete row[k];
       return { ...r, row };
     });
     const target = await env();
@@ -37,7 +37,7 @@ describe('descarga de la cuenta con filas guardadas por versiones anteriores', (
     expect(accounts.find((a) => a.name === 'Nómina')).toMatchObject({ lendPeriodsCharged: 0, goalAccountIds: [], interestVat: false });
     expect((await target.services.shortcutIntegrations.list(target.ctx))[0]).toMatchObject({ autoRegister: false });
     expect((await target.services.recurring.listRules(target.ctx))[0]).toMatchObject({ installmentMonths: null });
-    expect((await target.services.budgets.listBudgets(target.ctx))[0]).toMatchObject({ startsOn: null, closedOn: null });
+    expect((await target.services.budgets.listBudgets(target.ctx))[0]).toMatchObject({ startsOn: null, closedOn: null, recurring: null });
     expect((await target.services.settings.getSettings(target.ctx)).watchlist).toEqual([]);
   });
 });

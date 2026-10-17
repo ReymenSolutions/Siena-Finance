@@ -1,5 +1,5 @@
 import type { Budget, BudgetPeriod } from '@siena/domain';
-import { BUDGET_PERIOD_LABELS, BUDGET_PERIODS, formatMinor } from '@siena/domain';
+import { addDays, BUDGET_PERIOD_LABELS, BUDGET_PERIODS, diffDays, formatMinor, isRecurring } from '@siena/domain';
 import { goBack } from './navigation';
 import { useState } from 'react';
 import { errorMessage } from '../data/errors';
@@ -9,7 +9,9 @@ import { DatePicker } from './pickers';
 import { ConfirmSheet, hapticSuccess, useToast } from '../ui/feedback';
 import { MoneyInput } from '../ui/money';
 import { MultiSelect, Select } from '../ui/select';
-import { Banner, Button, Chip, ChipGroup, Field, Input, Loading, Screen, Segmented } from '../ui/primitives';
+import { View } from 'react-native';
+import { Banner, Button, Chip, ChipGroup, Field, Input, Loading, Row, Screen, Segmented, Text, Toggle } from '../ui/primitives';
+import { space } from '../ui/theme';
 
 const THRESHOLDS = [50, 75, 90, 100];
 
@@ -22,8 +24,10 @@ export function BudgetForm({ existing }: { existing?: Budget }) {
   const [selected, setSelected] = useState<string[]>([...(existing?.categoryIds ?? [])]);
   const [amount, setAmount] = useState(existing ? formatMinor(existing.amountMinor, session.workspace.baseCurrency) : '');
   const [period, setPeriod] = useState<BudgetPeriod>(existing?.period ?? 'MONTHLY');
-  const [start, setStart] = useState(existing?.customStart ?? '');
-  const [end, setEnd] = useState(existing?.customEnd ?? '');
+  const [start, setStart] = useState(existing?.customStart ?? today());
+  const [end, setEnd] = useState(existing?.customEnd ?? addDays(today(), 14));
+  // «Convertir en recurrente»: on for a new budget, so it does not have to be created again every period.
+  const [recurring, setRecurring] = useState(existing ? isRecurring(existing) : true);
   // A new budget starts at zero today; «inicio del periodo» counts what was already spent in the period.
   const [startMode, setStartMode] = useState<'today' | 'period' | 'date'>(existing ? (existing.startsOn ? 'date' : 'period') : 'today');
   const [startDate, setStartDate] = useState(existing?.startsOn ?? today());
@@ -48,6 +52,7 @@ export function BudgetForm({ existing }: { existing?: Budget }) {
       period,
       customStart: period === 'CUSTOM' ? start : null,
       customEnd: period === 'CUSTOM' ? end : null,
+      recurring,
       startsOn: period === 'CUSTOM' ? null : startMode === 'today' ? today() : startMode === 'date' ? startDate : null,
       alertThresholds: alerts,
     };
@@ -79,8 +84,8 @@ export function BudgetForm({ existing }: { existing?: Budget }) {
       </Field>
       {period === 'CUSTOM' ? (
         <>
-          <Field label="Inicio (AAAA-MM-DD)"><Input value={start} onChangeText={setStart} placeholder="2026-12-01" /></Field>
-          <Field label="Fin (AAAA-MM-DD)"><Input value={end} onChangeText={setEnd} placeholder="2026-12-31" /></Field>
+          <Field label="Desde"><DatePicker value={start} onChange={setStart} today={today()} /></Field>
+          <Field label="Hasta" hint={end >= start ? `${diffDays(start, end) + 1} días` : 'Debe ser después del inicio'}><DatePicker value={end} onChange={setEnd} today={today()} /></Field>
         </>
       ) : null}
       {period !== 'CUSTOM' ? (
@@ -93,6 +98,19 @@ export function BudgetForm({ existing }: { existing?: Budget }) {
           {startMode === 'date' ? <DatePicker value={startDate} onChange={setStartDate} today={today()} /> : null}
         </Field>
       ) : null}
+      <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }} gap={space.md}>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text>Convertir en recurrente</Text>
+          <Text variant="caption" tone="muted">
+            {recurring
+              ? period === 'CUSTOM'
+                ? 'Se repite solo con la misma duración, uno tras otro (por ejemplo, de quincena a quincena). No tienes que crearlo otra vez.'
+                : `Se renueva solo cada ${period === 'MONTHLY' ? 'mes' : period === 'BIWEEKLY' ? 'quincena' : period === 'WEEKLY' ? 'semana' : 'trimestre'}, con el mismo monto. No tienes que crearlo otra vez.`
+              : 'Solo cuenta este periodo; al terminar pasa a «Finalizados».'}
+          </Text>
+        </View>
+        <Toggle value={recurring} onValueChange={setRecurring} accessibilityLabel="Convertir en recurrente" />
+      </Row>
       {existing?.closedOn ? <Banner tone="muted">Presupuesto finalizado el {existing.closedOn}. Queda en el historial.</Banner> : null}
       <Field label="Nombre" hint={autoName ? `Si lo dejas vacío: ${autoName}` : undefined}>
         <Input value={name} onChangeText={setName} placeholder="Restaurantes" />

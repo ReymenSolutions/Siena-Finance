@@ -1,23 +1,25 @@
-import type { BudgetPlanPrefs, BudgetRecommendation } from '@siena/domain';
+import type { BudgetPlanPrefs, BudgetRecommendation, LocalDate } from '@siena/domain';
 import { MultiSelect } from '../../ui/select';
-import { DEFAULT_BUDGET_PLAN, formatMinor, recommendBudget } from '@siena/domain';
+import { addDays, DEFAULT_BUDGET_PLAN, diffDays, formatMinor, recommendBudget } from '@siena/domain';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { errorMessage } from '../../data/errors';
 import { useData, useReady } from '../../data/session';
 import { today } from '../../features/lookups';
+import { DatePicker } from '../../features/pickers';
 import { hapticSuccess, useToast } from '../../ui/feedback';
 import { Amount } from '../../ui/money';
 import { Banner, Button, Card, Chip, ChipGroup, Divider, Input, Loading, Row, Screen, SectionTitle, Segmented, Text, Toggle } from '../../ui/primitives';
 import { space, usePalette } from '../../ui/theme';
 
 const SAVINGS_PRESETS = [0, 5, 10, 15, 20];
-type Period = 'WEEKLY' | 'BIWEEKLY' | 'MONTHLY';
+type Period = 'WEEKLY' | 'BIWEEKLY' | 'MONTHLY' | 'CUSTOM';
 const PERIODS: { value: Period; label: string }[] = [
   { value: 'WEEKLY', label: 'Semanal' },
   { value: 'BIWEEKLY', label: 'Quincenal' },
   { value: 'MONTHLY', label: 'Mensual' },
+  { value: 'CUSTOM', label: 'Personalizado' },
 ];
 const KIND_LABEL = { LOAN: 'Crédito', SUBSCRIPTION: 'Suscripción', RECURRING: 'Recurrente', GOAL: 'Meta de ahorro' } as const;
 
@@ -39,6 +41,10 @@ export default function RecommendBudget() {
   const plan = edited ?? data?.plan ?? null;
   const [customPct, setCustomPct] = useState('');
   const [pickedPeriod, setPeriod] = useState<Period | null>(null);
+  // «Convertir en recurrente»: the budgets renew by themselves; a custom range repeats with the same length.
+  const [recurring, setRecurring] = useState(true);
+  const [from, setFrom] = useState<LocalDate>(today());
+  const [until, setUntil] = useState<LocalDate>(addDays(today(), 14));
   const [perCategory, setPerCategory] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,18 +68,20 @@ export default function RecommendBudget() {
   const toggle = (key: string, on: boolean) => change({ excluded: on ? plan.excluded.filter((k) => k !== key) : [...plan.excluded, key] });
   const pct = plan.savingsBps / 100;
 
-  const amountFor = (monthly: bigint) => (period === 'MONTHLY' ? monthly : period === 'BIWEEKLY' ? monthly / 2n : (monthly * 12n) / 52n);
+  const customDays = BigInt(Math.max(1, diffDays(from, until) + 1));
+  const amountFor = (monthly: bigint) => (period === 'MONTHLY' ? monthly : period === 'BIWEEKLY' ? monthly / 2n : period === 'CUSTOM' ? (monthly * customDays) / 30n : (monthly * 12n) / 52n);
+  const periodFields = { period, recurring, ...(period === 'CUSTOM' ? { customStart: from, customEnd: until } : {}) };
   const create = async () => {
     setBusy(true);
     setError(null);
     try {
       const label = PERIODS.find((x) => x.value === period)!.label.toLowerCase();
-      await session.services.budgets.createBudget(session.ctx, { name: `Gasto ${label}`, scope: 'GLOBAL', amount: formatMinor(amountFor(r.freeMinor), base), period });
+      await session.services.budgets.createBudget(session.ctx, { name: `Gasto ${label}`, scope: 'GLOBAL', amount: formatMinor(amountFor(r.freeMinor), base), ...periodFields });
       let made = 1;
       if (perCategory) {
         for (const c of r.categories) {
           if (!c.categoryId || c.suggestedMinor <= 0n) continue;
-          await session.services.budgets.createBudget(session.ctx, { name: catName(c.categoryId), scope: 'CATEGORIES', categoryIds: [c.categoryId], amount: formatMinor(amountFor(c.suggestedMinor), base), period });
+          await session.services.budgets.createBudget(session.ctx, { name: catName(c.categoryId), scope: 'CATEGORIES', categoryIds: [c.categoryId], amount: formatMinor(amountFor(c.suggestedMinor), base), ...periodFields });
           made++;
         }
       }
@@ -255,6 +263,18 @@ export default function RecommendBudget() {
         <ChipGroup>
           {PERIODS.map((x) => <Chip key={x.value} label={`${x.label}${x.value === r.suggestedPeriod ? ' (sugerido)' : ''}`} selected={period === x.value} onPress={() => setPeriod(x.value)} />)}
         </ChipGroup>
+        {period === 'CUSTOM' ? (
+          <>
+            <Text variant="caption" tone="muted">Desde</Text>
+            <DatePicker value={from} onChange={setFrom} today={today()} />
+            <Text variant="caption" tone="muted">Hasta ({Math.max(1, diffDays(from, until) + 1)} días)</Text>
+            <DatePicker value={until} onChange={setUntil} today={today()} />
+          </>
+        ) : null}
+        <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+          <Text variant="caption" tone="muted" style={{ flex: 1 }}>Convertir en recurrente: se renuevan solos cada periodo, sin crearlos otra vez</Text>
+          <Toggle value={recurring} onValueChange={setRecurring} accessibilityLabel="Convertir en recurrente" />
+        </Row>
         <Row style={{ justifyContent: 'space-between' }}>
           <Text variant="caption" tone="muted" style={{ flex: 1 }}>También uno por categoría</Text>
           <Toggle value={perCategory} disabled={r.categories.length === 0} onValueChange={setPerCategory} accessibilityLabel="Crear también presupuestos por categoría" />

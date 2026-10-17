@@ -51,4 +51,31 @@ describe('presupuesto: inicio y finalizar', () => {
     expect((await e.services.budgets.finishBudget(e.ctx, budget.id)).closedOn).toBe('2026-10-16');
     expect(await e.services.budgets.listBudgets(e.ctx)).toHaveLength(1);
   });
+
+  it('a custom range repeats with the same length when it is recurring; a non-recurring one ends and becomes history', async () => {
+    const e = await env(); // today: 2026-10-16
+    // Payday to payday: 14–28 Oct, 15 days. Recurring by default.
+    const rec = await e.services.budgets.createBudget(e.ctx, { name: 'Quincena', scope: 'GLOBAL', amount: '4000', period: 'CUSTOM', customStart: '2026-09-14', customEnd: '2026-09-28' });
+    expect(rec.recurring).toBe(true);
+    const ranges = async (day: string) => e.services.finance.budgetUsages(await e.services.finance.snapshot(e.ctx), day as never)[0]!.range;
+    expect(await ranges('2026-09-20')).toEqual({ start: '2026-09-14', end: '2026-09-28' });
+    expect(await ranges('2026-10-01')).toEqual({ start: '2026-09-29', end: '2026-10-13' });
+    expect(await ranges('2026-10-16')).toEqual({ start: '2026-10-14', end: '2026-10-28' });
+    await e.services.budgets.updateBudget(e.ctx, rec.id, { name: 'Quincena', scope: 'GLOBAL', amount: '4000', period: 'CUSTOM', customStart: '2026-09-14', customEnd: '2026-09-28', recurring: false });
+    let snap = await e.services.finance.snapshot(e.ctx);
+    expect(e.services.finance.budgetUsages(snap, '2026-10-16')).toHaveLength(0); // its only period is over
+    expect(e.services.finance.closedBudgetUsages(snap, '2026-10-16')[0]!.range).toEqual({ start: '2026-09-14', end: '2026-09-28' });
+    // An edit that does not mention it keeps it.
+    await e.services.budgets.updateBudget(e.ctx, rec.id, { name: 'Quincena', scope: 'GLOBAL', amount: '4500', period: 'CUSTOM', customStart: '2026-09-14', customEnd: '2026-09-28' });
+    expect((await e.services.budgets.listBudgets(e.ctx))[0]!.recurring).toBe(false);
+    // Calendar periods: monthly repeats; switched off it stays in its month.
+    const month = await e.services.budgets.createBudget(e.ctx, { name: 'Mes', scope: 'GLOBAL', amount: '8000', period: 'MONTHLY' });
+    snap = await e.services.finance.snapshot(e.ctx);
+    expect(e.services.finance.budgetUsages(snap, '2026-11-10').some((u) => u.budget.id === month.id)).toBe(true);
+    await e.services.budgets.updateBudget(e.ctx, month.id, { name: 'Mes', scope: 'GLOBAL', amount: '8000', period: 'MONTHLY', recurring: false });
+    snap = await e.services.finance.snapshot(e.ctx);
+    expect(e.services.finance.budgetUsages(snap, '2026-10-20').some((u) => u.budget.id === month.id)).toBe(true);
+    expect(e.services.finance.budgetUsages(snap, '2026-11-10').some((u) => u.budget.id === month.id)).toBe(false);
+    expect(e.services.finance.closedBudgetUsages(snap, '2026-11-10').find((u) => u.budget.id === month.id)!.range).toEqual({ start: '2026-10-01', end: '2026-10-31' });
+  });
 });

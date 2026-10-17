@@ -24,6 +24,7 @@ const budgetInput = z
     customStart: localDateField.optional().nullable(),
     customEnd: localDateField.optional().nullable(),
     startsOn: localDateField.optional().nullable(),
+    recurring: z.boolean().optional(),
     alertThresholds: z.array(z.number().int().min(1).max(200)).default([50, 75, 90, 100]),
   })
   .refine((b) => b.scope === 'GLOBAL' || b.categoryIds.length > 0, { message: 'Elige al menos una categoría', path: ['categoryIds'] })
@@ -49,6 +50,7 @@ export class BudgetService {
       workspaceId: ctx.workspaceId,
       createdBy: ctx.userId,
       closedOn: null,
+      recurring: true,
       ...fields,
       ...newSyncMetadata(this.deps.clock),
     };
@@ -131,6 +133,8 @@ export class BudgetService {
       customStart: data.period === 'CUSTOM' ? data.customStart ?? null : null,
       customEnd: data.period === 'CUSTOM' ? data.customEnd ?? null : null,
       startsOn: data.startsOn ?? null,
+      // Left out when not given, so an edit that does not mention it keeps what the budget had.
+      ...(data.recurring !== undefined ? { recurring: data.recurring } : {}),
       alertThresholds: [...new Set(data.alertThresholds)].sort((a, b) => a - b),
     };
   }

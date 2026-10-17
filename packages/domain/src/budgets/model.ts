@@ -30,6 +30,12 @@ export interface Budget extends SyncMetadata, WorkspaceOwned {
   readonly customEnd: LocalDate | null;
   /** The budget starts counting on this day (a new budget starts at zero, not at the start of the month); null: the period's start. */
   readonly startsOn: LocalDate | null;
+  /**
+   * Repeats by itself: a calendar period (month, fortnight…) every time, a custom range again and again with the same
+   * length (e.g. payday to payday). Off: it covers that one period only and, once it ends, moves to «Finalizados».
+   * Null: a budget saved before this existed (calendar periods repeat, a custom range does not).
+   */
+  readonly recurring: boolean | null;
   /** Finished on this day: it stops counting and alerting, and stays as history; null: active. */
   readonly closedOn: LocalDate | null;
   /** Percentages at which to alert, e.g. [50, 75, 90, 100] (spec §33). */

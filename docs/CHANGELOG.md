@@ -6,6 +6,9 @@ Despliegue (siempre): `cd /opt/siena && ./deploy/siena/update.sh`, y cerrar y vo
 
 ## 2026-10-17
 
+### Presupuestos: «Convertir en recurrente» (mensual, quincenal, personalizado)
+Nuevo interruptor en el presupuesto y en «Recomendar presupuesto» (encendido por omisión): el presupuesto se renueva solo, sin crearlo de nuevo. Mensual, quincenal, semanal y trimestral se renuevan por calendario con el mismo monto. **Personalizado** (ahora con «Desde» y «Hasta» como fechas, ya no se escriben a mano; en Recomendar el monto se prorratea por días) se repite con la misma duración, uno tras otro: p. ej. 14–28 oct, luego 29 oct–12 nov… (de quincena a quincena). Apagado, cuenta solo ese periodo y al terminar pasa a «Finalizados» (`budgetEnded`). Cada tarjeta muestra siempre su rango actual. Datos: `Budget.recurring` (nulo = guardado antes: los periodos de calendario se repiten y el personalizado no; SQLite v26, Postgres `0020`, respaldo y `WIRE_DEFAULTS` con nulo). Los presupuestos personalizados ya terminados dejan de salir como activos y pasan a «Finalizados». Límite: el ciclo personalizado es de duración fija en días (15 días no coincide siempre con el día de pago de meses de 30 o 31). Pruebas: `budget-lifecycle.test.ts`, `account-sync-old-rows.test.ts`, e2e `budget-lifecycle.mjs`.
+
 ### Presupuesto: «Ver desglose»
 Cada presupuesto (activos y finalizados) tiene «Ver desglose ›»: abre la lista de gastos que cuenta en su periodo, del más reciente al más antiguo, con fecha, comercio, cuenta y categoría; los reembolsos restan. `budgetMovements` (dominio) usa la misma regla que «Gastado», así que la lista siempre suma esa cifra. Reutiliza `PeriodBreakdownSheet`. Prueba: `apps/mobile/e2e/budget-lifecycle.mjs`.
 
