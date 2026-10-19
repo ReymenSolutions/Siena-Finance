@@ -6,6 +6,7 @@ import { adjustedBudget } from '../budgets/contingency';
 import { budgetEnded, calculateBudgetUsage } from '../budgets/engine';
 import type { Budget } from '../budgets/model';
 import type { PortfolioSummary, PositionState } from '../investments/engine';
+import { resolveInvestmentConflicts } from '../investments/conflicts';
 import { currentPrice, monthlyContributions, replayPositions, summarizePortfolio, valuePosition } from '../investments/engine';
 import type { Asset, InvestmentTransaction, PriceSnapshot } from '../investments/model';
 import type { LedgerServiceDeps } from '../ledger/deps';
@@ -38,6 +39,8 @@ export interface WorkspaceSnapshot {
   readonly tags: readonly Tag[];
   readonly transactions: readonly Transaction[];
   readonly investmentTransactions: readonly InvestmentTransaction[];
+  /** FIN-002: sales set aside because, with another device's, they would sell more than the position holds. */
+  readonly conflictedInvestmentTransactions: readonly InvestmentTransaction[];
   readonly assets: readonly Asset[];
   readonly snapshots: readonly PriceSnapshot[];
   readonly rules: readonly RecurringRule[];
@@ -99,20 +102,23 @@ export class FinanceService {
         repos.settings.get(),
         repos.merchantRules.list(),
       ]);
+    const conflicts = resolveInvestmentConflicts(investmentTransactions);
     return {
       fx,
       accounts: accounts.filter((a) => a.deletedAt === null),
       categories: categories.filter((c) => c.deletedAt === null),
       tags: tags.filter((t) => t.deletedAt === null),
       transactions,
-      investmentTransactions: investmentTransactions.filter((t) => t.deletedAt === null),
+      // FIN-002: sales set aside as «in conflict» count neither here nor in the positions (they are listed apart).
+      investmentTransactions: conflicts.effective,
+      conflictedInvestmentTransactions: conflicts.conflicted,
       assets: assets.filter((a) => a.deletedAt === null),
       snapshots: snapshots.filter((s) => s.deletedAt === null),
       rules: rules.filter((r) => r.deletedAt === null),
       merchantRules: merchantRules.filter((r) => r.deletedAt === null),
       budgets: budgets.filter((b) => b.deletedAt === null),
       settings,
-      positions: replayPositions(investmentTransactions),
+      positions: replayPositions(conflicts.effective),
     };
   }
 

@@ -1,6 +1,7 @@
 import { calculateAccountBalance } from '../../engine/balances';
 import { convertBetween, findRate } from '../../engine/fx';
 import type { FxTable } from '../../engine/fx';
+import { resolveInvestmentConflicts } from '../conflicts';
 import { currentPrice, replayPositions, valuePosition } from '../engine';
 import type { Asset, InvestmentTransaction, PriceSnapshot } from '../model';
 import type { Account, Transaction } from '../../ledger/model';
@@ -27,7 +28,8 @@ export function buildPortfolioReport(input: PortfolioInput): PortfolioReport {
   const { selection, at } = input; const selected = new Set(selection.accountIds); const ws = selection.workspaceId;
   const accounts = input.accounts.filter((a) => selected.has(a.id) && a.workspaceId === ws && a.deletedAt === null && a.archivedAt === null && a.type === 'BROKERAGE');
   if (accounts.length !== selected.size) throw new DomainError('FORBIDDEN', 'Selección BROKERAGE inválida');
-  const txs = input.investmentTransactions.filter((t) => t.workspaceId === ws && selected.has(t.accountId) && t.deletedAt === null && t.occurredAt <= at);
+  // FIN-002: sales set aside as conflicts count neither in cash nor in positions.
+  const txs = resolveInvestmentConflicts(input.investmentTransactions.filter((t) => t.workspaceId === ws && selected.has(t.accountId) && t.deletedAt === null && t.occurredAt <= at)).effective;
   const ordinary = input.transactions.filter((t) => t.workspaceId === ws && t.deletedAt === null && t.occurredAt <= at);
   for (const t of ordinary) if (selected.has(t.accountId) || t.destinationAccountId && selected.has(t.destinationAccountId)) {
     const source = input.accounts.find((a) => a.id === t.accountId && a.workspaceId === ws);

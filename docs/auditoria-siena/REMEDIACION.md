@@ -180,16 +180,15 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 - **Decisión de producto tomada (revisable):** se eligió la lectura contable (pagado = movimiento registrado) frente a renombrar a «cuotas programadas». No hay conciliación con el estado de cuenta del banco: un pago hecho fuera de Siena sin registrarlo aparece como vencido.
 - **Límite:** restauración de respaldo y sync no se probaron aparte (la fuente son las mismas filas de movimientos); el saldo real de la tarjeta nunca dependió de esto.
 
-## FIN-002 — ventas offline en dos dispositivos (NO resuelto: requiere política; comportamiento seguro fijado con prueba)
+## FIN-002 — ventas offline en dos dispositivos (corregido; política elegida por el dueño: «marcar en conflicto, no borrar»)
 
-- **Vigente:** sí. Dos dispositivos del mismo dueño parten del mismo lote y venden 1 cada uno offline; juntos dejarían una posición negativa.
-- **Hecho:** `packages/domain/test/audit-fin-sync-conflict.test.ts` reproduce con datos sintéticos y **fija lo que ya protege**: la integración (`restoreBackup`) se rechaza completa en ambos sentidos con `CONFLICT … No se restauró nada`, cada dispositivo conserva su venta y su posición queda en 0 (nunca negativa), y ambas ventas siguen existiendo como intents en sus respaldos. **No** se cambió código de sync: cualquier cambio sin política aprobada podría perder u ocultar una operación.
-- **Lo que falta (decisión del dueño):** cómo resolver el conflicto. Opciones, con consecuencias:
-  1. **Marcar en conflicto, no borrar (recomendada):** aceptar ambas filas pero excluir del cálculo la venta que dejaría la posición negativa (estado «en conflicto» en la operación), avisar al usuario y ofrecerle *confirmar / editar cantidad / revertir* una de las dos. Conserva todos los intents y la auditoría; requiere un campo nuevo en operaciones (migraciones SQLite/PG, `WIRE_DEFAULTS`), detección en relay y en cliente y pantalla de resolución.
-  2. **Rechazar en el servidor con 409 de dominio** a la segunda escritura y que el dispositivo lo resuelva antes de sincronizar. Más simple, pero el segundo dispositivo queda con su historial local divergente hasta que el usuario actúe.
-  3. **Última escritura gana / ajustar cantidades automáticamente:** **descartada** (borra o inventa operaciones, contradice la restricción de no eliminar ni ajustar).
-- **Preguntas abiertas:** ¿qué venta se considera «la que sobra» (por fecha de la operación o por orden de llegada)? ¿se permite una posición corta temporal? ¿qué ve el usuario mientras tanto?
-- **Hasta decidir:** el riesgo es de disponibilidad de la sincronización de esa cuenta de inversión (error visible, datos locales íntegros), no de corrupción.
+- **Vigente:** sí. Dos dispositivos del mismo dueño venden 1 cada uno offline; juntos dejarían la posición negativa y la integración se rechazaba completa («No se restauró nada»), dejando la cuenta sin sincronizar.
+- **Decisión (dueño, 2026-10-19):** implementar la opción recomendada: conservar ambas operaciones y marcar la que sobra como «en conflicto», sin borrar ni ajustar nada.
+- **Diseño:** el conflicto es **estado derivado**, no un campo guardado. `resolveInvestmentConflicts` (`packages/domain/src/investments/conflicts.ts`) lee el historial en su orden canónico (fecha, hora, creación, id: igual en todos los dispositivos) y aparta la venta que dejaría la posición corta. Como solo depende de las filas, todos los dispositivos convergen sin coordinarse y **no hay migración ni cambio de relay**. La venta apartada no cuenta ni en la posición ni en el efectivo del broker (`WorkspaceSnapshot.investmentTransactions` es lo efectivo; `conflictedInvestmentTransactions` lo apartado). Aplica también a valuación de mercado, análisis de portafolio y Avanzado.
+- **Qué cambió:** `restoreBackup` ya no lanza por ventas sin compras suficientes (cumple la regla de AGENTS.md: nunca bloquear la sincronización por una inconsistencia que no pone en riesgo los datos). Las escrituras nuevas siguen siendo estrictas: una venta que dejaría la posición corta se rechaza, y borrar o corregir una compra de la que depende una venta efectiva sigue prohibido; borrar el duplicado o corregir su cantidad siempre es posible.
+- **UI:** Inversiones muestra «N venta(s) en conflicto» con la explicación y las filas; al tocar una se abre la hoja existente con *Corregir operación* / *Eliminar operación*.
+- **Pruebas:** `packages/domain/test/audit-fin-sync-conflict.test.ts` (ambos órdenes de sincronización, convergencia de operaciones y efectivo, resolver borrando, venta corta sigue rechazada, compra necesaria no se puede borrar); e2e `investment-conflict.mjs` con dos dispositivos (aviso, resolver, desaparece). Suites de dominio, SQLite y relay en verde.
+- **Límite / criterio visible:** la venta «que sobra» es la **posterior en el orden canónico**, no necesariamente la que el usuario hizo primero en la vida real; por eso nada se borra y la persona decide. Mientras exista el conflicto, el efectivo del broker excluye esa venta. No se probó por HTTP real contra el relay con dos navegadores (la lógica no depende del relay) ni en iPhone.
 
 ## AUTH-004 — poder de recuperación ADMIN y promesas absolutas de privacidad (parcial: trazabilidad; copy y MFA = decisión)
 
@@ -208,7 +207,7 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 | ID | Estado | Nota |
 |---|---|---|
 | FIN-001 | Mitigado (no se tocó) | Mitigación existente; no es defecto demostrado de la UI. |
-| FIN-002 | **Abierto** (política) | Prueba que fija el rechazo seguro + opciones; sin cambio de código. |
+| FIN-002 | Corregido | Marcado derivado «en conflicto»; resolución manual desde Inversiones. |
 | FIN-003 | Corregido (política mínima) | Reconocimiento contable del residuo: decisión pendiente. |
 | FIN-004 | Corregido | SQLite v27 / Postgres 0021; planes viejos sin cambio. |
 | FIN-005 | Corregido | Estado desde el libro. |

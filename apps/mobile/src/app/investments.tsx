@@ -54,6 +54,19 @@ export default function Investments() {
         <Button kind="secondary" label="Vender" onPress={() => router.push('/investment/sell')} style={{ flex: 1 }} />
         <Button kind="secondary" label="Dividendo" onPress={() => router.push('/investment/dividend')} style={{ flex: 1 }} />
       </Row>
+      {data.snapshot.conflictedInvestmentTransactions.length > 0 ? (
+        <Card>
+          <Text variant="label" tone="warning">
+            {data.snapshot.conflictedInvestmentTransactions.length === 1 ? '1 venta en conflicto' : `${data.snapshot.conflictedInvestmentTransactions.length} ventas en conflicto`}
+          </Text>
+          <Text variant="caption" tone="muted">
+            Se registró en otro dispositivo y, junto con otra venta, vendería más acciones de las que tienes. No cuenta en tu posición ni en tu efectivo hasta que la resuelvas: elimínala si es la misma venta repetida, o corrige su cantidad.
+          </Text>
+          {data.snapshot.conflictedInvestmentTransactions.map((tx) => (
+            <InvestmentRow key={tx.id} tx={tx} lookups={data.lookups} today={day} onPress={() => setOpenTx(tx)} />
+          ))}
+        </Card>
+      ) : null}
       {data.overview.portfolios.length > 0 ? (
         paired ? (
           <Row style={{ justifyContent: 'space-between' }}>

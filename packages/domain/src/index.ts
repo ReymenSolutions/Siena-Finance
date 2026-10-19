@@ -43,6 +43,7 @@ export * from './settings/model';
 export * from './settings/service';
 export * from './investments/model';
 export * from './investments/engine';
+export * from './investments/conflicts';
 export { InvestmentService } from './investments/service';
 export * from './engine/balances';
 export * from './engine/fx';
