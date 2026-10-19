@@ -49,6 +49,18 @@ export interface PositionState {
   readonly sales: readonly RealizedSale[];
   readonly lastTradePrice: Fixed8 | null;
   readonly lastTradeAt: string | null;
+  /**
+   * The splits applied to this position, in order: a price quoted before one is in another corporate base
+   * (shares and price per share both changed) and must be brought to the current one before it is used.
+   */
+  readonly splits: readonly AppliedSplit[];
+}
+
+/** A split or reverse split already applied to a position: `numerator` new shares for every `denominator` old ones. */
+export interface AppliedSplit {
+  readonly occurredAt: string;
+  readonly numerator: bigint;
+  readonly denominator: bigint;
 }
 
 export function positionKey(accountId: AccountId, assetId: AssetId): string {
@@ -104,6 +116,7 @@ interface MutablePosition {
   sales: RealizedSale[];
   lastTradePrice: Fixed8 | null;
   lastTradeAt: string | null;
+  splits: AppliedSplit[];
 }
 
 /**
@@ -128,6 +141,7 @@ export function replayPositions(transactions: readonly InvestmentTransaction[]):
         sales: [],
         lastTradePrice: null,
         lastTradeAt: null,
+        splits: [],
       };
       positions.set(key, p);
     }
@@ -183,6 +197,7 @@ export function replayPositions(transactions: readonly InvestmentTransaction[]):
           originalQuantity: roundHalfEven(lot.originalQuantity * n, d),
         }));
         if (p.lastTradePrice !== null) p.lastTradePrice = roundHalfEven(p.lastTradePrice * d, n);
+        p.splits.push({ occurredAt: tx.occurredAt, numerator: n, denominator: d });
         break;
       }
     }
@@ -207,6 +222,16 @@ export interface PriceQuote {
 }
 
 /**
+ * A price quoted before a split is per share of the old base: bring it to today's (each split after the quote
+ * multiplies the price by denominator/numerator). Only the number changes, never its date or its source.
+ */
+export function toCurrentBase(price: Fixed8, asOf: string, splits: readonly AppliedSplit[]): Fixed8 {
+  let out = price;
+  for (const split of splits) if (asOf < split.occurredAt) out = roundHalfEven(out * split.denominator, split.numerator);
+  return out;
+}
+
+/**
  * Most recent known price: a snapshot, or the last trade price if that is newer. Never invented.
  *
  * A market quote from the same day as the trade (or later) wins even when its
@@ -218,7 +243,7 @@ export function currentPrice(position: PositionState, snapshots: readonly PriceS
   let best: PriceQuote | null = null;
   for (const s of snapshots) {
     if (s.deletedAt !== null || s.assetId !== position.assetId || s.currency !== position.currency) continue;
-    if (!best || s.asOf > best.asOf) best = { unitPrice: s.unitPrice, asOf: s.asOf, source: s.source };
+    if (!best || s.asOf > best.asOf) best = { unitPrice: toCurrentBase(s.unitPrice, s.asOf, position.splits), asOf: s.asOf, source: s.source };
   }
   if (position.lastTradePrice !== null && position.lastTradeAt !== null && (!best || position.lastTradeAt > best.asOf)) {
     const marketSameDay = best?.source === 'PROVIDER' && best.asOf.slice(0, 10) >= position.lastTradeAt.slice(0, 10);

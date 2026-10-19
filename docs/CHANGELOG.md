@@ -4,6 +4,11 @@ Cada cambio de producto, servidor o despliegue se anota aquí (más reciente pri
 
 Despliegue (siempre): `cd /opt/siena && ./deploy/siena/update.sh`, y cerrar y volver a abrir la PWA en el iPhone.
 
+## 2026-10-19
+
+### Remediación de la auditoría (`docs/auditoria-siena/`, ver `REMEDIACION.md`)
+- **FIN-006:** una cotización anterior a un split se lleva a la base actual al valorar (`PositionState.splits`, `toCurrentBase`); un split por sí solo ya no cambia el valor ni crea ganancia. Prueba: `packages/domain/test/audit-fin-splits.test.ts`. Sin migraciones ni variables nuevas; no se reescriben cotizaciones guardadas. No cambia el dictamen NO-GO.
+
 ## 2026-10-17
 
 ### Presupuestos: «Convertir en recurrente» (mensual, quincenal, personalizado)
