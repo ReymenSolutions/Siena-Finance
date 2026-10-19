@@ -205,23 +205,39 @@ export function IconButton({ icon, label, onPress, color }: { icon: IconName; la
   );
 }
 
+/** UX-001: what a `Field` says about its input, so a screen reader announces the visible label (and the error). */
+interface FieldMeta {
+  readonly label: string;
+  readonly hint: string | undefined;
+  readonly error: string | null | undefined;
+}
+const FieldContext = createContext<FieldMeta | null>(null);
+
 export function Field({ label, hint, error, children }: { label: string; hint?: string; error?: string | null; children: ReactNode }) {
   return (
-    <View style={{ gap: 6 }}>
-      <Text variant="label" tone="muted">{label}</Text>
-      {children}
-      {error ? <Text variant="caption" tone="negative">{error}</Text> : hint ? <Text variant="caption" tone="faint">{hint}</Text> : null}
-    </View>
+    <FieldContext.Provider value={{ label, hint, error }}>
+      <View style={{ gap: 6 }}>
+        <Text variant="label" tone="muted">{label}</Text>
+        {children}
+        {error ? <Text variant="caption" tone="negative">{error}</Text> : hint ? <Text variant="caption" tone="faint">{hint}</Text> : null}
+      </View>
+    </FieldContext.Provider>
   );
 }
 
 export function Input(props: TextInputProps & { big?: boolean }) {
   const p = usePalette();
   const { big, style, ...rest } = props;
+  const field = useContext(FieldContext);
+  // The enclosing Field's label names the input unless the caller gave its own; the error/hint is its description.
+  const description = field ? (field.error ?? field.hint) : undefined;
   return (
     <TextInput
       placeholderTextColor={p.textFaint}
       maxFontSizeMultiplier={1.4}
+      {...(field && rest.accessibilityLabel === undefined && rest['aria-label'] === undefined ? { accessibilityLabel: field.label } : {})}
+      {...(field?.error ? { 'aria-invalid': true } : {})}
+      {...(description && rest.accessibilityHint === undefined ? { accessibilityHint: description } : {})}
       {...rest}
       style={[
         {
@@ -402,6 +418,19 @@ export function EmptyState({ title, message, action }: { title: string; message?
       {action ? <Button label={action.label} onPress={action.onPress} style={{ marginTop: space.sm, alignSelf: 'stretch' }} /> : null}
     </Card>
   );
+}
+
+/** UX-004: a screen whose data failed to load: says so and offers to try again (nothing stored is touched). */
+export function LoadFailed({ onRetry, stale }: { onRetry: () => void; stale?: boolean }) {
+  if (stale) {
+    return (
+      <>
+        <Banner tone="warning">No se pudo actualizar; lo que ves puede estar desactualizado. Tus datos guardados no cambiaron.</Banner>
+        <Button label="Reintentar" kind="secondary" onPress={onRetry} />
+      </>
+    );
+  }
+  return <EmptyState title="No se pudo cargar" message="Tus datos guardados no cambiaron. Intenta de nuevo." action={{ label: 'Reintentar', onPress: onRetry }} />;
 }
 
 export function Banner({ tone = 'muted', children }: { tone?: 'muted' | 'warning' | 'negative' | 'accent'; children: ReactNode }) {

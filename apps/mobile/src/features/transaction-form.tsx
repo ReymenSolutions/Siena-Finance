@@ -9,7 +9,7 @@ import { formatLongDate } from '../data/format';
 import { useData, useReady } from '../data/session';
 import { hapticSuccess, useToast } from '../ui/feedback';
 import { MoneyInput } from '../ui/money';
-import { Banner, Button, Chip, ChipGroup, Field, Input, Loading, Row, Screen, Text } from '../ui/primitives';
+import { Banner, Button, Chip, ChipGroup, Field, Input, LoadFailed, Loading, Row, Screen, Text } from '../ui/primitives';
 import { today } from './lookups';
 import { AccountPicker, CategoryPicker, DatePicker, parseTags } from './pickers';
 
@@ -32,7 +32,7 @@ export function TransactionForm({ kind, existing, initial = {} }: TransactionFor
   const session = useReady();
   const toast = useToast();
   const day = today();
-  const { data } = useData(async (s) => {
+  const { data, error: loadError, reload } = useData(async (s) => {
     const [snapshot, settings] = await Promise.all([s.services.finance.snapshot(s.ctx), s.services.settings.getSettings(s.ctx)]);
     return { snapshot, settings };
   });
@@ -95,7 +95,8 @@ export function TransactionForm({ kind, existing, initial = {} }: TransactionFor
     return [...counts].sort((a, b) => b[1] - a[1]).map(([id]) => id);
   }, [data, day, kind]);
 
-  if (!data) return <Screen back title="…"><Loading /></Screen>;
+  // UX-004: a failed load says so (and the draft stays in the form state) instead of an endless spinner.
+  if (!data) return <Screen back title="…">{loadError ? <LoadFailed onRetry={reload} /> : <Loading />}</Screen>;
   const account = data.snapshot.accounts.find((a) => a.id === accountId);
   const type = kind === 'INCOME' ? 'INCOME' : refund ? 'REFUND' : 'EXPENSE';
   const title = existing ? 'Editar movimiento' : kind === 'INCOME' ? 'Ingreso' : refund ? 'Reembolso' : 'Gasto';

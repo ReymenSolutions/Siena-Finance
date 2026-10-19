@@ -21,6 +21,13 @@ Usa `Select` / `MultiSelect` (`ui/select.tsx`): campo cerrado + lista al tocar. 
 
 `ui/primitives.tsx` (`Input`): de una línea se centra por su altura mínima; **de varias líneas** (`multiline`) lleva relleno vertical y alineación arriba. No agregues `paddingVertical: 0` a un `multiline`.
 
+## Accesibilidad y estados de carga (auditoría UX-001…UX-005)
+- **Campos:** un `Input` dentro de un `Field` toma la etiqueta del `Field` como nombre accesible (y el error/ayuda como descripción). Si un `Field` lleva varios `Input`, dale a cada uno su `accessibilityLabel`.
+- **Contraste:** `textFaint` es solo para texto de apoyo con 4.5:1 mínimo (`apps/mobile/test/contrast.test.ts` lo comprueba); nada decorativo necesita bajar de ahí.
+- **Movimientos:** muestra 300 filas y «Mostrar 300 más»; cambiar búsqueda o filtros vuelve a la primera página.
+- **Errores de carga:** `useData` devuelve `reload`. Una pantalla que solo toma `data` se queda en el spinner si la consulta falla: usa `error` y `LoadFailed` (reintentar sin tocar datos). Hoy lo hacen Movimientos y los formularios de movimiento.
+- **Códigos de inversión:** las etiquetas en español viven en `features/investment-labels.ts`; los códigos siguen en contratos y logs.
+
 ## Pago de tarjeta de crédito
 
 `features/pay-card.tsx` (`PayCardSheet`, abierto desde `accounts/[id].tsx`): periodo (inicio, fin del periodo y «Debo pagar antes del») y «Elige el pago»: pago mínimo, pago para no generar intereses, saldo al corte, saldo actual u otra cantidad. El pago mínimo se captura en el formulario de la tarjeta (campo opcional «Pago mínimo del estado de cuenta», se guarda como `installment` de la cuenta). Cálculos: `creditCardStatement` en el dominio.

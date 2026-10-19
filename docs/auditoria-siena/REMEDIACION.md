@@ -137,3 +137,37 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 - **Corrección:** `ClaudeAi.report` usa `response.model` (el que respondió); `onUsage` entrega `model` y `requestedModel`; `main.ts` suma tokens por el modelo que respondió y registra ambos en el log técnico. Una tarifa desconocida sigue dando costo estimado `null` (no se inventa).
 - **Prueba** (`ai.test.ts`, fallaba antes): distinto, igual, sin modelo en la respuesta, tarifa desconocida. Sin llamadas pagadas.
 - **Límite:** no se desglosan tokens de caché; reconciliación con factura real pendiente de staging autorizado.
+
+## QAE-001 — smoke desactualizado respecto del selector de categorías (corregido en el smoke)
+
+- **Corrección:** `apps/mobile/e2e/smoke.mjs` abre el campo «Categorías», marca «Comida» y cierra con «Listo» (flujo real) en lugar de pulsar un chip; las aserciones contables y los estados no se tocaron. Falla antes (timeout esperando el botón «Comida») y pasa después contra el export actual.
+- **No hecho:** declarar en el harness administrativo el resultado esperado de módulos opcionales apagados (ruta/código precisos). Queda pendiente; no se suprimió ningún 5xx.
+- **Hallazgo adicional (fuera de la auditoría, regresión propia previa):** al convertir los chips de Inversiones a listas desplegables quedaron obsoletos varios flujos e2e del Agent (`investment-thesis`, `monitoring`, `agent-chat`, `agent-availability`, `advanced`, `opportunity-scout`, encadenados entre sí). Se corrigió el primer paso de `investment-thesis.mjs` (cuenta de la tesis); **el resto sigue sin pasar** y no se declara como verificado. Ver «Pendientes».
+
+## UX-001 — etiquetas de `Field` sin asociación con `Input` (corregido en web; lector real sin probar)
+
+- **Corrección:** `Field` publica su etiqueta, ayuda y error en un contexto; `Input` lo usa como `accessibilityLabel` (si el consumidor no puso uno), `aria-invalid` cuando hay error y `accessibilityHint` con el error/ayuda. Un `accessibilityLabel` explícito sigue ganando. `apps/mobile/src/ui/primitives.tsx`.
+- **Prueba** (`e2e/ux-accessibility.mjs`, falla antes con «ningún campo de texto se llama Nombre»): `/accounts/new` → textbox «Nombre»; `/expense/new` → «Comercio o descripción» y «Notas».
+- **Límite:** VoiceOver/TalkBack **NOT RUN**. Un `Field` con varios `Input` los nombra igual salvo que cada uno pase su propio `accessibilityLabel`.
+
+## UX-002 — `textFaint` bajo 4.5:1 (corregido)
+
+- **Corrección:** `textFaint` claro `#8E949B → #646A71` (≥ 4.5:1 sobre bg, surface y surface2) y oscuro `#72787F → #868C93`; sigue más tenue que `textMuted`. No se subieron otros colores.
+- **Prueba:** `apps/mobile/test/contrast.test.ts` (nuevo; el script `test` de la app ya no es un `echo`): `textMuted`/`textFaint` ≥ 4.5 sobre bg, surface y surface2 en ambos temas; acento/positivo/negativo/aviso sobre bg y surface. Falla antes para `textFaint`.
+- **Límite:** capturas/zoom de la UI renderizada en ambos temas y el contraste de overlays no se midieron. `negative`/`warning` claros sobre `surface2` quedan en 4.3–4.4:1 (no se tocaron: fuera de lo auditado).
+
+## UX-003 — Movimientos recortado a 300 sin aviso (corregido)
+
+- **Corrección:** ventana creciente explícita: se dibujan 300 y aparece «Mostrando N de M movimientos» con el botón «Mostrar 300 más»; cambiar búsqueda o filtros vuelve a la primera página. `apps/mobile/src/app/(tabs)/movements.tsx`.
+- **Límite:** **no se probó en navegador con 301+ filas** (la lógica es una ventana sobre la lista ya filtrada); falta la prueba de 3000 filas sin bloqueo.
+
+## UX-004 — pantallas con spinner eterno ante un error de carga (corregido en Movimientos y formularios de movimiento)
+
+- **Corrección:** `useData` devuelve también `reload`; `LoadFailed` muestra «No se pudo cargar» con «Reintentar» (sin tocar datos guardados) y, si había datos previos, un aviso de que pueden estar desactualizados. Aplicado en Movimientos y `TransactionForm` (el borrador del formulario vive en el estado del formulario y no se descarta).
+- **Límite:** **sin inyección de fallo en runtime** (no hay un gancho de pruebas); otras pantallas que solo toman `data` siguen igual y deben migrarse una a una.
+
+## UX-005 — español/inglés/enums en inversiones (parcial)
+
+- **Corrección:** `features/investment-labels.ts` (mapas de presentación; los códigos siguen en contratos/logs). Scout: universo, estrategia, categorías, operadores y línea de disponibilidad/calidad/accionabilidad de cada candidata; Avanzado: títulos de módulos y «Conocido al momento de la decisión» / «Confianza: no disponible».
+- **Prueba:** `e2e/ux-accessibility.mjs` (Scout sin `KNOWN_ASSETS`/`LONG_TERM`/`FUNDAMENTAL_QUALITY` visibles y con las etiquetas en español; falla antes por la ruta anterior del flujo). Aserciones de `advanced.mjs` y `opportunity-scout.mjs` actualizadas al texto nuevo, **sin poder ejecutarlas** (flujos encadenados rotos, ver QAE-001).
+- **Pendiente:** estados guardados (`SAVED`, `UNKNOWN`, `PASS/FAIL`), razones técnicas y módulos de Research/tesis conservan códigos o inglés; falta un glosario de unidades.

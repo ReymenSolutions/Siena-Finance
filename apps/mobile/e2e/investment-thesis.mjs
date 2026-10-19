@@ -4,7 +4,7 @@ export default async function({page,shot,base}){
  await go('/');await click('Continuar',false);await page.getByPlaceholder('Tu nombre').fill('Thesis Test');await click('Empezar',false);
  await go('/accounts/new?type=BROKERAGE');await page.getByPlaceholder('Interactive Brokers').fill('Thesis Broker');await page.getByLabel('Monto').first().fill('1000');await click('Guardar');
  await go('/investment/buy?symbol=AAPL&quantity=1&price=100');await click('Registrar compra',false);
- await go('/investment/intelligence');await click('Mis tesis');await click('Crear tesis AAPL');await click('Thesis Broker');
+ await go('/investment/intelligence');await click('Mis tesis');await click('Crear tesis AAPL');await page.getByLabel(/^Cuenta BROKERAGE:/).first().click();await page.waitForTimeout(500);await page.getByRole('radio',{name:'Thesis Broker'}).first().click();await page.waitForTimeout(900);
  await page.getByLabel('summary',{exact:true}).fill('Business growth thesis');await page.getByLabel('bullCase',{exact:true}).fill('Business improves');await page.getByLabel('Razón del cambio').fill('Initial thesis');await click('Confirmar cambios y crear revisión');
  await page.getByText('Historial de revisiones',{exact:true}).waitFor();if(!(await page.locator('body').innerText()).includes('USER_CREATED'))throw new Error('Missing original provenance');
  await click('Asociar como tesis efectiva');await click('Editar tesis');await page.getByLabel('summary',{exact:true}).fill('Revised business thesis');await page.getByLabel('Razón del cambio').fill('Manual review');await click('UNDER_REVIEW');await click('Confirmar cambios y crear revisión');

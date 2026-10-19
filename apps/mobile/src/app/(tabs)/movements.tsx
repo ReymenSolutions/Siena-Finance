@@ -9,7 +9,7 @@ import { buildLookups, today } from '../../features/lookups';
 import { InvestmentRow, TransactionRow } from '../../features/rows';
 import { SavedFiltersBar, useSavedFilters } from '../../features/saved-filters';
 import { Icon } from '../../ui/Icon';
-import { Card, Chip, Divider, EmptyState, Input, Loading, Row, Screen, Text } from '../../ui/primitives';
+import { Button, Card, Chip, Divider, EmptyState, Input, LoadFailed, Loading, Row, Screen, Text } from '../../ui/primitives';
 import { MultiSelect, Select } from '../../ui/select';
 import { space, usePalette } from '../../ui/theme';
 
@@ -60,6 +60,9 @@ interface MovementsFilter {
 }
 
 /** All movements with global search and combinable filters (spec §45, §46). */
+/** UX-003: how many movements are drawn at first and each time «Mostrar más» is pressed. */
+const PAGE_SIZE = 300;
+
 export default function Movements() {
   const session = useReady();
   const p = usePalette();
@@ -75,7 +78,11 @@ export default function Movements() {
   const current: MovementsFilter = { text: text.trim(), types, accountIds, categoryIds, tagIds, period };
   const same = (a: MovementsFilter, b: MovementsFilter) => JSON.stringify(a) === JSON.stringify(b);
   const activeSaved = saved.filters.find((f) => same({ ...f.value, text: f.value.text ?? '' }, current)) ?? null;
-  const { data } = useData((s) => s.services.finance.snapshot(s.ctx));
+  const { data, error, reload } = useData((s) => s.services.finance.snapshot(s.ctx));
+  // A new search or filter starts again from the first page.
+  const filterKey = JSON.stringify([text, types, accountIds, categoryIds, tagIds, period]);
+  const [shown, setShown] = useState({ key: filterKey, count: PAGE_SIZE });
+  const visible = shown.key === filterKey ? shown.count : PAGE_SIZE;
 
   const items = useMemo<Item[]>(() => {
     if (!data) return [];
@@ -139,7 +146,7 @@ export default function Movements() {
     .join(' · ');
 
   const groups: { date: string; items: Item[] }[] = [];
-  for (const item of items.slice(0, 300)) {
+  for (const item of items.slice(0, visible)) {
     const last = groups[groups.length - 1];
     if (last && last.date === item.tx.occurredOn) last.items.push(item);
     else groups.push({ date: item.tx.occurredOn, items: [item] });
@@ -181,8 +188,9 @@ export default function Movements() {
           ) : null}
         </Card>
       ) : null}
+      {error && data ? <LoadFailed stale onRetry={reload} /> : null}
       {!data || !lookups ? (
-        <Loading />
+        error ? <LoadFailed onRetry={reload} /> : <Loading />
       ) : items.length === 0 ? (
         text || activeFilters ? (
           <EmptyState title="Sin resultados" message="Prueba con otro comercio, categoría, ticker o monto." />
@@ -207,6 +215,14 @@ export default function Movements() {
           </View>
         ))
       )}
+      {data && items.length > 0 ? (
+        <>
+          <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>
+            {items.length > visible ? `Mostrando ${visible} de ${items.length} movimientos` : `${items.length} ${items.length === 1 ? 'movimiento' : 'movimientos'}`}
+          </Text>
+          {items.length > visible ? <Button label={`Mostrar ${Math.min(PAGE_SIZE, items.length - visible)} más`} kind="secondary" onPress={() => setShown({ key: filterKey, count: visible + PAGE_SIZE })} /> : null}
+        </>
+      ) : null}
     </Screen>
   );
 }
