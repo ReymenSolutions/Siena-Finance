@@ -113,10 +113,11 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 - **Corrección:** `accessLogLine` (`app.ts`) reutiliza `normalizePath` y `main.ts` la imprime; sin query, ids ni tokens.
 - **Prueba:** `logs.test.ts` (UUID y `sst_…` → `:id`).
 
-## OPS-003 — alertamiento independiente (sin cerrar: requiere destino de alertas y VPS)
+## OPS-003 — alertamiento independiente (herramienta entregada; falta tu destino de alertas y la prueba en el VPS)
 
-- **Vigente:** sí; es brecha de configuración externa. No se añadió ningún proveedor ni scheduler (restricción de la tarea).
-- **Qué falta (operador):** monitor externo (uptime del dominio y `/healthz` del relay), alerta de antigüedad del último backup (el cron ya escribe un log local; falta un sentinela que lo vigile desde fuera), alerta de disco y de `process.started` repetido, con responsable y runbook. Aceptación: apagar el relay en staging y recibir la alarma.
+- **Hecho:** `deploy/siena/watchdog.sh` + `install-watchdog-cron.sh` (cron cada 5 min): salud de `siena-web`/`siena-relay`, edad del último respaldo, disco, URL pública opcional; avisa por el comando que tú configures (`SIENA_ALERT_CMD`) una vez por cambio y al recuperarse, y manda un latido (`SIENA_HEARTBEAT_URL`) que permite a un servicio externo detectar un VPS caído. No añade proveedores ni guarda datos de Siena. Guía y ejemplos en `docs/deployment.md` («Alertas fuera del servidor»).
+- **Prueba:** `apps/relay/test/watchdog-script.test.ts` (Docker simulado, df/date/stat reales): sin problemas manda latido y no avisa; respaldo viejo avisa una vez y avisa la recuperación; relay no sano + sin respaldos + disco lleno se reportan juntos.
+- **Pendiente (tuyo):** elegir dónde recibir los avisos y ejecutar el instalador en el VPS; probar parando el relay. **No se ejecutó en el VPS.**
 
 ## OPS-006 — privacidad contradice la retención de auditoría (sin cerrar: decisión de política/jurídica)
 
@@ -229,7 +230,7 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 | AI-004 | Corregido | |
 | OPS-001 | **Abierto** (operador) | Restore externo y custodia de claves requieren VPS/operador. |
 | OPS-002 | Corregido | |
-| OPS-003 | **Abierto** (operación) | Alertas independientes: destino y VPS. |
+| OPS-003 | Herramienta entregada | Falta instalar en el VPS con tu destino de alertas y probar. |
 | OPS-004 | Corregido | |
 | OPS-005 | Corregido | |
 | OPS-006 | **Abierto** (política) | Privacidad vs. retención de auditoría. |

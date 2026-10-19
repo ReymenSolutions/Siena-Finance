@@ -35,6 +35,29 @@ Después hay que cerrar y volver a abrir la PWA instalada en el iPhone. Las migr
 
 Nunca pegues claves en chats ni capturas.
 
+### Alertas fuera del servidor (OPS-003)
+
+`deploy/siena/watchdog.sh` corre en el VPS cada 5 minutos y avisa **fuera** del servidor cuando: un contenedor (`siena-web`, `siena-relay`) no está sano, el último respaldo cifrado es más viejo de 30 h (o no hay), el disco pasa de 85 % (raíz y carpeta de respaldos) o, si lo configuras, la dirección pública no responde. Avisa **una vez por cambio** y otra al recuperarse; no guarda ni envía datos de Siena.
+
+Lo que tú pones (opcional, nada se contrata desde el repositorio):
+
+| Variable | Para qué |
+| --- | --- |
+| `SIENA_ALERT_CMD` | Comando que recibe el mensaje en `$1`. Ejemplos: `curl -fsS -d "$1" https://ntfy.sh/tu-tema-privado` (notificación al teléfono con la app ntfy; usa un tema largo y difícil de adivinar) o cualquier cliente de correo/Telegram que ya uses. |
+| `SIENA_HEARTBEAT_URL` | URL a la que el vigilante hace un GET en cada corrida sana. Con un servicio de «latido» (por ejemplo Healthchecks) recibes aviso cuando **dejan de llegar** latidos: es lo único que detecta un VPS apagado o caído entero. |
+| `SIENA_WATCHDOG_PUBLIC_URL` | Opcional: dirección pública a comprobar (un 200 no demuestra todo el servicio, por eso es un chequeo más y no el único). |
+
+Instalar (seguro de repetir; hace una comprobación al terminar):
+
+```sh
+cd /opt/siena
+SIENA_ALERT_CMD='curl -fsS -d "$1" https://ntfy.sh/TU-TEMA-PRIVADO' \
+SIENA_HEARTBEAT_URL='https://hc-ping.com/TU-UUID' \
+./deploy/siena/install-watchdog-cron.sh
+```
+
+Prueba de que funciona (en staging o en un momento tranquilo): `sudo docker stop siena-relay` → en ≤ 5 minutos debe llegarte «PROBLEMA — contenedor siena-relay…»; `sudo docker start siena-relay` → «recuperado». El registro queda en `/var/backups/siena/watchdog.log`. Responsable y a quién avisar: defínelo tú (no está en el repositorio).
+
 ### Cifrar filas guardadas en claro (AUTH-002)
 
 Si el servidor alguna vez corrió **sin** `SIENA_SECRET_KEY`, las filas de tus cuentas quedaron como JSON legible (prefijo `p.`). Desde esta versión el servidor ya no arranca así en producción, pero las filas viejas siguen ahí hasta que las cifres. Pasos (nada se cambia hasta el paso 3; la clave **nunca** se imprime ni se genera):
