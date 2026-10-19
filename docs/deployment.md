@@ -35,6 +35,33 @@ Después hay que cerrar y volver a abrir la PWA instalada en el iPhone. Las migr
 
 Nunca pegues claves en chats ni capturas.
 
+### Cifrar filas guardadas en claro (AUTH-002)
+
+Si el servidor alguna vez corrió **sin** `SIENA_SECRET_KEY`, las filas de tus cuentas quedaron como JSON legible (prefijo `p.`). Desde esta versión el servidor ya no arranca así en producción, pero las filas viejas siguen ahí hasta que las cifres. Pasos (nada se cambia hasta el paso 3; la clave **nunca** se imprime ni se genera):
+
+1. **Revisa** (no cambia nada; puede correr con el servidor encendido):
+
+   ```sh
+   sudo docker exec siena-relay node reseal.mjs
+   ```
+
+   Dice cuántas filas hay legibles (`p.`) y cuántas ya cifradas (`v1.`), y avisa con «REVISAR A MANO» si hay otra columna con filas parecidas (esas no las toca).
+2. **Respaldo** antes de cambiar: `SIENA_BACKUP_AGE_RECIPIENT=age1… ./deploy/siena/backup.sh` y confirma que `restore-check.sh` abre la copia.
+3. **Cifra** con el servidor detenido unos segundos y la **misma** clave que ya usa (si cambia, perderías lo ya cifrado):
+
+   ```sh
+   sudo docker stop siena-relay
+   grep '^SIENA_SECRET_KEY=' deploy/siena/.env > /dev/shm/siena-key.env
+   sudo docker run --rm --network none --user node --env-file /dev/shm/siena-key.env -v siena_siena-relay-data:/data siena-relay:latest node reseal.mjs --apply --confirm-backup
+   rm -f /dev/shm/siena-key.env
+   sudo docker start siena-relay
+   ```
+
+   Cada fila se cifra, se vuelve a abrir con la clave y se compara con el original antes de confirmar; si algo no coincide no se guarda nada. Repetirlo es seguro (ya no encuentra filas).
+4. **Vuelve a revisar** (paso 1): debe decir `0 legibles`. Los respaldos **anteriores** a este paso siguen conteniendo los datos legibles dentro del archivo cifrado con age; consérvalos según tu política de retención.
+
+Prueba sintética: `apps/relay/test/reseal.test.ts`. Sin ejecutar contra el VPS real.
+
 ### Listar los modelos de Anthropic disponibles (Termius)
 
 Una sola línea, sin heredoc (los bloques de varias líneas se rompen al pegarlos). No imprime la clave. Si la clave no está ligada a un workspace, Anthropic responde 400 («must include the anthropic-workspace-id header»): agrega el encabezado con el ID de tu workspace (consola de Anthropic → Settings → Workspaces, empieza con `wrkspc_`).

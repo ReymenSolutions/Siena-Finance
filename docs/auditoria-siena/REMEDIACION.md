@@ -27,6 +27,12 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 - **Efecto operativo (sin aplicar):** un VPS en producción que hoy corriera **sin** `SIENA_SECRET_KEY` dejará de arrancar al actualizar. `deploy/siena/README.md` ya exige la clave; verifica que `deploy/siena/.env` la tenga antes de `update.sh` y **no** generes otra si ya hubo datos.
 - **Pendiente (decisión/operación):** inventariar si existen filas `p.` en el VPS y recifrarlas de forma controlada. No se escribió ninguna migración de recifrado: exige respaldo previo, ventana y verificación con la clave real, que no tengo. Hasta entonces esas filas siguen legibles en claro en disco.
 
+## AUTH-002 — seguimiento: herramienta para cifrar las filas `p.` heredadas
+
+- **Hecho:** `apps/relay/src/reseal.ts` y `reseal-cli.ts` (se empaquetan como `reseal.mjs` en la imagen del relay): informan cuántas filas están legibles (`p.`) y, solo con `--apply --confirm-backup`, las cifran con `SIENA_SECRET_KEY` (formato `v1.`) en una sola transacción, reabriendo y comparando cada fila antes de confirmar. Solo reescribe `account_rows`, `agent_runs` y `agent_proposals`; cualquier otra columna que parezca `p.` se reporta como «revisar a mano». Es repetible. Procedimiento para el operador en `docs/deployment.md` («Cifrar filas guardadas en claro»).
+- **Prueba:** `apps/relay/test/reseal.test.ts` con base sintética (conteo, cifrado y verificación, lo ajeno intacto, repetible, reversión ante fallo).
+- **Límite:** **no se ejecutó contra el VPS real.** Los respaldos previos conservan los datos legibles dentro del archivo age.
+
 ## AI-001 — contabilidad de uso de Agent (parcial: telemetría corregida; entitlement/cuota mensual pendiente de decisión)
 
 - **Vigente:** sí. Con cuota 0 y Research configurado: HTTP 200, `aiTokens=[]`.

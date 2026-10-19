@@ -13,6 +13,8 @@ FROM ${NODE_IMAGE}
 ENV NODE_ENV=production PORT=8787 SIENA_RELAY_DB=/data/relay.db
 WORKDIR /app
 COPY --from=build /repo/apps/relay/dist/relay.mjs ./relay.mjs
+# AUTH-002: operator tool to seal rows saved readable (see docs/security.md); it changes nothing unless told to.
+COPY --from=build /repo/apps/relay/dist/reseal.mjs ./reseal.mjs
 RUN mkdir -p /data && chown node:node /data
 USER node
 VOLUME ["/data"]
