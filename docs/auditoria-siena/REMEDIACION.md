@@ -47,6 +47,13 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 - **Sin versión parcheada (excepción documentada):** `node-forge` y `braces` (severidad alta). Solo aparecen en la cadena de herramientas de Expo CLI/metro (build/dev), no en el código que corre en el relay ni en el bundle de la PWA. No se añadió ningún proveedor ni se forzó una versión inexistente. Revisar de nuevo con `pnpm audit --prod` en cada actualización de Expo; mientras tanto el riesgo se acepta solo en entorno de build.
 - **Límite:** no es un escaneo de seguridad formal; el dictamen NO-GO no cambia.
 
+### DEP-001 — seguimiento: excepción acotada y vigilada
+
+- **Verificado:** los últimos `node-forge` (1.4.0) y `braces` (3.0.3) publicados siguen dentro del rango vulnerable (`<=1.4.0` y `<=3.0.3`): **no existe versión parcheada** a la que subir. Ambos llegan solo por `expo > @expo/cli` (herramienta de build); no aparecen en el bundle web exportado ni en `apps/relay/dist/relay.mjs`.
+- **Hecho:** las dos GHSA (`GHSA-86w9-cpqp-85rv`, `GHSA-vfj7-8cjw-p6xm`) quedan en `pnpm.auditConfig.ignoreGhsas` del `package.json` raíz y `pnpm audit:prod` (`--audit-level=high`) sale limpio, de modo que **cualquier aviso nuevo sí hará fallar** la revisión. La excepción no es silenciosa: el reporte sigue mostrando «2 ignored».
+- **Mantenimiento:** al actualizar Expo (o cuando salga una versión parcheada de cualquiera de los dos), quita la GHSA correspondiente de `ignoreGhsas` y corre `pnpm audit:prod`. Mientras tanto no uses `expo` CLI con entradas no confiables (p. ej. sirviendo el dev server a una red pública).
+- **Límite:** no es un escaneo de seguridad formal ni cubre dependencias de desarrollo.
+
 ## OPS-002 — el snapshot aceptaba una base vacía de un volumen equivocado (corregido)
 
 - **Vigente:** sí por lectura de `backup.sh` (Docker crea un volumen inexistente; `DatabaseSync` creaba una base vacía que pasa `integrity_check`).
@@ -223,7 +230,7 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 | AUTH-002 | Corregido en código | Verificar `SIENA_SECRET_KEY` en el VPS; recifrar filas `p.` heredadas: pendiente. |
 | AUTH-003 | Corregido | |
 | AUTH-004 | Parcial | Trazabilidad hecha; copy/MFA = decisión. |
-| DEP-001 | Parcial | 3 de 5 avisos; `node-forge` y `braces` sin versión parcheada (solo herramientas de build). |
+| DEP-001 | Resuelto con excepción vigilada | 3 de 5 corregidos; 2 sin versión parcheada, ignorados por ID y acotados a herramientas de build. |
 | AI-001 | Parcial | Contabilidad corregida; cuota mensual de Agent = decisión. |
 | AI-002 | Corregido (escrituras) | Lecturas del chat = decisión. |
 | AI-003 | Corregido | |
