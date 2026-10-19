@@ -67,6 +67,11 @@ export default function AssetDetail() {
         const account = data.lookups.accounts.get(position.accountId);
         return (
           <Card key={positionKey(position.accountId, position.assetId)}>
+            {position.residualCostMinor > 0n ? (
+              <Banner tone="warning">
+                Una acción corporativa dejó <Amount minor={position.residualCostMinor} currency={position.currency} variant="caption" /> de costo sin acciones (fracción sin representar). Se conserva aparte: no se suma a ventas ni compras posteriores. Para conciliarla, elimina ese split, registra la venta de la fracción (cash-in-lieu) de tu broker y vuelve a registrar el split.
+              </Banner>
+            ) : null}
             <Text variant="label" tone="muted">{account?.name}</Text>
             <Row style={{ justifyContent: 'space-between' }}>
               <View>

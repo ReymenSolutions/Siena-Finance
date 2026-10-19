@@ -57,3 +57,44 @@ describe('FIN-006: precios anteriores a un split', () => {
     expect(after.p.costBasisMinor).toBe(10000n + 2000n);
   });
 });
+
+describe('FIN-003: residuo de un reverse split', () => {
+  it('rechaza un split que dejaría costo sin acciones, sin ocultar ni mover costo', async () => {
+    const { env, ib } = await setup();
+    // 0.00000001 acciones a 100,000,000 USD: costo 1.00 USD en una fracción mínima.
+    await env.services.investments.recordBuy(env.ctx, { accountId: ib.id, symbol: 'ABC', quantity: '0.00000001', unitPrice: '100000000', occurredOn: '2026-01-01', allowNegativeCash: true });
+    await expect(env.services.investments.recordSplit(env.ctx, { accountId: ib.id, symbol: 'ABC', numerator: 1, denominator: 1000, occurredOn: '2026-01-02' })).rejects.toThrow(/cash-in-lieu/);
+    // El historial no cambió: el lote y su costo siguen intactos.
+    const s = await env.services.finance.snapshot(env.ctx);
+    const p = [...s.positions.values()][0]!;
+    expect(p.costBasisMinor).toBe(100n);
+    expect(p.residualCostMinor).toBe(0n);
+    expect(s.investmentTransactions.some((t) => t.type === 'REVERSE_SPLIT')).toBe(false);
+  });
+
+  it('un reverse split sin residuo se acepta; el costo se conserva', async () => {
+    const { env, ib } = await setup();
+    await env.services.investments.recordBuy(env.ctx, { accountId: ib.id, symbol: 'ABC', quantity: '10', unitPrice: '5', occurredOn: '2026-01-01' });
+    await env.services.investments.recordSplit(env.ctx, { accountId: ib.id, symbol: 'ABC', numerator: 1, denominator: 10, occurredOn: '2026-01-02' });
+    const p = [...(await env.services.finance.snapshot(env.ctx)).positions.values()][0]!;
+    expect(formatFixed8(p.quantity)).toBe('1');
+    expect(p.costBasisMinor).toBe(5000n);
+  });
+});
+
+describe('FIN-003: datos ya guardados con residuo (historial heredado)', () => {
+  it('el costo huérfano queda aparte y visible, y no contamina una compra y venta posteriores (FIN-T05)', async () => {
+    const { replayPositions, parseFixed8 } = await import('../src');
+    const base = { workspaceId: 'w', createdBy: 'u', currency: 'USD', note: null, source: 'MANUAL', exchangeRate: null, baseAmountMinor: null, splitNumerator: null, splitDenominator: null, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', version: 1, deletedAt: null, originDeviceId: null, accountId: 'a', assetId: 'x', feesMinor: 0n, unitPrice: null, quantity: null, grossAmountMinor: 0n } as const;
+    const txs = [
+      { ...base, id: '1', type: 'BUY', quantity: parseFixed8('0.00000001'), unitPrice: parseFixed8('100000000'), grossAmountMinor: 100n, occurredOn: '2026-01-01', occurredAt: '2026-01-01T10:00:00Z' },
+      { ...base, id: '2', type: 'REVERSE_SPLIT', splitNumerator: 1, splitDenominator: 1000, occurredOn: '2026-01-02', occurredAt: '2026-01-02T10:00:00Z' },
+      { ...base, id: '3', type: 'BUY', quantity: parseFixed8('1'), unitPrice: parseFixed8('1'), grossAmountMinor: 100n, occurredOn: '2026-01-03', occurredAt: '2026-01-03T10:00:00Z' },
+      { ...base, id: '4', type: 'SELL', quantity: parseFixed8('1'), unitPrice: parseFixed8('2'), grossAmountMinor: 200n, occurredOn: '2026-01-04', occurredAt: '2026-01-04T10:00:00Z' },
+    ];
+    const p = [...replayPositions(txs as never).values()][0]!;
+    expect(p.residualCostMinor).toBe(100n); // visible, not consumed
+    expect(p.realizedGainMinor).toBe(100n); // la venta realizó el margen del lote nuevo (200 − 100)
+    expect(p.costBasisMinor).toBe(0n);
+  });
+});

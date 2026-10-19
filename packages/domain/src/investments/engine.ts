@@ -54,6 +54,12 @@ export interface PositionState {
    * (shares and price per share both changed) and must be brought to the current one before it is used.
    */
   readonly splits: readonly AppliedSplit[];
+  /**
+   * Cost of lots whose shares a corporate action reduced to nothing (a fraction too small to represent, before
+   * any cash-in-lieu was recorded). Kept visible and apart: it is never consumed by a later sale nor handed to a
+   * later purchase, and it is not hidden. New splits that would create it are rejected when recorded.
+   */
+  readonly residualCostMinor: bigint;
 }
 
 /** A split or reverse split already applied to a position: `numerator` new shares for every `denominator` old ones. */
@@ -117,6 +123,7 @@ interface MutablePosition {
   lastTradePrice: Fixed8 | null;
   lastTradeAt: string | null;
   splits: AppliedSplit[];
+  residualCostMinor: bigint;
 }
 
 /**
@@ -142,6 +149,7 @@ export function replayPositions(transactions: readonly InvestmentTransaction[]):
         lastTradePrice: null,
         lastTradeAt: null,
         splits: [],
+        residualCostMinor: 0n,
       };
       positions.set(key, p);
     }
@@ -191,11 +199,17 @@ export function replayPositions(transactions: readonly InvestmentTransaction[]):
       case 'REVERSE_SPLIT': {
         const n = BigInt(tx.splitNumerator!);
         const d = BigInt(tx.splitDenominator!);
-        p.lots = p.lots.map((lot) => ({
-          ...lot,
-          quantity: roundHalfEven(lot.quantity * n, d),
-          originalQuantity: roundHalfEven(lot.originalQuantity * n, d),
-        }));
+        const next: Lot[] = [];
+        for (const lot of p.lots) {
+          const quantity = roundHalfEven(lot.quantity * n, d);
+          if (quantity === 0n && lot.costMinor > 0n) {
+            // Nothing left to sell: the cost stays on record, apart, instead of riding on a zero-share lot.
+            p.residualCostMinor += lot.costMinor;
+            continue;
+          }
+          next.push({ ...lot, quantity, originalQuantity: roundHalfEven(lot.originalQuantity * n, d) });
+        }
+        p.lots = next;
         if (p.lastTradePrice !== null) p.lastTradePrice = roundHalfEven(p.lastTradePrice * d, n);
         p.splits.push({ occurredAt: tx.occurredAt, numerator: n, denominator: d });
         break;
