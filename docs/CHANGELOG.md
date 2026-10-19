@@ -18,6 +18,7 @@ Despliegue (siempre): `cd /opt/siena && ./deploy/siena/update.sh`, y cerrar y vo
 - **FIN-004:** las mensualidades de una compra a meses suman el principal exacto: la última lleva el residuo (`installmentTotalMinor`, `occurrenceAmountMinor`). **Migraciones:** SQLite v27 (automática al abrir), Postgres `infra/postgres/migrations/0021_installment_total.sql` (columna nula, aplicar antes de desplegar si usas Postgres). Planes existentes no cambian. Pruebas: `audit-fin-installments.test.ts`, `account-sync-old-rows.test.ts`.
 - **AUTH-001:** editar un usuario como administrador ya no deja cambios parciales si el servidor rechaza la petición (valida todo antes, aplica en una transacción y avisa por correo después). Prueba en `accounts.test.ts`. Sin migraciones.
 - **AUTH-003:** los endpoints `thesis/*` con el módulo apagado responden 503 `agent_module_disabled` (antes 404). Prueba en `thesis.test.ts`. Sin migraciones; el cliente ya distingue 503 de 404.
+- **OPS-004:** `GET /api/auth/v1/logs/export` pagina con `after`, `hasMore` y `nextAfter` (antes truncaba en 5000 sin aviso). **OPS-005:** cambios de rol/nombre, borrado de usuario y cambios de retención/holds/exportación registran actor y objetivo (seudónimos) y un diff mínimo en el log AUDIT, sin migración. **OPS-007:** borrar una cuenta borra sus comentarios (texto e imagen). **OPS-008:** el stdout del relay usa la ruta normalizada. Pruebas en `logs.test.ts` y `accounts.test.ts`. OPS-003 y OPS-006 siguen pendientes (operación y política), ver `REMEDIACION.md`.
 
 ## 2026-10-17
 

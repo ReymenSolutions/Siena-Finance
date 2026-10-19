@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 import { createServer } from 'node:http';
 import { emailField, parseSecretKey, passwordProblem } from './accounts';
-import { createRelay } from './app';
+import { accessLogLine, createRelay } from './app';
 import { parseSmtpUrl, smtpMailer } from './mailer';
 import { ClaudeAi } from './ai';
 import { monthKey } from './ai-quota';
@@ -252,9 +252,8 @@ store.logs.record({ category: 'APPLICATION', severity: 'INFO', event: 'process.s
 const server = createServer((req, res) => {
   const started = Date.now();
   res.on('finish', () => {
-    // Method, path without query and status only: never headers or bodies.
-    const path = (req.url ?? '').split('?')[0];
-    process.stdout.write(`${req.method} ${path} ${res.statusCode} ${Date.now() - started}ms\n`);
+    // Method, normalized path (no query, ids or tokens) and status only: never headers or bodies.
+    process.stdout.write(accessLogLine(req.method, req.url, res.statusCode, Date.now() - started));
   });
   void handle(req, res);
 });

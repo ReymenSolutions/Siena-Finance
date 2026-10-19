@@ -80,3 +80,39 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 - **Vigente:** sí (`app.ts` guards de `thesis/*` y `thesis/commit`).
 - **Corrección:** ambos guards responden `503 agent_module_disabled` como el resto de módulos. Un recurso ajeno con el módulo encendido sigue en 404; anónimo 401. No se borra caché local ni se ejecuta IA.
 - **Prueba:** `apps/relay/test/thesis.test.ts` («AUTH-003»; fallaba antes con 404).
+
+## OPS-004 — exportación de auditoría truncada sin cursor (corregido)
+
+- **Vigente:** sí (5001 filas → 5000 exportadas; repetir devolvía las mismas).
+- **Corrección:** `LogStore.export` acepta `after` (id ya recibido) y devuelve `{ events, hasMore, nextAfter }`; `GET /api/auth/v1/logs/export?category=…&after=<id>` valida el cursor (400 si es inválido) y la exportación queda en auditoría con categoría, cursor y filas. Quien exporta repite con `after=nextAfter` hasta `hasMore=false`.
+- **Prueba** (`logs.test.ts`, fallaba antes): 5001 filas sintéticas, páginas hasta agotar, cada id exactamente una vez.
+- **Límite:** la purga de auditoría **no** se vincula automáticamente a un archivo externo; no hay botón de exportación en la app (solo API). 20001 filas y legal holds no se probaron por separado.
+
+## OPS-005 — auditoría crítica sin actor/objetivo/diff (corregido sin migración)
+
+- **Vigente:** sí (cambiar rol no dejaba ningún evento).
+- **Corrección:** `store.audit` acepta `actorId`, `targetId` y `detail` (solo cadenas cortas, números y booleanos); se escriben en el contexto del log AUDIT como seudónimos (`userRef`) junto al Request ID. Nuevas acciones `USER_ROLE_CHANGED` (de→a) y `USER_NAME_CHANGED` (sin el texto del nombre). `USER_DELETED`, `LOGS_RETENTION_CHANGED` (categoría, días anterior/nuevo), `LOGS_HOLD_CREATED/RELEASED` (id del hold) y `LOGS_EXPORTED` ahora llevan actor y detalle. La tabla `audit` no cambió.
+- **Prueba** (`accounts.test.ts`, fallaba antes): rol MEMBER→ADMIN con actor ≠ objetivo, request id, sin correos, nombres ni ids crudos en el texto.
+- **Pendiente (decisión):** qué lecturas administrativas sensibles deben auditarse (hoy solo cambios y exportación).
+
+## OPS-007 — borrar usuario no borraba su feedback (corregido; política elegida)
+
+- **Vigente:** sí.
+- **Política aplicada:** al borrar la cuenta se **eliminan** sus comentarios (texto, vínculo e imagen), coherente con el aviso de privacidad. Alternativa no elegida: anonimizar (conservar el texto sin vínculo). Se eligió borrar porque el texto libre puede contener datos personales. **Requiere confirmación del responsable** si se prefiere conservar comentarios anónimos.
+- **Prueba** (`accounts.test.ts`, fallaba antes): borra los de la persona y conserva los de otra.
+- **Pendiente:** reaplicar el borrado tras restaurar un respaldo anterior (procedimiento operativo, no automatizado).
+
+## OPS-008 — stdout con path crudo (corregido)
+
+- **Corrección:** `accessLogLine` (`app.ts`) reutiliza `normalizePath` y `main.ts` la imprime; sin query, ids ni tokens.
+- **Prueba:** `logs.test.ts` (UUID y `sst_…` → `:id`).
+
+## OPS-003 — alertamiento independiente (sin cerrar: requiere destino de alertas y VPS)
+
+- **Vigente:** sí; es brecha de configuración externa. No se añadió ningún proveedor ni scheduler (restricción de la tarea).
+- **Qué falta (operador):** monitor externo (uptime del dominio y `/healthz` del relay), alerta de antigüedad del último backup (el cron ya escribe un log local; falta un sentinela que lo vigile desde fuera), alerta de disco y de `process.started` repetido, con responsable y runbook. Aceptación: apagar el relay en staging y recibir la alarma.
+
+## OPS-006 — privacidad contradice la retención de auditoría (sin cerrar: decisión de política/jurídica)
+
+- **Vigente:** sí. `privacy.tsx` promete «hasta un año»; la tabla `audit` se purga a 365 días pero la categoría AUDIT del timeline (`log_events`) no tiene vencimiento automático.
+- **No se cambió** ni el aviso ni la retención: hay que decidir con el responsable/jurídico entre (A) ajustar el aviso a la retención real, (B) hacer vencer AUDIT a 365 días (con legal holds y copia previa), (C) otra matriz por categoría. Hasta entonces, la purga manual (`audit-purge`) sigue siendo la única forma de cumplir el año.

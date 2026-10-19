@@ -1324,8 +1324,9 @@ export function createRelay(options: RelayOptions) {
         const b = z.object({ category: z.enum(LOG_CATEGORIES), days: z.number().int().min(1).max(3650) }).safeParse(await readJson(req));
         if (!b.success) throw new HttpError(400, 'invalid_payload', 'Elige una categoría y entre 1 y 3650 días');
         if (b.data.category === 'AUDIT') throw new HttpError(400, 'invalid_payload', 'La auditoría no tiene vencimiento automático.');
+        const previousDays = store.logs.retention()[b.data.category];
         store.logs.setRetention(b.data.category, b.data.days);
-        store.audit('LOGS_RETENTION_CHANGED', at, { userId: me.id });
+        store.audit('LOGS_RETENTION_CHANGED', at, { userId: me.id, actorId: me.id, detail: { category: b.data.category, from: previousDays, to: b.data.days } });
         return send(res, 200, { ok: true, retention: store.logs.retention() });
       }
       if (path === `${AUTH}/logs/holds` && method === 'POST') {
@@ -1333,7 +1334,7 @@ export function createRelay(options: RelayOptions) {
         if (!b.success) throw new HttpError(400, 'invalid_payload', 'Indica el rango y el motivo');
         try {
           const id = store.logs.addHold({ ...b.data, actorRef: store.logs.userRef(me.id) });
-          store.audit('LOGS_HOLD_CREATED', at, { userId: me.id });
+          store.audit('LOGS_HOLD_CREATED', at, { userId: me.id, actorId: me.id, detail: { holdId: id } });
           return send(res, 201, { ok: true, id });
         } catch (error) {
           throw new HttpError(400, 'invalid_payload', error instanceof Error ? error.message : 'Rango inválido');
@@ -1342,14 +1343,18 @@ export function createRelay(options: RelayOptions) {
       const holdMatch = new RegExp(`^${AUTH}/logs/holds/(\\d{1,9})$`).exec(path);
       if (holdMatch && method === 'DELETE') {
         if (!store.logs.releaseHold(Number(holdMatch[1]))) throw new HttpError(404, 'not_found', 'Retención no encontrada');
-        store.audit('LOGS_HOLD_RELEASED', at, { userId: me.id });
+        store.audit('LOGS_HOLD_RELEASED', at, { userId: me.id, actorId: me.id, detail: { holdId: Number(holdMatch[1]) } });
         return send(res, 200, { ok: true });
       }
       if (path === `${AUTH}/logs/export` && method === 'GET') {
         const category = LOG_CATEGORIES.find((c) => c === url.searchParams.get('category'));
         if (!category) throw new HttpError(400, 'invalid_payload', 'Elige una categoría');
-        store.audit('LOGS_EXPORTED', at, { userId: me.id });
-        return send(res, 200, { ok: true, category, events: store.logs.export(category, { limit: 5000 }) });
+        const after = Number(url.searchParams.get('after') ?? 0);
+        if (!Number.isSafeInteger(after) || after < 0) throw new HttpError(400, 'invalid_payload', 'Cursor inválido');
+        const page = store.logs.export(category, { limit: 5000, after });
+        store.audit('LOGS_EXPORTED', at, { userId: me.id, actorId: me.id, detail: { category, after, rows: page.events.length } });
+        // `hasMore` true: ask again with `after=<nextAfter>` until it is false; one page is not the whole trail.
+        return send(res, 200, { ok: true, category, ...page });
       }
       if (path === `${AUTH}/logs/audit-purge` && method === 'POST') {
         const b = z.object({ olderThanDays: z.number().int().min(AUDIT_MIN_PURGE_DAYS).max(3650), confirm: z.literal('ELIMINAR AUDITORÍA') }).safeParse(await readJson(req));
@@ -1954,6 +1959,11 @@ export function normalizePath(url: string | undefined): string {
     .split('/')
     .map((seg) => (/^(?:sst|sdk|sws|inv|spr|sui|pkc|ssu|sgi)_/.test(seg) || /^[0-9a-f]{8}-[0-9a-f-]{20,}$/i.test(seg) || /^\d{4,}$/.test(seg) || seg.length > 40 ? ':id' : seg))
     .join('/');
+}
+
+/** OPS-008: the one stdout line per request: method, normalized path (no ids or secrets, no query), status, duration. */
+export function accessLogLine(method: string | undefined, url: string | undefined, status: number, durationMs: number): string {
+  return `${method ?? '-'} ${normalizePath(url)} ${status} ${durationMs}ms\n`;
 }
 
 /** What an administrator needs of the traffic: failures, denials, throttling, slow calls and every AI/agent call. */

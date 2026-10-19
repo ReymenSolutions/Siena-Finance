@@ -682,6 +682,9 @@ export function createAccounts(deps: AccountDeps) {
         store.audit('USER_EMAIL_CHANGED', at, { userId: id });
       }
       store.updateUser(id, { ...(b.data.role ? { role: b.data.role as UserRole } : {}), ...(b.data.name ? { name: b.data.name } : {}) });
+      // OPS-005: privileged changes name who did them and to whom (pseudonyms), with the role pair but never the name's text.
+      if (b.data.role && b.data.role !== target.role) store.audit('USER_ROLE_CHANGED', at, { userId: id, actorId: admin.id, targetId: id, detail: { from: target.role, to: b.data.role } });
+      if (b.data.name && b.data.name !== target.name) store.audit('USER_NAME_CHANGED', at, { userId: id, actorId: admin.id, targetId: id });
       if (b.data.plan === 'FREE') revokeAll(store, id, at);
       else if (b.data.plan === 'PLUS' || b.data.planUntil !== undefined) grantByAdmin(store, id, b.data.planUntil ?? null, admin.id, at);
       if (b.data.plan !== undefined || b.data.planUntil !== undefined || b.data.aiQuota !== undefined) {
@@ -742,7 +745,7 @@ export function createAccounts(deps: AccountDeps) {
       throw new AccountError(409, 'pays_by_card', 'Esta persona paga Siena+ con tarjeta: cancela primero su suscripción en Stripe para no seguir cobrándole.');
     }
     store.deleteUser(id, at);
-    store.audit('USER_DELETED', at, { userId: admin.id });
+    store.audit('USER_DELETED', at, { userId: admin.id, actorId: admin.id, targetId: id, detail: { role: target.role } });
   }
 
   return {

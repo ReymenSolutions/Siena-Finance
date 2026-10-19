@@ -70,7 +70,7 @@ Triggers: `log_events` **no se puede actualizar** (solo escritura) y las líneas
 
 ## 7. Auditoría crítica
 
-- Sin vencimiento automático. Exportable (`GET /logs/export?category=AUDIT`). Eliminación autorizada solo con `POST /logs/audit-purge` (administrador, confirmación escrita `ELIMINAR AUDITORÍA`, solo líneas con más de 365 días, respeta *legal holds*) y la propia purga queda en la auditoría.
+- Sin vencimiento automático. Exportable por páginas (`GET /logs/export?category=AUDIT&after=<id>`: repite con `nextAfter` mientras `hasMore` sea true). Los cambios privilegiados llevan actor, objetivo (seudónimos) y un diff mínimo en el contexto. Eliminación autorizada solo con `POST /logs/audit-purge` (administrador, confirmación escrita `ELIMINAR AUDITORÍA`, solo líneas con más de 365 días, respeta *legal holds*) y la propia purga queda en la auditoría.
 
 ## 8. Operación y recuperación
 
@@ -89,7 +89,7 @@ Triggers: `log_events` **no se puede actualizar** (solo escritura) y las líneas
 | `POST /logs/maintenance {dryRun}` | limpieza manual (simulada por defecto) |
 | `PUT /logs/retention {category, days}` | cambiar la retención (no aplica a `AUDIT`) |
 | `POST /logs/holds`, `DELETE /logs/holds/:id` | retenciones legales |
-| `GET /logs/export?category=` | exportar (p. ej. auditoría) |
+| `GET /logs/export?category=&after=` | exportar (p. ej. auditoría) |
 | `POST /logs/audit-purge` | eliminación autorizada de auditoría (>365 días, confirmación escrita) |
 | `POST /api/auth/v1/client-log` | errores de la app; cualquier sesión, 30 por 10 min, redactado |
 

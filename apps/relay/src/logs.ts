@@ -563,13 +563,17 @@ export class LogStore {
     }
   }
 
-  /** Exports rows of a category (the audit trail before an authorized purge), oldest first. */
-  export(category: LogCategory, options: { until?: string; limit?: number } = {}): LogRow[] {
+  /**
+   * Exports rows of a category (the audit trail before an authorized purge), oldest first. OPS-004: `after` is a
+   * stable cursor (the last id already received), and `hasMore` says whether a page is the whole story.
+   */
+  export(category: LogCategory, options: { until?: string; limit?: number; after?: number } = {}): { events: LogRow[]; hasMore: boolean; nextAfter: number | null } {
     const limit = Math.min(options.limit ?? 5000, 20_000);
     const rows = this.db
-      .prepare(`SELECT id FROM log_events WHERE category = ? ${options.until ? 'AND ts <= ?' : ''} ORDER BY id ASC LIMIT ?`)
-      .all(...(options.until ? [category, options.until, limit] : [category, limit])) as { id: number }[];
-    return rows.length === 0 ? [] : this.rowsByIds(rows.map((r) => Number(r.id)));
+      .prepare(`SELECT id FROM log_events WHERE category = ? AND id > ? ${options.until ? 'AND ts <= ?' : ''} ORDER BY id ASC LIMIT ?`)
+      .all(...(options.until ? [category, options.after ?? 0, options.until, limit + 1] : [category, options.after ?? 0, limit + 1])) as { id: number }[];
+    const page = rows.slice(0, limit);
+    return { events: page.length === 0 ? [] : this.rowsByIds(page.map((r) => Number(r.id))), hasMore: rows.length > limit, nextAfter: page.length === 0 ? null : Number(page[page.length - 1]!.id) };
   }
 
   private rowsByIds(ids: number[]): LogRow[] {
