@@ -329,7 +329,7 @@ export function estimateCostUsd(model: string, input: number, output: number): n
 export class ClaudeAi implements AiEngine {
   private readonly client: Anthropic;
   /** Called with the tokens each real request used (the server stores them for the admin's estimate). */
-  onUsage?: (usage: { model: string; input: number; output: number }) => void;
+  onUsage?: (usage: { model: string; requestedModel: string; input: number; output: number }) => void;
 
   constructor(
     apiKey: string,
@@ -349,10 +349,16 @@ export class ClaudeAi implements AiEngine {
     return this.model;
   }
 
-  private report(usage: { input_tokens: number; output_tokens: number } | undefined): void {
+  /**
+   * AI-004: `model` is the one that answered (a server-side fallback or an alias can make it differ from the one
+   * asked for); `requestedModel` is the configured one. Prices come from the model that answered, so an unknown one
+   * gives no estimate instead of the configured model's price.
+   */
+  private report(usage: { input_tokens: number; output_tokens: number } | undefined, answeredBy?: string): void {
     if (!usage) return;
     try {
-      this.onUsage?.({ model: this.model, input: usage.input_tokens, output: usage.output_tokens });
+      const model = typeof answeredBy === "string" && answeredBy.trim() !== "" ? answeredBy : this.model;
+      this.onUsage?.({ model, requestedModel: this.model, input: usage.input_tokens, output: usage.output_tokens });
     } catch {
       // Counting must never break an answer.
     }
@@ -380,7 +386,7 @@ export class ClaudeAi implements AiEngine {
       system,
       messages: [...history, { role: "user", content }],
     });
-    this.report(response.usage);
+    this.report(response.usage, response.model);
     if (response.stop_reason === "refusal")
       throw new AiRefusal("No puedo ayudar con esa solicitud.");
     if (response.parsed_output == null) throw new Error("unparseable");
@@ -460,7 +466,7 @@ export class ClaudeAi implements AiEngine {
       { timeout: 110_000 },
     );
     const message = await stream.finalMessage();
-    this.report(message.usage);
+    this.report(message.usage, message.model);
     if (message.stop_reason === "refusal")
       throw new AiRefusal("No puedo ayudar con esa solicitud.");
     // Cut off: a partial list would silently miss movements.

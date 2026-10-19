@@ -116,3 +116,24 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 
 - **Vigente:** sí. `privacy.tsx` promete «hasta un año»; la tabla `audit` se purga a 365 días pero la categoría AUDIT del timeline (`log_events`) no tiene vencimiento automático.
 - **No se cambió** ni el aviso ni la retención: hay que decidir con el responsable/jurídico entre (A) ajustar el aviso a la retención real, (B) hacer vencer AUDIT a 365 días (con legal holds y copia previa), (C) otra matriz por categoría. Hasta entonces, la purga manual (`audit-purge`) sigue siendo la única forma de cumplir el año.
+
+## AI-002 — apagar un módulo no contenía su acción dentro del chat (corregido para escrituras; lecturas = decisión)
+
+- **Vigente:** sí. Chat ON + Monitoring OFF: `/chat/prepare` → 200 y `/chat/confirm` creaba la regla.
+- **Corrección:** `ChatActions` recibe qué módulos corren (`ChatActionModules`, derivado en `app.ts` de las mismas opciones que protegen las rutas directas). `prepare` **y** `decide` exigen el módulo de la acción (`CREATE_ALERT`/`CREATE_MONITORING_RULE`→monitoring, `CREATE_PROPOSAL`→portfolio, `SAVE_OPPORTUNITY`→scout, `UPDATE_THESIS`→thesis); si está apagado responde `503 agent_module_disabled`. Un preview creado antes de apagar se rechaza al aceptar (no escribe, queda pendiente) y, al reactivar el módulo, puede aceptarse.
+- **Prueba** (`agent-chat.test.ts`, fallaba antes con 200): 503 por HTTP, preview previo rechazado, reactivar conserva.
+- **Decisión pendiente (política):** ¿los flags de módulo solo ocultan endpoints o son kill-switch de todo el dominio? Las **lecturas** de Chat (ChatTools/ChatOrchestrator delegan a otros módulos) no se bloquearon: cambiaría qué responde el chat educativo/local. El chat educativo y las lecturas locales siguen disponibles.
+
+## AI-003 — reevaluación de tesis no reunía confirmaciones múltiples (corregido)
+
+- **Vigente:** sí. Con `confirmations=2` y dos corridas Research retenidas el resultado era `UNAVAILABLE` (el orquestador usaba solo la primera corrida).
+- **Corrección:** `thesis-orchestrator.ts` suma, sin `researchRunId` explícito, las corridas más recientes del mismo activo (máx. 12, solo las métricas de las condiciones y hasta 100 evidencias); con `researchRunId` sigue usando solo esa corrida. `thesis-engine.ts`: una confirmación por **periodo** (dos descargas del mismo periodo cuentan una; se conserva la más reciente), y las métricas sin periodo (técnicas) se distinguen por fecha efectiva. El motor no se relajó: sigue exigiendo N observaciones únicas frescas y compatibles; ninguna evaluación modifica la tesis.
+- **Pruebas** (`thesis.test.ts`, fallaban antes): 2 periodos distintos → `TRIGGERED` (1 corrida → `UNAVAILABLE`); 2 descargas del mismo periodo → `UNAVAILABLE`. Dominio 449/449.
+- **Límite:** monitoring recorre el mismo `review` (no se probó por separado); no hay prueba de null/stale/future/listado distinto más allá de las ya existentes del motor.
+
+## AI-004 — el fallback legacy registraba el modelo configurado (corregido)
+
+- **Vigente:** sí (reproducido con cliente simulado).
+- **Corrección:** `ClaudeAi.report` usa `response.model` (el que respondió); `onUsage` entrega `model` y `requestedModel`; `main.ts` suma tokens por el modelo que respondió y registra ambos en el log técnico. Una tarifa desconocida sigue dando costo estimado `null` (no se inventa).
+- **Prueba** (`ai.test.ts`, fallaba antes): distinto, igual, sin modelo en la respuesta, tarifa desconocida. Sin llamadas pagadas.
+- **Límite:** no se desglosan tokens de caché; reconciliación con factura real pendiente de staging autorizado.

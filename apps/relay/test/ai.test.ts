@@ -1,8 +1,9 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import type { AiEngine } from '../src/ai';
-import { AiRefusal, toParseResult, toReceiptResult, toStatementResult } from '../src/ai';
+import { AiRefusal, ClaudeAi, estimateCostUsd, toParseResult, toReceiptResult, toStatementResult } from '../src/ai';
 import { createRelay } from '../src/app';
 import { RelayStore } from '../src/store';
 
@@ -132,5 +133,33 @@ describe('relay AI endpoints', () => {
     for (let i = 0; i < 11; i++) statuses.push((await call('/api/ai/v1/parse', parseBody, device)).status);
     expect(statuses.slice(0, 10).every((s) => s === 200)).toBe(true);
     expect(statuses[10]).toBe(429);
+  });
+});
+
+describe('AI-004: el uso se registra con el modelo que respondió', () => {
+  const answer = (model: unknown) => ({
+    model,
+    usage: { input_tokens: 100, output_tokens: 20 },
+    stop_reason: 'end_turn',
+    parsed_output: { ok: true },
+  });
+  async function run(model: unknown) {
+    const ai = new ClaudeAi('sk-test-no-network', 'configured-model');
+    const seen: { model: string; requestedModel: string; input: number; output: number }[] = [];
+    ai.onUsage = (u) => seen.push(u);
+    (ai as unknown as { client: unknown }).client = { beta: { messages: { parse: async () => answer(model) } } };
+    await (ai as unknown as { structured: (s: z.ZodType, sys: string, content: string, effort: 'low') => Promise<unknown> }).structured(z.object({ ok: z.boolean() }), 'system', 'texto', 'low');
+    return seen;
+  }
+  it('modelo distinto (fallback): registra el que respondió y conserva el pedido', async () => {
+    expect(await run('actual-fallback-model')).toEqual([{ model: 'actual-fallback-model', requestedModel: 'configured-model', input: 100, output: 20 }]);
+  });
+  it('mismo modelo: sin cambios; sin modelo en la respuesta: el configurado', async () => {
+    expect((await run('configured-model'))[0]).toMatchObject({ model: 'configured-model' });
+    expect((await run(undefined))[0]).toMatchObject({ model: 'configured-model' });
+  });
+  it('una tarifa desconocida no se inventa', () => {
+    expect(estimateCostUsd('actual-fallback-model', 100, 20)).toBeNull();
+    expect(estimateCostUsd('claude-sonnet-5-5', 1_000_000, 0)).toBe(2);
   });
 });

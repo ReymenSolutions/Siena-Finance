@@ -27,6 +27,10 @@ export class ThesisOrchestrator {
     const at = this.now().toISOString(), content = thesis.thesisDetails.content, evidence: ThesisEvidence[] = [];
     const runs = this.store.agentRecentRuns(this.owner);
     let researchMatched = false;
+    // AI-003: a condition with several confirmations needs one observation per period, so older retained runs of the
+    // same asset also contribute (only the metrics the conditions use, newest first, at most 12 runs).
+    const conditionMetrics = new Set(content.conditions.flatMap((c) => (c.metric ? [c.metric] : [])));
+    let matchedRuns = 0;
     for (const stored of runs) {
       const run = researchRunSchema.safeParse(JSON.parse(this.cipher.open(stored.body)));
       if (!run.success || Date.parse(run.data.createdAt)>Date.parse(at) || run.data.userId !== this.owner || run.data.assetId !== thesis.assetId || run.data.selection.workspaceId !== thesis.workspaceId || thesis.accountId && !run.data.selection.accountIds.includes(thesis.accountId) || request.researchRunId && request.researchRunId !== run.data.id) continue;
@@ -40,12 +44,13 @@ export class ThesisOrchestrator {
         // Basic reference history stays partial and never becomes technical evidence.
         for (const [metric, value] of Object.entries(metrics)) {
           if (value === null || !Number.isFinite(value)) continue;
+          if (matchedRuns > 0 && (!conditionMetrics.has(metric) || evidence.length >= 100)) continue;
           const unit = metric.endsWith('Pct') ? 'percent' : metric.endsWith('Pp') ? 'percentage_points' : ['pe','forwardPe','ps','evEbitda','debtEbitda','peg'].includes(metric) ? 'ratio' : key === 'technical' && metric === 'rsi14' ? 'index' : metric==='observations'?'count':'currency';
           // Price-only Basic is reference data, never sufficient for technical invalidation.
           evidence.push({ id:createHash('sha256').update(`${run.data.id}:${key}:${metric}`).digest('hex'), type: key === 'fundamentals' ? 'FUNDAMENTAL_METRIC' : key === 'technical' ? 'TECHNICAL_METRIC' : 'RESEARCH', source: s.meta.source, reference: `sections.${key}.${metric}`, runId: run.data.id, assetId: thesis.assetId, metric, value, currency: unit === 'currency' ? key==='fundamentals'?report.sections.fundamentals.data!.currency:report.identity.quoteCurrency : null, unit, period: key === 'fundamentals' ? report.sections.fundamentals.data!.periodEnd : null, listing: report.identity.originalMarket, effectiveAt: effective, retrievedAt: s.meta.retrievedAt, freshness: isOld ? 'STALE' : key === 'history' ? 'PARTIAL' : s.meta.state==='PARTIAL'?'READY':s.meta.state, origin:'CACHED_LIVE_DATA', qualityReason: key === 'history' ? 'EOD reference; adjustment UNKNOWN' : s.meta.reasons.join(';') || null });
         }
       }
-      break;
+      if (request.researchRunId || ++matchedRuns >= 12) break;
     }
     if (request.researchRunId && !researchMatched) throw new DomainError('NOT_FOUND', 'Research evidence no disponible/autorizada');
     if (request.portfolioRunId) {

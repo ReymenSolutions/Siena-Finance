@@ -2,7 +2,7 @@ import { AdvancedIntelligenceOrchestrator } from './agent/advanced-orchestrator'
 import { enforceAgentAI } from './agent/ai-enforcement';
 import { InvestmentChatOrchestrator } from './agent/chat-orchestrator';
 import type { ChatOptions } from './agent/chat-orchestrator';
-import { ChatActions } from './agent/chat-actions';
+import { AgentModuleDisabledError, ChatActions } from './agent/chat-actions';
 import { MonitoringOrchestrator } from './agent/monitoring-orchestrator';
 import { monitoringCommitSchema,monitoringRuleSchema,ACCOUNT_SCOUT_CAPABILITY } from '@siena/domain';
 import { OpportunityScoutOrchestrator,scoutActionSchema } from './agent/scout-orchestrator';
@@ -974,7 +974,7 @@ export function createRelay(options: RelayOptions) {
       if(path.startsWith(`${AGENT}/chat/`)&&method==='POST'){
         if(!options.chat)throw new HttpError(503, 'agent_module_disabled', 'Chat no habilitado');
         const config={...options.chat,domain:enforceAgentAI(options.chat.domain,store,me.id)},cipher={seal:sealRow,open:openRow},agent=new InvestmentChatOrchestrator(store,me.id,cipher,config,now);
-        const chatId=z.string().min(1).max(100),version=z.number().int().positive();
+        const chatModules={monitoring:!!options.monitoring,portfolio:!!options.portfolio,scout:!!options.scout,thesis:!!options.thesis},chatId=z.string().min(1).max(100),version=z.number().int().positive();
         try {
           const raw=await readJson(req,24*1024);
           if(path.endsWith('/open'))return send(res,200,{conversation:agent.open(raw)});
@@ -982,15 +982,15 @@ export function createRelay(options: RelayOptions) {
           if(path.endsWith('/read')){const b=parse(z.object({conversationId:chatId}).strict(),raw);return send(res,200,agent.read(b.conversationId));}
           if(path.endsWith('/delete')){const b=parse(z.object({conversationId:chatId,expectedVersion:version}).strict(),raw);agent.read(b.conversationId);store.chat.delete(me.id,b.conversationId,b.expectedVersion,cipher);store.audit('CHAT_CONVERSATION_DELETED',at,{userId:me.id});return send(res,200,{deleted:true});}
           if(path.endsWith('/cancel')){const b=parse(z.object({conversationId:chatId,turnId:chatId}).strict(),raw);agent.cancel(b.conversationId,b.turnId);return send(res,200,{cancelled:true});}
-          if(path.endsWith('/prepare')){const b=parse(z.object({conversationId:chatId,expectedVersion:version,action:z.unknown()}).strict(),raw);return send(res,200,{action:new ChatActions(store,me.id,cipher,config.domain,now).prepare(b.conversationId,b.expectedVersion,b.action)});}
-          if(path.endsWith('/confirm')){const b=parse(z.object({actionId:chatId,previewHash:z.string().length(64),decision:z.enum(['ACCEPTED','REJECTED'])}).strict(),raw);return send(res,200,{action:new ChatActions(store,me.id,cipher,config.domain,now).decide(b.actionId,b.previewHash,b.decision)});}
+          if(path.endsWith('/prepare')){const b=parse(z.object({conversationId:chatId,expectedVersion:version,action:z.unknown()}).strict(),raw);return send(res,200,{action:new ChatActions(store,me.id,cipher,config.domain,now,chatModules).prepare(b.conversationId,b.expectedVersion,b.action)});}
+          if(path.endsWith('/confirm')){const b=parse(z.object({actionId:chatId,previewHash:z.string().length(64),decision:z.enum(['ACCEPTED','REJECTED'])}).strict(),raw);return send(res,200,{action:new ChatActions(store,me.id,cipher,config.domain,now,chatModules).decide(b.actionId,b.previewHash,b.decision)});}
           if(path.endsWith('/turn')){
             const b=parse(z.object({conversationId:chatId,expectedVersion:version,turnId:chatId,text:z.string().min(1).max(4000)}).strict(),raw),controller=new AbortController(),abort=()=>{if(!res.writableEnded)controller.abort();};req.once('aborted',abort);res.once('close',abort);
             const stream=req.headers.accept==='text/event-stream';if(stream){agent.read(b.conversationId);res.writeHead(200,{'content-type':'text/event-stream','cache-control':'no-store','x-accel-buffering':'no'});}
             try{const result=await agent.turn(b.conversationId,b.expectedVersion,b.turnId,b.text,controller.signal,p=>{if(stream&&!res.destroyed)res.write(`event: progress\ndata: ${JSON.stringify(p)}\n\n`);});if(stream){if(!res.destroyed)res.end(`event: final\ndata: ${JSON.stringify(result)}\n\n`);return;}return send(res,200,result);}
             catch(e){if(stream){if(!res.destroyed)res.end('event: error\ndata: {"error":"turn_failed"}\n\n');return;}throw e;}finally{req.off('aborted',abort);res.off('close',abort);}
           }
-        }catch(e){if(isDomainError(e))throw new HttpError(e.code==='CONFLICT'?409:e.code==='FORBIDDEN'?403:e.code==='NOT_FOUND'?404:400,e.code.toLowerCase(),e.message);if(e instanceof AgentProviderError)throw new HttpError(400,e.code.toLowerCase(),e.message);if(e instanceof z.ZodError)throw new HttpError(400,'invalid','Contrato chat inválido');throw e;}
+        }catch(e){if(e instanceof AgentModuleDisabledError)throw new HttpError(503,'agent_module_disabled',e.message);if(isDomainError(e))throw new HttpError(e.code==='CONFLICT'?409:e.code==='FORBIDDEN'?403:e.code==='NOT_FOUND'?404:400,e.code.toLowerCase(),e.message);if(e instanceof AgentProviderError)throw new HttpError(400,e.code.toLowerCase(),e.message);if(e instanceof z.ZodError)throw new HttpError(400,'invalid','Contrato chat inválido');throw e;}
         throw new HttpError(404,'not_found','Ruta chat desconocida');
       }
       if(path.startsWith(`${AGENT}/monitoring/`)&&method==='POST'){

@@ -185,7 +185,7 @@ if (ai)
   ai.onUsage = (u) => {
     store.addAiTokens(monthKey(new Date(), aiTimeZone), u.model, u.input, u.output);
     // Technical trace only: model and tokens, never what was asked or answered.
-    store.logs.record({ category: 'AI_AGENT', severity: 'INFO', event: 'ai.usage', message: `IA: ${u.model} ${u.input}+${u.output} tokens`, context: { model: u.model, inputTokens: u.input, outputTokens: u.output } });
+    store.logs.record({ category: 'AI_AGENT', severity: 'INFO', event: 'ai.usage', message: `IA: ${u.model} ${u.input}+${u.output} tokens`, context: { model: u.model, requestedModel: u.requestedModel, inputTokens: u.input, outputTokens: u.output } });
   };
 const research = researchFromEnv(process.env, store);
 const advanced = advancedFromEnv(process.env,store);
