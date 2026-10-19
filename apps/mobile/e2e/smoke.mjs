@@ -62,7 +62,11 @@ export default async function ({ page, shot, base }) {
   await page.goto(`${base}/budget/new`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(1000);
   await page.getByLabel('Monto').first().fill('4000');
-  await click('Comida');
+  // QAE-001: the categories are a list field now (open it, tick «Comida», close it), not chips.
+  await page.getByLabel(/^Categorías:/).first().click();
+  await page.waitForTimeout(500);
+  await page.getByRole('checkbox', { name: 'Comida' }).first().click();
+  await click('Listo', { exact: true });
   await click('Guardar', { exact: true });
   await page.waitForTimeout(800);
   await page.goto(`${base}/recurring/new`, { waitUntil: 'networkidle' });
