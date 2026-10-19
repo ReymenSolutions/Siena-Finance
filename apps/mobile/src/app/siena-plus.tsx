@@ -13,7 +13,7 @@ import { refreshAiStatus } from '../features/ai-status';
 import { Sheet, useToast } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
 import { SienaLogo } from '../ui/Logo';
-import { Banner, Button, Card, Field, Input, Loading, Row, Screen, Text } from '../ui/primitives';
+import { Banner, Button, Card, Field, Input, LoadFailed, Loading, Row, Screen, Text } from '../ui/primitives';
 import { radius, space, usePalette } from '../ui/theme';
 
 /**
@@ -26,7 +26,7 @@ export default function SienaPlus() {
   const p = usePalette();
   const toast = useToast();
   const [version, setVersion] = useState(0);
-  const { data, error } = useData(async () => ({ usage: await aiUsage(), billing: await billingInfo() }), [version]);
+  const { data, error, reload: reloadData } = useData(async () => ({ usage: await aiUsage(), billing: await billingInfo() }), [version]);
   const [redeeming, setRedeeming] = useState(false);
   const [paying, setPaying] = useState<BillingMethod | 'portal' | null>(null);
   // Coming back from the payment page: ?pago=ok (paid), pendiente (OXXO/SPEI not paid yet) or cancelado.
@@ -50,7 +50,7 @@ export default function SienaPlus() {
   }, [pago, data?.usage.plan]);
 
   if (error) return <Screen back title="Siena+"><Banner tone="warning">{errorMessage(error)}</Banner></Screen>;
-  if (!data) return <Screen back title="Siena+"><Loading /></Screen>;
+  if (!data) return <Screen back title="Siena+">{error ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
 
   const { usage, billing } = data;
   const plans = usage.plans ?? { free: 25, plus: 300 };

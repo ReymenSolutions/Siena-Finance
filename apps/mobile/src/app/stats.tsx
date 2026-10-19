@@ -7,7 +7,7 @@ import { useData, useReady } from '../data/session';
 import { today } from '../features/lookups';
 import { Amount } from '../ui/money';
 import { BarList, ChartCard, chartColors, ColumnChart, LineChart } from '../ui/charts';
-import { Card, Chip, Loading, Row, Screen, Segmented, SectionTitle, Text } from '../ui/primitives';
+import { Card, Chip, LoadFailed, Loading, Row, Screen, SectionTitle, Segmented, Text } from '../ui/primitives';
 import { usePalette } from '../ui/theme';
 
 type Period = 'week' | 'month' | 'quarter' | 'year';
@@ -33,7 +33,7 @@ export default function Stats() {
   const [offset, setOffset] = useState(0);
   const anchor = period === 'month' ? addMonths(day, offset) : period === 'year' ? addMonths(day, offset * 12) : period === 'quarter' ? addMonths(day, offset * 3) : addMonths(day, 0);
   const range = rangeFor(period, period === 'week' ? addMonths(day, 0) : anchor);
-  const { data } = useData((s) => s.services.finance.statistics(s.ctx, range, day), [range.start, range.end, day]);
+  const { data, error: dataError, reload: reloadData } = useData((s) => s.services.finance.statistics(s.ctx, range, day), [range.start, range.end, day]);
   const base = session.workspace.baseCurrency;
   const title = period === 'month' ? formatMonth(range.start) : `${formatShortDate(range.start)} – ${formatShortDate(range.end)}`;
 
@@ -54,7 +54,7 @@ export default function Stats() {
         <Text variant="heading">{title}</Text>
       )}
       {!data ? (
-        <Loading />
+        dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />
       ) : (
         <>
           <Card>

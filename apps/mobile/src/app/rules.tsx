@@ -5,7 +5,7 @@ import { errorMessage } from '../data/errors';
 import { useData, useReady } from '../data/session';
 import { CategoryPicker } from '../features/pickers';
 import { ConfirmSheet, Sheet, useToast } from '../ui/feedback';
-import { Banner, Button, Card, Divider, EmptyState, Field, Input, ListItem, Loading, Row, Screen, SectionTitle, Text, Toggle } from '../ui/primitives';
+import { Banner, Button, Card, Divider, EmptyState, Field, Input, ListItem, LoadFailed, Loading, Row, Screen, SectionTitle, Text, Toggle } from '../ui/primitives';
 
 /**
  * «Reglas de categorización»: when the merchant says X, the category is Y.
@@ -22,11 +22,11 @@ export default function Rules() {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { data } = useData(async (s) => {
+  const { data, error: dataError, reload: reloadData } = useData(async (s) => {
     const [rules, categories] = await Promise.all([s.services.imports.merchantRules(s.ctx), s.services.categories.listCategories(s.ctx)]);
     return { rules: rules.filter((r) => r.source === 'USER'), categories };
   });
-  if (!data) return <Screen back title="Reglas"><Loading /></Screen>;
+  if (!data) return <Screen back title="Reglas">{dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
   const categoryName = (id: string | null) => {
     const c = data.categories.find((x) => x.id === id);
     return c ? `${c.icon}  ${c.name}` : 'Sin categoría';

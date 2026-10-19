@@ -8,7 +8,7 @@ import { useData, useReady } from '../../data/session';
 import { today } from '../../features/lookups';
 import { hapticSuccess, useToast } from '../../ui/feedback';
 import { Amount } from '../../ui/money';
-import { Banner, Button, Card, Divider, EmptyState, ListItem, Loading, Row, Screen, SectionTitle, Text } from '../../ui/primitives';
+import { Banner, Button, Card, Divider, EmptyState, ListItem, LoadFailed, Loading, Row, Screen, SectionTitle, Text } from '../../ui/primitives';
 
 /** Recurring payments, upcoming occurrences and subscriptions (spec §35, §37, §39). */
 export default function Recurring() {
@@ -16,7 +16,7 @@ export default function Recurring() {
   const toast = useToast();
   const day = today();
   const [error, setError] = useState<string | null>(null);
-  const { data } = useData(async (s) => {
+  const { data, error: dataError, reload: reloadData } = useData(async (s) => {
     const snapshot = await s.services.finance.snapshot(s.ctx);
     return {
       snapshot,
@@ -24,7 +24,7 @@ export default function Recurring() {
       subscriptions: s.services.finance.subscriptions(snapshot),
     };
   }, [day]);
-  if (!data) return <Screen back title="Recurrentes"><Loading /></Screen>;
+  if (!data) return <Screen back title="Recurrentes">{dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
   const base = session.workspace.baseCurrency;
 
   const register = async (ruleId: string, date: string) => {

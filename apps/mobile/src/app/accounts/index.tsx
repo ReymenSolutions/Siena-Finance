@@ -8,7 +8,7 @@ import { useData, useReady } from '../../data/session';
 import { today } from '../../features/lookups';
 import { routeForAccount } from '../../features/obligations';
 import { Amount } from '../../ui/money';
-import { Button, Card, Divider, EmptyState, ListItem, Loading, Row, Screen, Segmented, SectionTitle, Text } from '../../ui/primitives';
+import { Button, Card, Divider, EmptyState, ListItem, LoadFailed, Loading, Row, Screen, SectionTitle, Segmented, Text } from '../../ui/primitives';
 
 const ORDER: NetWorthGroup[] = ['LIQUIDITY', 'SAVINGS', 'INVESTMENTS', 'RECEIVABLES', 'OTHER', 'DEBT'];
 
@@ -27,7 +27,7 @@ const readView = (): View_ => {
 /** Accounts grouped as in net worth (spec §9, §25), or by currency with a subtotal each. */
 export default function Accounts() {
   const session = useReady();
-  const { data } = useData((s) => s.services.finance.overview(s.ctx, today()));
+  const { data, error: dataError, reload: reloadData } = useData((s) => s.services.finance.overview(s.ctx, today()));
   // A goal's own balance is $0 when its savings live in linked accounts: show what it has saved (no double count: the
   // linked account keeps its own balance in the totals).
   const { data: goals } = useData(async (s) => {
@@ -45,7 +45,7 @@ export default function Accounts() {
       // A preference only.
     }
   };
-  if (!data) return <Screen back title="Cuentas"><Loading /></Screen>;
+  if (!data) return <Screen back title="Cuentas">{dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
   const base = data.baseCurrency;
   const all: (AccountValuation & { group: NetWorthGroup })[] = [...data.netWorth.accounts, ...data.netWorth.unconverted.map((v) => ({ ...v, group: groupFor(v) }))];
   const currencies = [...new Set(all.map((v) => v.account.currency))].sort((a, b) => (a === base ? -1 : b === base ? 1 : a.localeCompare(b)));

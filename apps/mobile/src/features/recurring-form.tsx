@@ -7,7 +7,7 @@ import { errorMessage } from '../data/errors';
 import { useData, useReady } from '../data/session';
 import { ConfirmSheet, hapticSuccess, useToast } from '../ui/feedback';
 import { MoneyInput } from '../ui/money';
-import { Banner, Button, Chip, ChipGroup, Field, Input, Loading, Row, Screen, Segmented, Text, Toggle } from '../ui/primitives';
+import { Banner, Button, Chip, ChipGroup, Field, Input, LoadFailed, Loading, Row, Screen, Segmented, Text, Toggle } from '../ui/primitives';
 import { today } from './lookups';
 import { AccountPicker, CategoryPicker, DatePicker } from './pickers';
 
@@ -28,7 +28,7 @@ export function RecurringForm({ existing, fromTransaction, preset }: { existing?
   const session = useReady();
   const toast = useToast();
   const day = today();
-  const { data } = useData((s) => s.services.finance.snapshot(s.ctx));
+  const { data, error: dataError, reload: reloadData } = useData((s) => s.services.finance.snapshot(s.ctx));
   const src = fromTransaction && (fromTransaction.type === 'EXPENSE' || fromTransaction.type === 'INCOME' || fromTransaction.type === 'TRANSFER') ? fromTransaction : undefined;
   const [type, setType] = useState<RecurringRule['type']>(existing?.type ?? (src?.type as RecurringRule['type'] | undefined) ?? preset?.type ?? 'EXPENSE');
   const [editedName, setName] = useState<string | null>(null);
@@ -53,7 +53,7 @@ export function RecurringForm({ existing, fromTransaction, preset }: { existing?
   const [error, setError] = useState<string | null>(null);
 
   const accountId = pickedAccountId ?? data?.settings?.defaultAccountId ?? data?.accounts.find((a) => a.includeInLiquidity)?.id ?? null;
-  if (!data) return <Screen back title="Recurrente"><Loading /></Screen>;
+  if (!data) return <Screen back title="Recurrente">{dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
 
   const save = async () => {
     setBusy(true);

@@ -19,7 +19,7 @@ import { OptionalDatePicker } from '../../features/pickers';
 import { TransactionRow } from '../../features/rows';
 import { ConfirmSheet, hapticSuccess, Sheet, useToast } from '../../ui/feedback';
 import { Amount, MoneyInput } from '../../ui/money';
-import { Banner, Button, Card, Divider, Field, Input, Loading, ProgressBar, Row, Screen, SectionTitle, Text } from '../../ui/primitives';
+import { Banner, Button, Card, Divider, Field, Input, LoadFailed, Loading, ProgressBar, Row, Screen, SectionTitle, Text } from '../../ui/primitives';
 import { space } from '../../ui/theme';
 
 type Action = 'repaid' | 'lend' | 'owesMore' | 'forgive' | 'pay' | 'charge' | 'bank' | null;
@@ -34,7 +34,7 @@ export default function DebtDetail() {
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState<'archive' | 'delete' | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { data } = useData(async (s) => {
+  const { data, error: dataError, reload: reloadData } = useData(async (s) => {
     const snap = await s.services.finance.snapshot(s.ctx);
     const account = snap.accounts.find((a) => a.id === id) ?? null;
     return {
@@ -48,7 +48,7 @@ export default function DebtDetail() {
     };
   }, [id, day]);
 
-  if (!data) return <Screen back title="Deuda"><Loading /></Screen>;
+  if (!data) return <Screen back title="Deuda">{dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
   const { account, receivable: r, loan: l } = data;
   if (!account || (!r && !l)) return <Screen back title="Deuda"><Text tone="muted">Ya no existe.</Text></Screen>;
   const c = account.currency;

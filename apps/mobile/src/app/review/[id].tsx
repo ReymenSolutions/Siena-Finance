@@ -8,7 +8,7 @@ import { today } from '../../features/lookups';
 import { CategoryPicker } from '../../features/pickers';
 import { hapticSuccess, useToast } from '../../ui/feedback';
 import { Amount } from '../../ui/money';
-import { Banner, Button, Card, Divider, Field, Input, Loading, Row, Screen, Text } from '../../ui/primitives';
+import { Banner, Button, Card, Divider, Field, Input, LoadFailed, Loading, Row, Screen, Text } from '../../ui/primitives';
 import { space } from '../../ui/theme';
 
 /**
@@ -20,7 +20,7 @@ export default function ReviewPurchase() {
   const toast = useToast();
   const { id } = useLocalSearchParams<{ id: string }>();
   const day = today();
-  const { data, error: loadError } = useData(async (s) => {
+  const { data, error: loadError, reload: reloadData } = useData(async (s) => {
     const [tx, record, categories, accounts] = await Promise.all([
       s.services.transactions.getTransaction(s.ctx, id as never),
       s.services.imports.forTransaction(s.ctx, id as never),
@@ -35,7 +35,7 @@ export default function ReviewPurchase() {
   const [error, setError] = useState<string | null>(null);
 
   if (loadError) return <Screen back title="Revisar compra"><Banner tone="negative">No pudimos abrir esta compra.</Banner></Screen>;
-  if (!data) return <Screen back title="Revisar compra"><Loading /></Screen>;
+  if (!data) return <Screen back title="Revisar compra">{loadError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
   if (!data.tx) return <Screen back title="Revisar compra"><Banner tone="muted">Esta compra ya no existe (quizá la eliminaste).</Banner></Screen>;
   const { tx, record } = data;
   const categoryId = pickedCategory === undefined ? tx.categoryId ?? record?.suggestedCategoryId ?? null : pickedCategory;

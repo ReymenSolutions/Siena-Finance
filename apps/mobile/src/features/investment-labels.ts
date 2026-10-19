@@ -55,3 +55,34 @@ export function labelOf(map: Readonly<Record<string, string>>, code: string | nu
   if (code === null || code === undefined) return '';
   return map[code] ?? code;
 }
+
+export const THESIS_LIFECYCLE_LABEL: Record<string, string> = { ACTIVE: 'Activa', UNDER_REVIEW: 'En revisión', WEAKENING: 'Debilitándose', INVALIDATED: 'Invalidada', CLOSED: 'Cerrada' };
+export const THESIS_ASSESSMENT_LABEL: Record<string, string> = { THESIS_STRONGER: 'Tesis más fuerte', UNCHANGED: 'Sin cambios', WEAKENING: 'Debilitándose', INVALIDATED: 'Invalidada' };
+export const TIME_UNIT_LABEL: Record<string, string> = { DAYS: 'Días', WEEKS: 'Semanas', MONTHS: 'Meses', YEARS: 'Años' };
+export const EVENT_STATUS_LABEL: Record<string, string> = { PENDING: 'Pendiente', MATERIALIZED: 'Se materializó', CANCELLED: 'Cancelado' };
+export const CONDITION_KIND_LABEL: Record<string, string> = { QUALITATIVE: 'Cualitativa', FUNDAMENTAL: 'Fundamental', VALUATION: 'Valoración', TECHNICAL: 'Técnica', CATALYST: 'Catalizador', GUIDANCE: 'Guía de la empresa', MANAGEMENT: 'Gestión' };
+export const TARGET_STATUS_LABEL: Record<string, string> = { PENDING: 'Pendiente', ACHIEVED: 'Alcanzado', MISSED: 'No alcanzado', CANCELLED: 'Cancelado' };
+export const TARGET_TYPE_LABEL: Record<string, string> = { PRICE: 'Precio', VALUATION: 'Valoración', FUNDAMENTAL: 'Fundamental', MILESTONE: 'Hito', TIME_BASED: 'Por tiempo' };
+export const TREND_TYPE_LABEL: Record<string, string> = { STRUCTURAL: 'Estructural', CYCLICAL: 'Cíclica', SPECULATIVE: 'Especulativa', UNKNOWN: 'Sin clasificar' };
+export const SEVERITY_LABEL: Record<string, string> = { ALL: 'Todas', INFO: 'Informativa', WATCH: 'Vigilar', IMPORTANT: 'Importante', CRITICAL: 'Crítica' };
+export const MONITOR_SCOPE_LABEL: Record<string, string> = { ALL: 'Todo el portafolio', POSITION: 'Una posición', SECTOR: 'Un sector', HIGH_RISK: 'Alto riesgo', RESERVE: 'Reserva' };
+export const MONITOR_STATUS_LABEL: Record<string, string> = { ALL: 'Todos', NEW: 'Nuevo', SEEN: 'Visto', ACKNOWLEDGED: 'Atendido', RESOLVED: 'Resuelto', DISMISSED: 'Descartado', EXPIRED: 'Vencido' };
+export const MONITOR_RULE_LABEL: Record<string, string> = {
+  PRICE_ABOVE: 'El precio sube de',
+  PRICE_BELOW: 'El precio baja de',
+  PRICE_CHANGE_PCT: 'Cambio de precio (%)',
+  DRAWDOWN: 'Caída desde el máximo',
+  TARGET_REACHED: 'Objetivo alcanzado',
+  INVALIDATION_CONDITION: 'Condición de invalidación',
+  THESIS_REVIEW_DUE: 'Toca revisar la tesis',
+  THESIS_WEAKENING: 'Tesis debilitándose',
+  PORTFOLIO_CONCENTRATION: 'Concentración del portafolio',
+  RISK_LIMIT: 'Límite de riesgo',
+  CASH_RESERVE: 'Reserva de efectivo',
+  SAVED_OPPORTUNITY_CHANGED: 'Cambió una oportunidad guardada',
+  EARNINGS_UPCOMING: 'Resultados próximos',
+  CATALYST_EVENT: 'Evento catalizador',
+  DATA_STALE: 'Datos desactualizados',
+};
+export const SAVED_STATE_LABEL: Record<string, string> = { SAVED: 'Guardada', WATCHING: 'Vigilando', DISMISSED: 'Descartada', SNOOZED: 'Pospuesta', IRRELEVANT: 'Irrelevante' };
+export const FILTER_RESULT_LABEL: Record<string, string> = { PASS: 'Cumple', FAIL: 'No cumple', UNKNOWN: 'Sin dato', NOT_APPLICABLE: 'No aplica' };

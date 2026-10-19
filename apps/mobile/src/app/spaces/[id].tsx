@@ -11,14 +11,14 @@ import { syncState } from '../../features/sync';
 import { CopyButton } from '../../ui/copy-button';
 import { ConfirmSheet, hapticSuccess, useToast } from '../../ui/feedback';
 import { QrCode } from '../../ui/QrCode';
-import { Banner, Button, Card, Divider, ListItem, Loading, Row, Screen, SectionTitle, Segmented, Text } from '../../ui/primitives';
+import { Banner, Button, Card, Divider, ListItem, LoadFailed, Loading, Row, Screen, SectionTitle, Segmented, Text } from '../../ui/primitives';
 
 export default function SpaceDetail() {
   const session = useReady();
   const toast = useToast();
   const { id } = useLocalSearchParams<{ id: string; invite?: string }>();
   const [version, setVersion] = useState(0);
-  const { data, error: loadError } = useData(async () => {
+  const { data, error: loadError, reload: reloadData } = useData(async () => {
     const workspace = (await session.listWorkspaces()).find((w) => w.id === id) ?? null;
     const members = workspace ? await spaceMembers(id).catch(() => null) : null;
     return { workspace, members };
@@ -30,7 +30,7 @@ export default function SpaceDetail() {
   const [confirm, setConfirm] = useState<{ kind: 'remove'; member: SpaceMember } | { kind: 'leave' } | null>(null);
 
   if (loadError) return <Screen back title="Espacio"><Banner tone="negative">{errorMessage(loadError)}</Banner></Screen>;
-  if (!data) return <Screen back title="Espacio"><Loading /></Screen>;
+  if (!data) return <Screen back title="Espacio">{loadError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
   const w = data.workspace;
   if (!w) return <Screen back title="Espacio"><Text>Este espacio ya no está en este dispositivo.</Text></Screen>;
   const me = data.members?.find((m) => m.you);

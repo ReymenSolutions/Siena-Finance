@@ -9,7 +9,7 @@ import { today } from '../features/lookups';
 import { routeForAccount } from '../features/obligations';
 import { Icon } from '../ui/Icon';
 import { Amount } from '../ui/money';
-import { Card, Divider, IconButton, ListItem, Loading, Row, Screen, SectionTitle, Text } from '../ui/primitives';
+import { Card, Divider, IconButton, ListItem, LoadFailed, Loading, Row, Screen, SectionTitle, Text } from '../ui/primitives';
 import type { Palette } from '../ui/theme';
 import { radius, space, usePalette } from '../ui/theme';
 
@@ -42,7 +42,7 @@ export default function Calendar() {
   const [month, setMonth] = useState<LocalDate>(startOfMonth(day));
   const [selected, setSelected] = useState<LocalDate | null>(day);
   const range = monthRange(month);
-  const { data } = useData(async (s) => calendarEvents(await s.services.finance.snapshot(s.ctx), range, day), [range.start, day]);
+  const { data, error: dataError, reload: reloadData } = useData(async (s) => calendarEvents(await s.services.finance.snapshot(s.ctx), range, day), [range.start, day]);
 
   const byDay = new Map<string, CalendarEvent[]>();
   for (const e of data ?? []) byDay.set(e.date, [...(byDay.get(e.date) ?? []), e]);
@@ -133,7 +133,7 @@ export default function Calendar() {
           ))}
         </Row>
       </Card>
-      {!data ? <Loading /> : null}
+      {!data ? dataError ? <LoadFailed onRetry={reloadData} /> : <Loading /> : null}
       {selected && first.month === parts(selected).month ? (
         <>
           <SectionTitle title={formatLongDate(selected)} />

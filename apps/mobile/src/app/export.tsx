@@ -9,7 +9,7 @@ import { shareBinaryFile, shareTextFile, XLSX_MIME } from '../features/share-fil
 import { sharePdf } from '../features/share-pdf';
 import { formatMonth } from '../data/format';
 import { useToast } from '../ui/feedback';
-import { Banner, Button, Card, Field, Loading, Screen, Text } from '../ui/primitives';
+import { Banner, Button, Card, Field, LoadFailed, Loading, Screen, Text } from '../ui/primitives';
 import { MultiSelect, Select } from '../ui/select';
 
 type Range = 'month' | '3m' | 'year' | 'all';
@@ -25,8 +25,8 @@ export default function Export() {
   const [pdfPeriod, setPdfPeriod] = useState<'month' | 'last' | 'year'>('month');
   const [pdfBusy, setPdfBusy] = useState(false);
   const [xlsxBusy, setXlsxBusy] = useState(false);
-  const { data } = useData((s) => s.services.finance.snapshot(s.ctx));
-  if (!data) return <Screen back title="Exportar"><Loading /></Screen>;
+  const { data, error: dataError, reload: reloadData } = useData((s) => s.services.finance.snapshot(s.ctx));
+  if (!data) return <Screen back title="Exportar">{dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
   const from = range === 'month' ? startOfMonth(day) : range === '3m' ? startOfMonth(addMonths(day, -2)) : range === 'year' ? `${day.slice(0, 4)}-01-01` : undefined;
   const txs = filterTransactions(data.transactions, { from, accountIds: accountIds as never }, data);
   const inv = data.investmentTransactions.filter((t) => (!from || t.occurredOn >= from) && (accountIds.length === 0 || accountIds.includes(t.accountId)));

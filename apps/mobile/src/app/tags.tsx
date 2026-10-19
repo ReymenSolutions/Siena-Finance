@@ -5,7 +5,7 @@ import { View } from 'react-native';
 import { errorMessage } from '../data/errors';
 import { useData, useReady } from '../data/session';
 import { ConfirmSheet, Sheet } from '../ui/feedback';
-import { Banner, Button, Card, Divider, EmptyState, Field, Input, ListItem, Loading, Screen } from '../ui/primitives';
+import { Banner, Button, Card, Divider, EmptyState, Field, Input, ListItem, LoadFailed, Loading, Screen } from '../ui/primitives';
 
 /** Independent tags (spec §31). Created while registering: "#ViajeCancun". */
 export default function Tags() {
@@ -14,11 +14,11 @@ export default function Tags() {
   const [name, setName] = useState('');
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { data } = useData(async (s) => {
+  const { data, error: dataError, reload: reloadData } = useData(async (s) => {
     const snapshot = await s.services.finance.snapshot(s.ctx);
     return snapshot.tags.map((t) => ({ tag: t, count: snapshot.transactions.filter((tx) => tx.deletedAt === null && tx.tagIds.includes(t.id)).length }));
   });
-  if (!data) return <Screen back title="Etiquetas"><Loading /></Screen>;
+  if (!data) return <Screen back title="Etiquetas">{dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
   return (
     <Screen back title="Etiquetas">
       {data.length === 0 ? (

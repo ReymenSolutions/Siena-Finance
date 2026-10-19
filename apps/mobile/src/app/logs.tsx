@@ -7,7 +7,7 @@ import { useData } from '../data/session';
 import type { LogCategory, LogLine, LogSeverity, MaintenanceOutcome } from '../features/logs-admin';
 import { CATEGORY_LABELS, digest, fetchLogStats, fetchLogs, formatBytes, runLogMaintenance } from '../features/logs-admin';
 import { ConfirmSheet, Sheet, useToast } from '../ui/feedback';
-import { Banner, Button, Card, Chip, ChipGroup, Divider, Input, ListItem, Loading, Screen, SectionTitle, Text } from '../ui/primitives';
+import { Banner, Button, Card, Chip, ChipGroup, Divider, Input, ListItem, LoadFailed, Loading, Screen, SectionTitle, Text } from '../ui/primitives';
 import { space, usePalette } from '../ui/theme';
 
 const CATEGORIES = Object.keys(CATEGORY_LABELS) as LogCategory[];
@@ -46,7 +46,7 @@ export default function Logs() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const { data } = useData(async () => {
+  const { data, error: dataError, reload: reloadData } = useData(async () => {
     const [stats, lines] = await Promise.all([fetchLogStats(), fetchLogs({ category, severity, q })]);
     return { stats, lines };
   }, [category, severity, q, version]);
@@ -89,7 +89,7 @@ export default function Logs() {
     }
   };
 
-  if (!data) return <Screen back title="Registros"><Loading /></Screen>;
+  if (!data) return <Screen back title="Registros">{dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
   const { stats } = data;
   const errors = stats.categories.reduce((n, c) => n + c.errors24h, 0);
   const removed = (o: MaintenanceOutcome) => Object.values(o.deleted).reduce((a, b) => a + (b ?? 0), 0);

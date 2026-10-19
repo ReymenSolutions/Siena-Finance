@@ -13,7 +13,7 @@ import { StockChart } from '../../features/stock-chart';
 import { InvestmentRow } from '../../features/rows';
 import { ConfirmSheet, useToast } from '../../ui/feedback';
 import { Amount, QuantityInput } from '../../ui/money';
-import { Banner, Button, Card, Divider, Field, IconButton, Input, Loading, Row, Screen, SectionTitle, Text } from '../../ui/primitives';
+import { Banner, Button, Card, Divider, Field, IconButton, Input, LoadFailed, Loading, Row, Screen, SectionTitle, Text } from '../../ui/primitives';
 import { space } from '../../ui/theme';
 
 /** Position detail (spec §81): lots, cost, gains, history, manual price (spec §95). */
@@ -28,13 +28,13 @@ export default function AssetDetail() {
   const [splitNew, setSplitNew] = useState('');
   const [splitOld, setSplitOld] = useState('');
   const [confirmSplit, setConfirmSplit] = useState(false);
-  const { data } = useData(async (s) => {
+  const { data, error: dataError, reload: reloadData } = useData(async (s) => {
     const snapshot = await s.services.finance.snapshot(s.ctx);
     const asset = snapshot.assets.find((a) => a.symbol === String(symbol).toUpperCase()) ?? null;
     return { snapshot, asset, lookups: buildLookups(snapshot) };
   }, [symbol]);
 
-  if (!data) return <Screen back title={String(symbol)}><Loading /></Screen>;
+  if (!data) return <Screen back title={String(symbol)}>{dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
   const { asset, snapshot } = data;
   if (!asset) return <Screen back title={String(symbol)}><Text tone="muted">No tienes operaciones de este activo.</Text></Screen>;
   const positions = [...snapshot.positions.values()].filter((p) => p.assetId === asset.id);

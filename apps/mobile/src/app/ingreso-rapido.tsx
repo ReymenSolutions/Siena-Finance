@@ -10,7 +10,7 @@ import { deleteWithUndo } from '../features/transaction-actions';
 import { hapticSuccess, useToast } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
 import { MoneyInput } from '../ui/money';
-import { Banner, Button, Input, Loading, Screen, Text } from '../ui/primitives';
+import { Banner, Button, Input, LoadFailed, Loading, Screen, Text } from '../ui/primitives';
 import { space, usePalette } from '../ui/theme';
 
 const validAmount = (value: string) => {
@@ -37,7 +37,7 @@ export default function IngresoRapido() {
   const [done, setDone] = useState<QuickIncomeResult | null>(null);
   const [pickedAccount, setPickedAccount] = useState<string | null>(null);
   const [always, setAlways] = useState(false);
-  const { data } = useData(async (s) => ({ account: await s.services.quickIncome.defaultAccount(s.ctx), snapshot: await s.services.finance.snapshot(s.ctx) }));
+  const { data, error: dataError, reload: reloadData } = useData(async (s) => ({ account: await s.services.quickIncome.defaultAccount(s.ctx), snapshot: await s.services.finance.snapshot(s.ctx) }));
 
   const accounts = data?.snapshot.accounts.filter((a) => a.type !== 'BROKERAGE' && a.type !== 'INVESTMENT' && a.type !== 'CREDIT_CARD') ?? [];
   const target = accounts.find((a) => a.id === (pickedAccount ?? data?.account?.id)) ?? data?.account ?? null;
@@ -85,7 +85,7 @@ export default function IngresoRapido() {
     );
   }
 
-  if (!data) return <Screen back title="Ingreso rápido"><Loading /></Screen>;
+  if (!data) return <Screen back title="Ingreso rápido">{dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
 
   if (step === 'amount') {
     return (

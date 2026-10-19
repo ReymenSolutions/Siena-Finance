@@ -6,7 +6,7 @@ import { useData } from '../data/session';
 import { aiUsage } from '../features/shortcuts-relay';
 import type { IconName } from '../ui/Icon';
 import { Icon } from '../ui/Icon';
-import { Banner, Button, Card, Divider, Loading, ProgressBar, Row, Screen, SectionTitle, Text } from '../ui/primitives';
+import { Banner, Button, Card, Divider, LoadFailed, Loading, ProgressBar, Row, Screen, SectionTitle, Text } from '../ui/primitives';
 import { radius, space, usePalette } from '../ui/theme';
 
 /**
@@ -16,10 +16,10 @@ import { radius, space, usePalette } from '../ui/theme';
  */
 export default function AiUsageScreen() {
   const p = usePalette();
-  const { data, error } = useData(() => aiUsage(), []);
+  const { data, error, reload: reloadData } = useData(() => aiUsage(), []);
 
   if (error) return <Screen back title="Uso de IA"><Banner tone="warning">{errorMessage(error)}</Banner></Screen>;
-  if (!data) return <Screen back title="Uso de IA"><Loading /></Screen>;
+  if (!data) return <Screen back title="Uso de IA">{error ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
 
   const unlimited = data.quota === null;
   const ratio = unlimited || data.quota === 0 ? 0 : Math.min(1, data.used / data.quota!);

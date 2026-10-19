@@ -6,7 +6,7 @@ import { useData } from '../data/session';
 import { authCall } from '../features/shortcuts-relay';
 import { CopyButton } from '../ui/copy-button';
 import { ConfirmSheet, Sheet, useToast } from '../ui/feedback';
-import { Banner, Button, Card, Chip, ChipGroup, Divider, EmptyState, Field, Input, Loading, ProgressBar, Row, Screen, Text } from '../ui/primitives';
+import { Banner, Button, Card, Chip, ChipGroup, Divider, EmptyState, Field, Input, LoadFailed, Loading, ProgressBar, Row, Screen, Text } from '../ui/primitives';
 import { space, usePalette } from '../ui/theme';
 
 interface GroupLink {
@@ -31,13 +31,13 @@ export default function GroupLinks() {
   const p = usePalette();
   const toast = useToast();
   const [version, setVersion] = useState(0);
-  const { data, error } = useData(() => authCall<{ links: GroupLink[]; mail: boolean }>('/group-invites'), [version]);
+  const { data, error, reload: reloadData } = useData(() => authCall<{ links: GroupLink[]; mail: boolean }>('/group-invites'), [version]);
   const [creating, setCreating] = useState(false);
   const [disabling, setDisabling] = useState<GroupLink | null>(null);
   const reload = () => setVersion((v) => v + 1);
 
   if (error) return <Screen back title="Enlaces de invitación"><Banner tone="negative">{errorMessage(error)}</Banner></Screen>;
-  if (!data) return <Screen back title="Enlaces de invitación"><Loading /></Screen>;
+  if (!data) return <Screen back title="Enlaces de invitación">{error ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
 
   return (
     <Screen back title="Enlaces de invitación">

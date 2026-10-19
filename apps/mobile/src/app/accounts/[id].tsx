@@ -16,7 +16,7 @@ import { TransactionRow } from '../../features/rows';
 import { YieldCard } from '../../features/yield-tiers';
 import { ConfirmSheet, Sheet, useToast } from '../../ui/feedback';
 import { Amount, MoneyInput } from '../../ui/money';
-import { Banner, Button, Card, Divider, Loading, ProgressBar, Row, Screen, SectionTitle, Text } from '../../ui/primitives';
+import { Banner, Button, Card, Divider, LoadFailed, Loading, ProgressBar, Row, Screen, SectionTitle, Text } from '../../ui/primitives';
 import { space } from '../../ui/theme';
 
 export default function AccountDetail() {
@@ -30,7 +30,7 @@ export default function AccountDetail() {
   const [newBalance, setNewBalance] = useState('');
   const [confirm, setConfirm] = useState<'archive' | 'delete' | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { data } = useData(async (s) => {
+  const { data, error: dataError, reload: reloadData } = useData(async (s) => {
     const snapshot = await s.services.finance.snapshot(s.ctx);
     const account = snapshot.accounts.find((a) => a.id === id) ?? null;
     const balance = account ? calculateAccountBalance(account, snapshot.transactions, snapshot.investmentTransactions) : 0n;
@@ -40,7 +40,7 @@ export default function AccountDetail() {
     return { account, balance, lookups, txs, rules: snapshot.rules, transactions: snapshot.transactions, accounts: snapshot.accounts, statement };
   }, [id]);
 
-  if (!data) return <Screen back title="Cuenta"><Loading /></Screen>;
+  if (!data) return <Screen back title="Cuenta">{dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
   const { account } = data;
   if (!account) return <Screen back title="Cuenta"><Text tone="muted">Esta cuenta ya no existe.</Text></Screen>;
   // Debts and goals have their own screens.
