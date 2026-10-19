@@ -171,3 +171,22 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 - **Corrección:** `features/investment-labels.ts` (mapas de presentación; los códigos siguen en contratos/logs). Scout: universo, estrategia, categorías, operadores y línea de disponibilidad/calidad/accionabilidad de cada candidata; Avanzado: títulos de módulos y «Conocido al momento de la decisión» / «Confianza: no disponible».
 - **Prueba:** `e2e/ux-accessibility.mjs` (Scout sin `KNOWN_ASSETS`/`LONG_TERM`/`FUNDAMENTAL_QUALITY` visibles y con las etiquetas en español; falla antes por la ruta anterior del flujo). Aserciones de `advanced.mjs` y `opportunity-scout.mjs` actualizadas al texto nuevo, **sin poder ejecutarlas** (flujos encadenados rotos, ver QAE-001).
 - **Pendiente:** estados guardados (`SAVED`, `UNKNOWN`, `PASS/FAIL`), razones técnicas y módulos de Research/tesis conservan códigos o inglés; falta un glosario de unidades.
+
+## FIN-005 — «Pagado» deducido solo del calendario (corregido: el estado sale del libro)
+
+- **Vigente:** sí (3 mensualidades enero–marzo, cero movimientos, consulta en septiembre: `paid:3, remaining:0`, y la tarjeta ocultaba el plan).
+- **Corrección:** `installmentStatus(rule, hoy, movimientos)` (`engine/credit-cards.ts`): una mensualidad cuenta como **pagada** solo si hay un movimiento no borrado ligado a esa ocurrencia (`recurringRuleId` + `recurrenceOn`); las fechas pasadas sin movimiento son **vencidas** (nunca pagadas); borrar el movimiento la devuelve a pendiente. La tarjeta de la cuenta (`CardInstallmentsCard`) muestra «N de M pagos registrados», el siguiente pago y «K mensualidades vencieron sin registrar pago», y el plan **sigue visible** mientras falte algo por pagar. `installmentProgress` queda como avance por calendario (documentado), sin uso en la UI.
+- **Pruebas** (`audit-fin-installments.test.ts`): cero pagos (vencidas ≠ pagadas), parcial, tardío y fuera de secuencia, borrado → pendiente; e2e `card-installments.mjs` («0 de 12 pagos registrados»).
+- **Decisión de producto tomada (revisable):** se eligió la lectura contable (pagado = movimiento registrado) frente a renombrar a «cuotas programadas». No hay conciliación con el estado de cuenta del banco: un pago hecho fuera de Siena sin registrarlo aparece como vencido.
+- **Límite:** restauración de respaldo y sync no se probaron aparte (la fuente son las mismas filas de movimientos); el saldo real de la tarjeta nunca dependió de esto.
+
+## FIN-002 — ventas offline en dos dispositivos (NO resuelto: requiere política; comportamiento seguro fijado con prueba)
+
+- **Vigente:** sí. Dos dispositivos del mismo dueño parten del mismo lote y venden 1 cada uno offline; juntos dejarían una posición negativa.
+- **Hecho:** `packages/domain/test/audit-fin-sync-conflict.test.ts` reproduce con datos sintéticos y **fija lo que ya protege**: la integración (`restoreBackup`) se rechaza completa en ambos sentidos con `CONFLICT … No se restauró nada`, cada dispositivo conserva su venta y su posición queda en 0 (nunca negativa), y ambas ventas siguen existiendo como intents en sus respaldos. **No** se cambió código de sync: cualquier cambio sin política aprobada podría perder u ocultar una operación.
+- **Lo que falta (decisión del dueño):** cómo resolver el conflicto. Opciones, con consecuencias:
+  1. **Marcar en conflicto, no borrar (recomendada):** aceptar ambas filas pero excluir del cálculo la venta que dejaría la posición negativa (estado «en conflicto» en la operación), avisar al usuario y ofrecerle *confirmar / editar cantidad / revertir* una de las dos. Conserva todos los intents y la auditoría; requiere un campo nuevo en operaciones (migraciones SQLite/PG, `WIRE_DEFAULTS`), detección en relay y en cliente y pantalla de resolución.
+  2. **Rechazar en el servidor con 409 de dominio** a la segunda escritura y que el dispositivo lo resuelva antes de sincronizar. Más simple, pero el segundo dispositivo queda con su historial local divergente hasta que el usuario actúe.
+  3. **Última escritura gana / ajustar cantidades automáticamente:** **descartada** (borra o inventa operaciones, contradice la restricción de no eliminar ni ajustar).
+- **Preguntas abiertas:** ¿qué venta se considera «la que sobra» (por fecha de la operación o por orden de llegada)? ¿se permite una posición corta temporal? ¿qué ve el usuario mientras tanto?
+- **Hasta decidir:** el riesgo es de disponibilidad de la sincronización de esa cuenta de inversión (error visible, datos locales íntegros), no de corrupción.

@@ -162,7 +162,36 @@ export function deferredInstallmentsMinor(account: Account, rules: readonly Recu
   return total;
 }
 
-/** How a purchase a meses stands: payments made (up to today) and left. */
+export interface InstallmentStatus {
+  readonly total: number;
+  /** Payments really recorded (a movement linked to that occurrence, not deleted). */
+  readonly paid: number;
+  /** Scheduled up to today but with no recorded payment: never counted as paid. */
+  readonly overdue: number;
+  /** `total - paid`. */
+  readonly remaining: number;
+  /** The oldest scheduled date with no recorded payment up to today, if any. */
+  readonly nextDueOn: LocalDate | null;
+  /** The first scheduled date after today with no recorded payment. */
+  readonly nextOn: LocalDate | null;
+}
+
+/**
+ * FIN-005: how a purchase a meses stands according to the LEDGER: a payment counts only when a movement is linked to
+ * its occurrence (so a deleted or never-recorded one is not «paid», and a plan whose dates passed without payments
+ * stays visible as overdue). `installmentProgress` below is only the calendar.
+ */
+export function installmentStatus(rule: RecurringRule, today: LocalDate, transactions: readonly Transaction[]): InstallmentStatus {
+  const total = rule.installmentMonths ?? 0;
+  const dates = rule.endOn ? occurrencesBetween(rule, rule.startOn, rule.endOn) : [];
+  const posted = new Set(transactions.filter((t) => t.deletedAt === null && t.recurringRuleId === rule.id && t.recurrenceOn !== null).map((t) => t.recurrenceOn));
+  const unpaid = dates.filter((d) => !posted.has(d));
+  const due = unpaid.filter((d) => d <= today);
+  const paid = dates.length - unpaid.length;
+  return { total, paid, overdue: due.length, remaining: Math.max(0, total - paid), nextDueOn: due[0] ?? null, nextOn: unpaid.find((d) => d > today) ?? null };
+}
+
+/** How a purchase a meses stands by the CALENDAR only: dates up to today (it does not know whether they were paid). */
 export function installmentProgress(rule: RecurringRule, today: LocalDate): { total: number; paid: number; remaining: number; nextOn: LocalDate | null } {
   const total = rule.installmentMonths ?? 0;
   const all = rule.endOn ? occurrencesBetween(rule, rule.startOn, rule.endOn) : [];

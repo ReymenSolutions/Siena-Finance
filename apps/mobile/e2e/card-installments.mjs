@@ -62,7 +62,7 @@ export default async function ({ page, shot, base }) {
   await page.getByText('Oro', { exact: true }).first().click();
   await page.waitForTimeout(1500);
   await need('Compras a meses', 'el resumen de compras a meses');
-  await need('Pago 1 de 12', 'el avance del plan');
+  await need('0 de 12 pagos registrados', 'el avance real del plan (nada pagado todavía)');
   // Bought after the cut: this statement still asks for the 5,000 it had.
   await need('$5,000', 'el pago del corte no cambia');
   await shot('ci3-card');

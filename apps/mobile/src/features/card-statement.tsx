@@ -1,5 +1,5 @@
-import type { Account, CreditCardStatement, RecurringRule } from '@siena/domain';
-import { cardInstallmentRules, installmentProgress } from '@siena/domain';
+import type { Account, CreditCardStatement, RecurringRule, Transaction } from '@siena/domain';
+import { cardInstallmentRules, installmentStatus } from '@siena/domain';
 import { View } from 'react-native';
 import { Amount } from '../ui/money';
 import { Banner, Card, Divider, Row, Text } from '../ui/primitives';
@@ -58,10 +58,10 @@ export function CardStatementCard({ statement: s }: { statement: CreditCardState
 }
 
 /** The purchases a meses of a card: the monthly payment, how many are paid and when the next one is. */
-export function CardInstallmentsCard({ card, rules }: { card: Account; rules: readonly RecurringRule[] }) {
+export function CardInstallmentsCard({ card, rules, transactions }: { card: Account; rules: readonly RecurringRule[]; transactions: readonly Transaction[] }) {
   const day = today();
   const plans = cardInstallmentRules(card, rules)
-    .map((rule) => ({ rule, progress: installmentProgress(rule, day) }))
+    .map((rule) => ({ rule, progress: installmentStatus(rule, day, transactions) }))
     .filter((p) => p.progress.remaining > 0);
   if (plans.length === 0) return null;
   return (
@@ -72,9 +72,14 @@ export function CardInstallmentsCard({ card, rules }: { card: Account; rules: re
           <View style={{ flex: 1 }}>
             <Text numberOfLines={1}>{rule.name.replace(/ · \d+ meses$/, '')}</Text>
             <Text variant="caption" tone="muted">
-              Pago {Math.min(progress.paid + 1, progress.total)} de {progress.total}
+              {progress.paid} de {progress.total} pagos registrados
               {progress.nextOn ? ` · el siguiente, ${formatShortDate(progress.nextOn)}` : ''}
             </Text>
+            {progress.overdue > 0 ? (
+              <Text variant="caption" tone="warning">
+                {progress.overdue === 1 ? '1 mensualidad venció' : `${progress.overdue} mensualidades vencieron`} sin registrar pago{progress.nextDueOn ? ` (desde el ${formatShortDate(progress.nextDueOn)})` : ''}
+              </Text>
+            ) : null}
           </View>
           <Amount minor={rule.amountMinor} currency={rule.currency} variant="label" />
         </Row>
