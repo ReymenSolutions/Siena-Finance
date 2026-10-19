@@ -1,5 +1,5 @@
 import type { Account, Transaction } from '../ledger/model';
-import { occurrencesBetween } from '../recurring/engine';
+import { occurrenceAmountMinor, occurrencesBetween } from '../recurring/engine';
 import type { RecurringRule } from '../recurring/model';
 import type { LocalDate } from '../shared/dates';
 import { addDays, addMonths, daysInMonth, diffDays, makeLocalDate, parts } from '../shared/dates';
@@ -157,7 +157,7 @@ export function deferredInstallmentsMinor(account: Account, rules: readonly Recu
   let total = 0n;
   for (const rule of cardInstallmentRules(account, rules)) {
     if (rule.startOn > dueOn || !rule.endOn) continue;
-    total += rule.amountMinor * BigInt(occurrencesBetween(rule, addDays(dueOn, 1), rule.endOn).length);
+    for (const date of occurrencesBetween(rule, addDays(dueOn, 1), rule.endOn)) total += occurrenceAmountMinor(rule, date);
   }
   return total;
 }
@@ -168,6 +168,19 @@ export function installmentProgress(rule: RecurringRule, today: LocalDate): { to
   const all = rule.endOn ? occurrencesBetween(rule, rule.startOn, rule.endOn) : [];
   const paid = all.filter((d) => d <= today).length;
   return { total, paid, remaining: Math.max(0, total - paid), nextOn: all.find((d) => d > today) ?? null };
+}
+
+/**
+ * FIN-004: the monthly payment and the last one, which carries the rounding remainder, so the payments add up to
+ * `totalMinor` exactly. Null when there is less than one minor unit per payment (it cannot be split).
+ */
+export function splitInstallments(totalMinor: bigint, months: number): { paymentMinor: bigint; lastMinor: bigint } | null {
+  const n = BigInt(months);
+  if (totalMinor < n) return null;
+  let paymentMinor = installmentAmountMinor(totalMinor, months);
+  // Rounding up can leave nothing (or less than nothing) for the last payment: then round down instead.
+  if (totalMinor - paymentMinor * (n - 1n) < 1n) paymentMinor = totalMinor / n;
+  return { paymentMinor, lastMinor: totalMinor - paymentMinor * (n - 1n) };
 }
 
 /** Payment of each month: the total split in equal parts, rounded to the nearest cent. */

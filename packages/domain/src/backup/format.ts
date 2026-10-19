@@ -201,6 +201,7 @@ const ruleSchema = z.object({
   autoPost: z.boolean().default(false),
   autoPostSince: localDate.nullable().default(null),
   installmentMonths: z.number().int().nullable().default(null),
+  installmentTotalMinor: big.nullable().default(null),
 });
 const rateSchema = z.object({
   ...owned,

@@ -1,5 +1,5 @@
 import type { Account, Transaction } from '../ledger/model';
-import { occurrencesBetween } from '../recurring/engine';
+import { occurrenceAmountMinor, occurrencesBetween } from '../recurring/engine';
 import type { RecurringRule } from '../recurring/model';
 import type { DateRange, LocalDate } from '../shared/dates';
 import { addMonths, daysInMonth, makeLocalDate, parts, startOfMonth } from '../shared/dates';
@@ -69,7 +69,7 @@ export function calendarEvents(
         date,
         kind: rule.type,
         title: rule.name,
-        amountMinor: rule.amountMinor,
+        amountMinor: occurrenceAmountMinor(rule, date),
         currency: rule.currency,
         status: done ? 'done' : date < today ? 'overdue' : 'pending',
         ruleId: rule.id,

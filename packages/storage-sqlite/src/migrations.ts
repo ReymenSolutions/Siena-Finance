@@ -719,6 +719,14 @@ ALTER TABLE shortcut_integrations ADD COLUMN auto_register INTEGER NOT NULL DEFA
 ALTER TABLE budgets ADD COLUMN recurring INTEGER;
 `,
   },
+  {
+    version: 27,
+    name: 'installment-total',
+    sql: `
+-- FIN-004: principal of a purchase «a meses», so the last payment carries the rounding remainder (null: saved before this).
+ALTER TABLE recurring_rules ADD COLUMN installment_total_minor INTEGER;
+`,
+  },
 ];
 
 export function migrate(db: SqlDriver, migrations: readonly Migration[] = MIGRATIONS): number[] {

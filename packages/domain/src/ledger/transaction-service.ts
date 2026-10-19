@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { AccessContext } from '../access/access-context';
 import { assertAccessContext, hasScope, requireScope } from '../access/access-context';
+import { occurrenceAmountMinor } from '../recurring/engine';
 import { calculateAccountBalance } from '../engine/balances';
 import type { FxTable } from '../engine/fx';
 import { convertBetween, convertMinor, findRate } from '../engine/fx';
@@ -261,7 +262,7 @@ export class TransactionService {
     let destinationAmount = overrides.destinationAmount;
     if (destination && destination.currency !== rule.currency && destinationAmount === undefined) {
       const fx = await loadFx(this.deps, ctx, repos);
-      const sent = overrides.amount === undefined ? rule.amountMinor : parseMoney(overrides.amount, rule.currency).amountMinor;
+      const sent = overrides.amount === undefined ? occurrenceAmountMinor(rule, on) : parseMoney(overrides.amount, rule.currency).amountMinor;
       const received = convertBetween(fx, sent, rule.currency, destination.currency, on) ?? convertBetween(fx, sent, rule.currency, destination.currency);
       if (received === null) {
         throw new DomainError('CURRENCY_MISMATCH', `Agrega el tipo de cambio de ${rule.currency === fx.baseCurrency ? destination.currency : rule.currency} para registrar ${rule.name}`);
@@ -276,7 +277,7 @@ export class TransactionService {
       category: category && category.deletedAt === null ? category : null,
       merchantName: rule.merchantName ?? rule.name,
       amount: overrides.amount ?? '0',
-      amountMinorOverride: overrides.amount === undefined ? rule.amountMinor : undefined,
+      amountMinorOverride: overrides.amount === undefined ? occurrenceAmountMinor(rule, on) : undefined,
       currency: rule.currency,
       note: overrides.note ?? null,
       occurredOn: on,

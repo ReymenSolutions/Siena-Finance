@@ -59,3 +59,11 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 
 - **Vigente:** sí (`mp-payments.test.ts` usaba `/tmp/claude-0/…` sin crear el directorio).
 - **Corrección:** `mkdtempSync(join(tmpdir(), 'siena-mp-migration-'))` y limpieza al final. Pasa en un entorno limpio sin ese directorio. Solo prueba; sin cambios de producto.
+
+## FIN-004 — mensualidades que no conservan el total (corregido; reglas viejas sin cambio)
+
+- **Vigente:** sí (10000 minor / 3 → 3333 × 3 = 9999).
+- **Corrección:** nueva columna nula `RecurringRule.installmentTotalMinor` (principal). `splitInstallments` reparte el total: cuota redondeada y **última mensualidad = total − (n−1)·cuota** (si redondear hacia arriba dejara ≤ 0 en la última, se redondea hacia abajo); `occurrenceAmountMinor(rule, fecha)` (`recurring/engine.ts`) la usa el registro de la ocurrencia, el calendario, "seguro para gastar", el saldo diferido de la tarjeta y la notificación. Un total menor a 1 unidad menor por pago (0.01 en 3 meses) se rechaza con mensaje claro. Reglas guardadas antes (principal nulo) siguen cobrando la misma cuota: **no se reescriben ni se adivina su principal**.
+- **Datos:** SQLite v27, Postgres `0021_installment_total.sql` (columna nula, sin backfill), respaldo `installmentTotalMinor` (default nulo), `WIRE_DEFAULTS` con nulo y prueba de fila vieja ampliada (`account-sync-old-rows.test.ts`).
+- **Pruebas** (`packages/domain/test/audit-fin-installments.test.ts`, fallaban antes): 10000/3, 10000/6, 15/10, 3/3, 0.01/3 rechazado, 100/3 registrando los 3 pagos reales suma 100, JPY 100/6, regla heredada sin cambio.
+- **Límite:** las mensualidades ya creadas conservan su comportamiento (hasta 1 centavo por mes de diferencia); para corregirlas habría que editar su monto final a mano o recrear el plan (decisión del usuario).

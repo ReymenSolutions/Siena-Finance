@@ -51,4 +51,9 @@ export interface RecurringRule extends SyncMetadata, WorkspaceOwned {
    * a monthly TRANSFER to the card that ends after that many payments. Null: an ordinary recurring.
    */
   readonly installmentMonths: number | null;
+  /**
+   * FIN-004: the principal of the purchase, so the payments add up exactly: the last one is the total minus the
+   * others (`occurrenceAmountMinor`). Null: saved before this (every payment is `amountMinor`).
+   */
+  readonly installmentTotalMinor: bigint | null;
 }

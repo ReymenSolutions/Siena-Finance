@@ -1,5 +1,6 @@
 import type { BudgetUsage } from '../budgets/engine';
 import type { Account } from '../ledger/model';
+import { occurrenceAmountMinor } from '../recurring/engine';
 import type { PendingOccurrence } from '../recurring/engine';
 import type { LocalDate } from '../shared/dates';
 import { diffDays, endOfMonth, endOfWeek, fortnightRange } from '../shared/dates';
@@ -77,7 +78,7 @@ export function calculateSafeToSpend(input: SafeToSpendInput): SafeToSpend {
     if (occ.date > periodEnd) continue;
     const rule = occ.rule;
     if (!isLiquid(rule.accountId)) continue;
-    const base = toBase(fx, rule.amountMinor, rule.currency);
+    const base = toBase(fx, occurrenceAmountMinor(rule, occ.date), rule.currency);
     if (base === null) {
       unconvertedCount++;
       continue;

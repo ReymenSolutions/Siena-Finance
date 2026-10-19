@@ -15,6 +15,7 @@ Despliegue (siempre): `cd /opt/siena && ./deploy/siena/update.sh`, y cerrar y vo
 - **OPS-002:** `deploy/siena/backup.sh` rechaza un volumen inexistente, un volumen sin `relay.db` o una base sin las tablas del relay antes de cifrar o borrar copias antiguas (ya no crea una base vacía). Prueba: `apps/relay/test/backup-script.test.ts`. Sin migraciones ni variables nuevas. **Al desplegar:** nada extra; el siguiente respaldo del cron ya valida. Sin probar con Docker real.
 - **OPS-001 (sin cerrar):** la restauración integral desde copia externa y la custodia de `SIENA_SECRET_KEY`/llave age/`.env` requieren operador y VPS; checklist en `REMEDIACION.md`. No se mezcló la clave con el respaldo.
 - **QAE-002:** la prueba de migración de suscripciones usa `os.tmpdir()` + `mkdtemp` (antes una ruta fija del agente). Solo pruebas.
+- **FIN-004:** las mensualidades de una compra a meses suman el principal exacto: la última lleva el residuo (`installmentTotalMinor`, `occurrenceAmountMinor`). **Migraciones:** SQLite v27 (automática al abrir), Postgres `infra/postgres/migrations/0021_installment_total.sql` (columna nula, aplicar antes de desplegar si usas Postgres). Planes existentes no cambian. Pruebas: `audit-fin-installments.test.ts`, `account-sync-old-rows.test.ts`.
 
 ## 2026-10-17
 

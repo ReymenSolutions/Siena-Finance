@@ -6,6 +6,16 @@ import type { RecurringRule } from './model';
 
 const MAX_ITERATIONS = 10_000;
 
+/**
+ * What `rule` charges on `date`: its `amountMinor`, except the last payment of a purchase a meses that knows its
+ * principal, which carries the rounding remainder so that the payments add up to the total (FIN-004).
+ */
+export function occurrenceAmountMinor(rule: RecurringRule, date: LocalDate): bigint {
+  const { installmentMonths: months, installmentTotalMinor: total } = rule;
+  if (months === null || total === null || rule.endOn !== date) return rule.amountMinor;
+  return total - rule.amountMinor * BigInt(months - 1);
+}
+
 /** All scheduled dates of `rule` within [from, to] (inclusive). */
 export function occurrencesBetween(rule: RecurringRule, from: LocalDate, to: LocalDate): LocalDate[] {
   const end = rule.endOn !== null && rule.endOn < to ? rule.endOn : to;
