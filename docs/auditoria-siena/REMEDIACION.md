@@ -156,7 +156,7 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 
 - **Corrección:** `apps/mobile/e2e/smoke.mjs` abre el campo «Categorías», marca «Comida» y cierra con «Listo» (flujo real) en lugar de pulsar un chip; las aserciones contables y los estados no se tocaron. Falla antes (timeout esperando el botón «Comida») y pasa después contra el export actual.
 - **No hecho:** declarar en el harness administrativo el resultado esperado de módulos opcionales apagados (ruta/código precisos). Queda pendiente; no se suprimió ningún 5xx.
-- **Hallazgo adicional (fuera de la auditoría, regresión propia previa):** al convertir los chips de Inversiones a listas desplegables quedaron obsoletos varios flujos e2e del Agent (`investment-thesis`, `monitoring`, `agent-chat`, `agent-availability`, `advanced`, `opportunity-scout`, encadenados entre sí). Se corrigió el primer paso de `investment-thesis.mjs` (cuenta de la tesis); **el resto sigue sin pasar** y no se declara como verificado. Ver «Pendientes».
+- **Hallazgo adicional (regresión propia previa, ya reparada):** al convertir chips de Inversiones a listas desplegables quedaron obsoletos los flujos e2e del Agent. Se actualizaron `investment-thesis`, `opportunity-scout`, `monitoring`, `agent-chat`, `advanced` y `agent-availability` y **todos pasan** contra el servidor de pruebas loopback (`docs/development.md`).
 
 ## UX-001 — etiquetas de `Field` sin asociación con `Input` (corregido en web; lector real sin probar)
 
@@ -175,16 +175,16 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 - **Corrección:** ventana creciente explícita: se dibujan 300 y aparece «Mostrando N de M movimientos» con el botón «Mostrar 300 más»; cambiar búsqueda o filtros vuelve a la primera página. `apps/mobile/src/app/(tabs)/movements.tsx`.
 - **Límite:** **no se probó en navegador con 301+ filas** (la lógica es una ventana sobre la lista ya filtrada); falta la prueba de 3000 filas sin bloqueo.
 
-## UX-004 — pantallas con spinner eterno ante un error de carga (corregido en Movimientos y formularios de movimiento)
+## UX-004 — pantallas con spinner eterno ante un error de carga (corregido en toda la app)
 
-- **Corrección:** `useData` devuelve también `reload`; `LoadFailed` muestra «No se pudo cargar» con «Reintentar» (sin tocar datos guardados) y, si había datos previos, un aviso de que pueden estar desactualizados. Aplicado en Movimientos y `TransactionForm` (el borrador del formulario vive en el estado del formulario y no se descarta).
-- **Límite:** **sin inyección de fallo en runtime** (no hay un gancho de pruebas); otras pantallas que solo toman `data` siguen igual y deben migrarse una a una.
+- **Corrección:** `useData` devuelve `reload`; `LoadFailed` muestra «No se pudo cargar» con «Reintentar» (sin tocar datos guardados) y, con datos previos, avisa que pueden estar desactualizados. Aplicado en Movimientos, formularios de movimiento y **todas las pantallas** que bloqueaban en `if (!data) return <Loading/>` o `{!data ? <Loading/> …}` (≈ 45 pantallas; las que ya leían `error` reutilizan su variable). Se mantienen sin cambio las que no tienen un estado de carga (p. ej. `liquidity`, `notifications` interno, `account` de passkeys).
+- **Límite:** **sin inyección de fallo en runtime** (no hay gancho de pruebas y no se añadió código solo para pruebas); verificado por tipos, lint y los e2e existentes sobre las pantallas modificadas.
 
-## UX-005 — español/inglés/enums en inversiones (parcial)
+## UX-005 — español/inglés/enums en inversiones (corregido en Scout, Tesis, Alertas y Avanzado)
 
-- **Corrección:** `features/investment-labels.ts` (mapas de presentación; los códigos siguen en contratos/logs). Scout: universo, estrategia, categorías, operadores y línea de disponibilidad/calidad/accionabilidad de cada candidata; Avanzado: títulos de módulos y «Conocido al momento de la decisión» / «Confianza: no disponible».
-- **Prueba:** `e2e/ux-accessibility.mjs` (Scout sin `KNOWN_ASSETS`/`LONG_TERM`/`FUNDAMENTAL_QUALITY` visibles y con las etiquetas en español; falla antes por la ruta anterior del flujo). Aserciones de `advanced.mjs` y `opportunity-scout.mjs` actualizadas al texto nuevo, **sin poder ejecutarlas** (flujos encadenados rotos, ver QAE-001).
-- **Pendiente:** estados guardados (`SAVED`, `UNKNOWN`, `PASS/FAIL`), razones técnicas y módulos de Research/tesis conservan códigos o inglés; falta un glosario de unidades.
+- **Corrección:** `features/investment-labels.ts` (mapas de presentación; los códigos siguen en contratos, requests y logs). Scout: universo, estrategia, categorías, operadores, estados guardados, resultados de filtros y textos de resultados. Tesis (`ThesisEditor`): estrategia, unidades, estado, evaluación, tipo de condición, operadores, objetivos, estados. Investigación temática: tipo de tendencia. Alertas: tipo de regla, alcance, severidad, estado. Avanzado: títulos de módulos, «no disponible» en lugar de `UNAVAILABLE`, etiquetas de campos, textos de escenarios, atribución, historial y vínculo de ejecución.
+- **Pruebas:** e2e `ux-accessibility.mjs` y los flujos del Agent (`opportunity-scout`, `monitoring`, `advanced`, `agent-availability`) actualizados a los textos nuevos y **ejecutados en verde**.
+- **Pendiente:** algunos campos técnicos que son datos (`PRICE_RETURN`, `payerAssetId`, claves de métricas, códigos de procedencia) se muestran tal cual; falta un glosario de unidades en pantalla.
 
 ## FIN-005 — «Pagado» deducido solo del calendario (corregido: el estado sale del libro)
 
@@ -246,13 +246,12 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 | UX-001 | Corregido en web | Lector real sin probar. |
 | UX-002 | Corregido | |
 | UX-003 | Corregido | Sin prueba con 301+ filas en navegador. |
-| UX-004 | Parcial | Movimientos y formularios de movimiento. |
-| UX-005 | Parcial | Scout y Avanzado. |
+| UX-004 | Corregido | Reintento en toda la app; sin inyección de fallo en runtime. |
+| UX-005 | Corregido | Scout, tesis, alertas y Avanzado; quedan campos técnicos que son datos. |
 | QAE-001 | Parcial | Smoke corregido; harness admin pendiente. |
 | QAE-002 | Corregido | |
 
 **Dictamen:** se mantiene **NO-GO**. Quedan abiertas las condiciones que requieren evidencia real (restauración desde copia externa, VPS, proveedores en vivo, hardware móvil, revisión jurídica) y decisiones de política (FIN-002, FIN-003, AI-001, AUTH-004, OPS-006). Ninguna de esas se cierra con datos sintéticos.
 
 ### Pendientes técnicos propios de esta implementación
-- Flujos e2e del Agent (`investment-thesis`, `monitoring`, `agent-chat`, `agent-availability`, `advanced`, `opportunity-scout`) siguen rotos por el cambio previo de chips a listas desplegables (anterior a esta remediación). Solo se corrigió el primer paso de `investment-thesis`.
 - Sin ejecutar: suites e2e largas completas, Docker real, Postgres real, lector de pantalla, dispositivo móvil.

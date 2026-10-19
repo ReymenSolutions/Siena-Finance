@@ -23,6 +23,7 @@ export default async function(context) {
   if(!(await text()).includes('momentum'))throw new Error('Proxy 404 destroyed cached history');
   if(await page.getByLabel('Mensaje para Siena').inputValue()!=='Mi borrador pendiente')throw new Error('Proxy 404 lost draft');
   if(!await page.getByRole('button',{name:'Enviar a Siena',exact:true}).isDisabled())throw new Error('Unavailable Agent permits sending');
+  await click('Más opciones'); // the fold closes on reload
   if(await page.getByRole('button',{name:'Ver portafolio local',exact:true}).isDisabled())throw new Error('Relay failure blocks local navigation');
   await shot('agent-proxy-404-local-preserved');
   await recover();await click('Reintentar conexión');
@@ -36,8 +37,8 @@ export default async function(context) {
   await fail(404);await page.goto(`${base}/investment/scenarios`,{waitUntil:'networkidle'});await click('Thesis Broker · USD');
   if(!(await text()).includes('proxy')||(await text()).includes('Error 404'))throw new Error('Scenarios route failure not explained');
   await shot('scenarios-proxy-404');await recover();await click('Reintentar snapshot');
-  if(!(await text()).includes('Cash contable')||(await text()).includes('proxy'))throw new Error('Scenarios retry did not recover');
-  await fail(503,'agent_module_disabled');await page.goto(`${base}/investment/research`,{waitUntil:'networkidle'});await click('Thesis Broker · USD');await page.getByRole('button',{name:/^Research AAPL/}).click();await page.waitForTimeout(1000);
+  if(!(await text()).includes('Efectivo contable')||(await text()).includes('proxy'))throw new Error('Scenarios retry did not recover');
+  await fail(503,'agent_module_disabled');await page.goto(`${base}/investment/research`,{waitUntil:'networkidle'});await page.getByLabel(/^Cuentas de inversión:/).last().click();await page.waitForTimeout(500);await page.getByRole('checkbox',{name:'Thesis Broker · USD',exact:true}).first().click();await page.waitForTimeout(500);await click('Listo');await page.getByRole('button',{name:/^Research AAPL/}).click();await page.waitForTimeout(1000);
   if(!(await text()).includes('deshabilitada')||!(await text()).includes('Asset ID:')||(await text()).includes('Technical diagnostics'))throw new Error('Research local identity/error separation missing');
   await shot('research-disabled-local-available');await recover();await click('Reintentar datos de investigación');
   if((await text()).includes('deshabilitada')||!(await text()).includes('Proveedor de datos de mercado no configurado'))throw new Error('Research retry did not recover into honest financial degraded mode');

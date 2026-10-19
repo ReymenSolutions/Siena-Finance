@@ -32,6 +32,17 @@ node /tmp/e2e-stack.mjs apps/mobile/dist-web 8090 codigo-de-prueba-e2e &
 cd apps/mobile && SIENA_URL=http://localhost:8090 SIENA_RELAY_PAIRING_CODE=codigo-de-prueba-e2e node e2e/run.mjs e2e/alpha-04.mjs
 ```
 
+Flujos del **Agent** (`investment-thesis`, `opportunity-scout`, `monitoring`, `agent-chat`, `advanced`, `agent-availability`; los últimos tres necesitan relay): corren contra el servidor de pruebas solo-loopback `apps/relay/test/chat-browser-server.ts` (sin proveedores reales), no contra `web:serve`:
+
+```bash
+pnpm --filter @siena/mobile web:export
+pnpm --filter @siena/relay exec esbuild test/chat-browser-server.ts --bundle --platform=node --format=esm --target=node22 --outfile=/tmp/chat-browser-server.mjs --external:node:sqlite
+NODE_ENV=test SIENA_CHAT_BROWSER_TEST=1 SIENA_CHAT_BROWSER_PORT=8919 node /tmp/chat-browser-server.mjs &
+cd apps/mobile && SIENA_URL=http://127.0.0.1:8919 node e2e/run.mjs e2e/agent-availability.mjs   # encadena todos los anteriores
+```
+
+Los campos de lista (`Select`/`MultiSelect`) se manejan en los flujos abriendo el campo por su etiqueta (`getByLabel(/^Cuentas:/)`) y eligiendo la opción (`radio`/`checkbox`; en pantallas apiladas usa `.last()` porque la pantalla de abajo sigue en el DOM).
+
 `expo-local-authentication` y `expo-haptics` requieren un development build o Expo Go en un dispositivo. En web, el bloqueo biométrico se muestra como no disponible.
 
 ## Postgres (servidor futuro)
