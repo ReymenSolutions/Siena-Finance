@@ -1,5 +1,6 @@
 export default async function({page,shot,base}){
  const click=async(name,exact=true)=>{await page.getByRole('button',{name,exact}).first().click();await page.waitForTimeout(1400);};
+ const pick=async(label,option)=>{await page.getByLabel(new RegExp(`^${label}:`)).first().click();await page.waitForTimeout(500);await page.getByRole('radio',{name:option,exact:true}).first().click();await page.waitForTimeout(800);};
  const go=async(path)=>{await page.goto(`${base}${path}`,{waitUntil:'networkidle'});await page.waitForTimeout(1200);};let aiCalls=0;page.on('request',(r)=>{if(/\/api\/agent\/v1\/thesis\/review/.test(r.url())&&r.postData()?.includes('"useAI":true')||/\/thematic\/analyze/.test(r.url()))aiCalls++;});
  await go('/');await click('Continuar',false);await page.getByPlaceholder('Tu nombre').fill('Thesis Test');await click('Empezar',false);
  await go('/accounts/new?type=BROKERAGE');await page.getByPlaceholder('Interactive Brokers').fill('Thesis Broker');await page.getByLabel('Monto').first().fill('1000');await click('Guardar');
@@ -7,7 +8,7 @@ export default async function({page,shot,base}){
  await go('/investment/intelligence');await click('Mis tesis');await click('Crear tesis AAPL');await page.getByLabel(/^Cuenta BROKERAGE:/).first().click();await page.waitForTimeout(500);await page.getByRole('radio',{name:'Thesis Broker'}).first().click();await page.waitForTimeout(900);
  await page.getByLabel('summary',{exact:true}).fill('Business growth thesis');await page.getByLabel('bullCase',{exact:true}).fill('Business improves');await page.getByLabel('Razón del cambio').fill('Initial thesis');await click('Confirmar cambios y crear revisión');
  await page.getByText('Historial de revisiones',{exact:true}).waitFor();if(!(await page.locator('body').innerText()).includes('USER_CREATED'))throw new Error('Missing original provenance');
- await click('Asociar como tesis efectiva');await click('Editar tesis');await page.getByLabel('summary',{exact:true}).fill('Revised business thesis');await page.getByLabel('Razón del cambio').fill('Manual review');await click('UNDER_REVIEW');await click('Confirmar cambios y crear revisión');
+ await click('Asociar como tesis efectiva');await click('Editar tesis');await page.getByLabel('summary',{exact:true}).fill('Revised business thesis');await page.getByLabel('Razón del cambio').fill('Manual review');await pick('Estado confirmado','UNDER_REVIEW');await click('Confirmar cambios y crear revisión');
  let text=await page.locator('body').innerText();if(!text.includes('versión 2')||!text.includes('Revised business thesis'))throw new Error('Revision not persisted');await shot('thesis-revision');
  await click('Comparar desde',false);await page.getByRole('button',{name:'Comparar hasta',exact:true}).last().click();await page.waitForTimeout(500);text=await page.locator('body').innerText();if(!text.includes('Business growth thesis')||!text.includes('Revised business thesis'))throw new Error('Comparison missing');
  await click('Evaluar condiciones sin AI');if(aiCalls!==0)throw new Error('Automatic AI request');
