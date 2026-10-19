@@ -40,3 +40,22 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 - **Corrección:** `pnpm.overrides` en el `package.json` raíz: `source-map-js >=1.2.2`, `decode-uri-component >=0.5.0`, `shell-quote >=1.11.0`; lockfile regenerado (0.5.0 / 1.12.0 / 1.2.2). Verificado: `pnpm install --frozen-lockfile`, `pnpm web:export`, `pnpm -s check` (exit 0) y e2e `category-select` y `budget-lifecycle` contra el export nuevo.
 - **Sin versión parcheada (excepción documentada):** `node-forge` y `braces` (severidad alta). Solo aparecen en la cadena de herramientas de Expo CLI/metro (build/dev), no en el código que corre en el relay ni en el bundle de la PWA. No se añadió ningún proveedor ni se forzó una versión inexistente. Revisar de nuevo con `pnpm audit --prod` en cada actualización de Expo; mientras tanto el riesgo se acepta solo en entorno de build.
 - **Límite:** no es un escaneo de seguridad formal; el dictamen NO-GO no cambia.
+
+## OPS-002 — el snapshot aceptaba una base vacía de un volumen equivocado (corregido)
+
+- **Vigente:** sí por lectura de `backup.sh` (Docker crea un volumen inexistente; `DatabaseSync` creaba una base vacía que pasa `integrity_check`).
+- **Corrección:** `deploy/siena/backup.sh` valida el origen antes de cifrar o aplicar retención: `docker volume inspect` (el volumen debe existir), `relay.db` debe existir (se abre en solo lectura, SQLite ya no crea nada) y debe contener las tablas del relay (`devices, integrations, inbox, seen_events, vaults, spaces, space_members, audit`). Con `set -eu`, cualquier fallo sale con código 1 **antes** de borrar copias antiguas.
+- **Prueba:** `apps/relay/test/backup-script.test.ts` ejecuta el script real con un `docker` simulado y `age` real: volumen inexistente, volumen sin base, base ajena y caso correcto (cifra y aplica retención). Fallaba antes de la corrección.
+- **Límite:** el simulado no sustituye una ejecución con Docker y el volumen real del VPS (sin evidencia aquí).
+
+## OPS-001 — restauración integral y custodia externa de claves (sin cerrar: requiere operador)
+
+- **Vigente:** sí. Es una brecha de evidencia operativa, no una pérdida observada.
+- **Hecho:** el respaldo ya no puede salir de un origen vacío (OPS-002). `backup.sh` sigue cifrando solo `relay.db`; **no** se añadió `.env` ni `SIENA_SECRET_KEY` al mismo archivo, porque juntar base y clave anularía la separación que da el cifrado en reposo.
+- **No se puede cerrar con fixtures:** la restauración completa desde una copia externa, la custodia fuera del VPS de `SIENA_SECRET_KEY`, la llave privada age y el `.env`, y los tiempos medidos (RTO/RPO) exigen un operador, un destino externo y el VPS real. No se tocó producción ni la clave.
+- **Pendiente para el operador (checklist):** (1) definir `SIENA_BACKUP_OFFSITE_CMD` y confirmar que la copia llega; (2) guardar en un gestor de contraseñas, fuera del VPS: llave privada age, `SIENA_SECRET_KEY` y una copia del `.env`; (3) en staging, `restore-check.sh --ask` con la copia externa y levantar el relay con la clave guardada, entrar y leer datos; (4) anotar fecha, duración y resultado aquí. Sin ese registro, el criterio de salida de OPS-001 no está demostrado.
+
+## QAE-002 — prueba de migración acoplada a un directorio del agente (corregido)
+
+- **Vigente:** sí (`mp-payments.test.ts` usaba `/tmp/claude-0/…` sin crear el directorio).
+- **Corrección:** `mkdtempSync(join(tmpdir(), 'siena-mp-migration-'))` y limpieza al final. Pasa en un entorno limpio sin ese directorio. Solo prueba; sin cambios de producto.

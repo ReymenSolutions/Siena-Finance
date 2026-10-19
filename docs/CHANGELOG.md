@@ -12,6 +12,9 @@ Despliegue (siempre): `cd /opt/siena && ./deploy/siena/update.sh`, y cerrar y vo
 - **AUTH-002:** en producción el relay no arranca sin `SIENA_SECRET_KEY` (antes solo con Agent activo), para no guardar filas personales en claro (`apps/relay/src/key-policy.ts`, prueba `key-policy.test.ts`). **Al desplegar:** confirma que `deploy/siena/.env` tiene la clave existente; si faltaba, el relay se detendrá hasta ponerla (no generes otra si ya hay datos). Recifrado de filas `p.` heredadas: pendiente, sin ejecutar.
 - **AI-001 (parcial):** todas las inferencias de Siena Agent suman su uso una vez al agregado de tokens de Administración (antes solo Chat); la cuota mensual de Agent sigue siendo una decisión pendiente. Prueba: `agent-enforcement.test.ts`. Sin migraciones.
 - **DEP-001 (parcial):** `pnpm.overrides` para `source-map-js`, `decode-uri-component` y `shell-quote` (lockfile actualizado; install, export web, `pnpm -s check` y e2e verificados). `node-forge` y `braces` no tienen versión parcheada: excepción documentada en `REMEDIACION.md` (solo herramientas de build de Expo). **Al desplegar:** `pnpm install --frozen-lockfile`; sin migraciones.
+- **OPS-002:** `deploy/siena/backup.sh` rechaza un volumen inexistente, un volumen sin `relay.db` o una base sin las tablas del relay antes de cifrar o borrar copias antiguas (ya no crea una base vacía). Prueba: `apps/relay/test/backup-script.test.ts`. Sin migraciones ni variables nuevas. **Al desplegar:** nada extra; el siguiente respaldo del cron ya valida. Sin probar con Docker real.
+- **OPS-001 (sin cerrar):** la restauración integral desde copia externa y la custodia de `SIENA_SECRET_KEY`/llave age/`.env` requieren operador y VPS; checklist en `REMEDIACION.md`. No se mezcló la clave con el respaldo.
+- **QAE-002:** la prueba de migración de suscripciones usa `os.tmpdir()` + `mkdtemp` (antes una ruta fija del agente). Solo pruebas.
 
 ## 2026-10-17
 

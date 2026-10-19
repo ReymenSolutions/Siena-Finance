@@ -1,6 +1,9 @@
 import { createHmac, randomBytes } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createRelay } from '../src/app';
@@ -241,7 +244,9 @@ describe('Siena+ with Mercado Pago', () => {
 
 describe('subscriptions table from before Mercado Pago', () => {
   it('is rebuilt once keeping every row, and then accepts the new source', () => {
-    const file = `/tmp/claude-0/mp-migration-${randomBytes(4).toString('hex')}.db`;
+    // QAE-002: own temp dir under os.tmpdir(), independent of the agent's folders.
+    const dir = mkdtempSync(join(tmpdir(), 'siena-mp-migration-'));
+    const file = join(dir, 'relay.db');
     // A real database with a user…
     const first = new RelayStore(file);
     first.insertUser({ id: 'u1', email: 'a@x.com', name: 'A', passwordHash: 'x', role: 'ADMIN', personalSpace: 'u1', at: '2026-10-01T00:00:00Z' });
@@ -274,5 +279,6 @@ describe('subscriptions table from before Mercado Pago', () => {
     const again = new RelayStore(file);
     expect(again.subscriptionsOf('u1')).toHaveLength(2);
     again.close();
+    rmSync(dir, { recursive: true, force: true });
   });
 });

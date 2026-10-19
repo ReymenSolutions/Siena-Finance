@@ -32,16 +32,30 @@ STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 # The snapshot is made by a throwaway container that runs as the image's own user (the owner of the
 # volume), offline and read-only, with a memory-backed /tmp. The finished copy leaves through stdout
 # into the private temp folder, so no permission of a host folder can get in the way.
+# OPS-002: the source is validated before anything is encrypted or any old copy is deleted: the volume
+# must already exist (Docker would silently create an empty one), the database must exist (opened
+# read-only: SQLite must not create an empty file) and it must hold the relay tables with the
+# expected schema. Any failure stops the script (set -e) before the retention step.
+$DOCKER volume inspect "$VOLUME" >/dev/null 2>&1 || { echo "El volumen '$VOLUME' no existe; no se respaldó nada ni se borró ninguna copia." >&2; exit 1; }
 $DOCKER run --rm --network none --read-only --tmpfs "/tmp:size=${SIENA_BACKUP_TMP_SIZE:-2g}" --cap-drop ALL --security-opt no-new-privileges:true \
   -v "$VOLUME:/data" "$IMAGE" \
   node --disable-warning=ExperimentalWarning -e "
     const fs = require('node:fs');
     const { DatabaseSync } = require('node:sqlite');
-    const db = new DatabaseSync('/data/relay.db');
-    db.exec(\"VACUUM INTO '/tmp/relay.db'\");
-    const ok = new DatabaseSync('/tmp/relay.db', { readOnly: true }).prepare('PRAGMA integrity_check').get();
+    const src = process.env.SIENA_SNAPSHOT_SRC || '/data/relay.db';
+    const dst = process.env.SIENA_SNAPSHOT_DST || '/tmp/relay.db';
+    if (!fs.existsSync(src)) { console.error('No existe ' + src + ' en el volumen; no es la base del relay.'); process.exit(1); }
+    const live = new DatabaseSync(src, { readOnly: true });
+    const have = new Set(live.prepare(\"SELECT name FROM sqlite_master WHERE type = 'table'\").all().map((t) => t.name));
+    const required = ['devices', 'integrations', 'inbox', 'seen_events', 'vaults', 'spaces', 'space_members', 'audit'];
+    const missing = required.filter((t) => !have.has(t));
+    if (missing.length) { console.error('La base no parece la del relay; faltan tablas: ' + missing.join(', ')); process.exit(1); }
+    live.close();
+    const db = new DatabaseSync(src);
+    db.exec(\"VACUUM INTO '\" + dst + \"'\");
+    const ok = new DatabaseSync(dst, { readOnly: true }).prepare('PRAGMA integrity_check').get();
     if (Object.values(ok)[0] !== 'ok') { console.error('integrity_check falló'); process.exit(1); }
-    fs.createReadStream('/tmp/relay.db').pipe(process.stdout);
+    fs.createReadStream(dst).pipe(process.stdout);
   " > "$WORK/relay.db"
 [ -s "$WORK/relay.db" ] || { echo "El respaldo salió vacío; no se guardó nada." >&2; exit 1; }
 
