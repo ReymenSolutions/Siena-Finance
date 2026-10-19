@@ -447,6 +447,8 @@ export type RelayAuditAction = 'ADVANCED_NAV_CAPTURE'|'ADVANCED_EXECUTION_LINK_C
   | 'USER_AI_BLOCKED'
   | 'USER_AI_UNBLOCKED'
   | 'USER_DELETED'
+  | 'USER_ROLE_CHANGED'
+  | 'USER_NAME_CHANGED'
   | 'MAIL_SENT'
   | 'MAIL_FAILED'
   | 'PASSWORD_CHANGED'
@@ -1001,6 +1003,19 @@ export class RelayStore {
     this.db.prepare('UPDATE promo_codes SET disabled_at = ? WHERE code = ? AND disabled_at IS NULL').run(at, code);
   }
 
+  /** Runs `fn` as one unit: if it throws, none of its writes stay (AUTH-001). Not reentrant. */
+  atomic<T>(fn: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = fn();
+      this.db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
   /** Records a use (once per account); false if this account already used it or no uses are left. */
   redeemPromoCode(code: string, userId: string, at: string): boolean {
     this.db.exec('BEGIN IMMEDIATE');
@@ -1088,12 +1103,17 @@ export class RelayStore {
     this.db.close();
   }
 
-  audit(action: RelayAuditAction, at: string, ids: { deviceId?: string | null; integrationId?: string | null; userId?: string | null } = {}): void {
+  /**
+   * OPS-005: `actorId` (who did it), `targetId` (who it was done to) and `detail` (a minimal, non-sensitive diff: only
+   * short strings, numbers and booleans) go to the log timeline as pseudonyms/values next to the request id. The
+   * `audit` table itself keeps its columns.
+   */
+  audit(action: RelayAuditAction, at: string, ids: { deviceId?: string | null; integrationId?: string | null; userId?: string | null; actorId?: string | null; targetId?: string | null; detail?: Record<string, string | number | boolean | null> } = {}): void {
     // The user is the device's owner unless given (a failed login names the account it targeted).
     const userId = ids.userId ?? (ids.deviceId ? (this.device(ids.deviceId)?.user_id ?? null) : null);
     this.db.prepare('INSERT INTO audit (at, action, device_id, integration_id, user_id) VALUES (?, ?, ?, ?, ?)').run(at, action, ids.deviceId ?? null, ids.integrationId ?? null, userId);
     // The same entry in the new log timeline (never the person's id: a pseudonym).
-    this.logs.record({ ...classifyAuditAction(action), event: `audit.${action.toLowerCase()}`, message: action, userId, context: { deviceId: ids.deviceId ?? null, integrationId: ids.integrationId ?? null } });
+    this.logs.record({ ...classifyAuditAction(action), event: `audit.${action.toLowerCase()}`, message: action, userId, context: { deviceId: ids.deviceId ?? null, integrationId: ids.integrationId ?? null, ...(ids.actorId ? { actor: this.logs.userRef(ids.actorId) } : {}), ...(ids.targetId ? { target: this.logs.userRef(ids.targetId) } : {}), ...(ids.detail ? { detail: ids.detail } : {}) } });
   }
 
   auditTrail(): { action: string; device_id: string | null; integration_id: string | null }[] {
@@ -1235,6 +1255,8 @@ export class RelayStore {
       this.db.prepare('DELETE FROM user_passkeys WHERE user_id = ?').run(id);
       this.db.prepare('DELETE FROM ai_usage WHERE user_id = ?').run(id);
       this.db.prepare('DELETE FROM promo_redemptions WHERE user_id = ?').run(id);
+      // OPS-007: the person's own comments (text and capture) go with the account, as the privacy notice says.
+      this.db.prepare('DELETE FROM feedback WHERE user_id = ?').run(id);
       this.db.prepare('DELETE FROM subscriptions WHERE user_id = ?').run(id);
       this.db.prepare('DELETE FROM stripe_subscriptions WHERE user_id = ?').run(id);
       this.db.prepare('UPDATE devices SET user_id = NULL WHERE user_id = ?').run(id);

@@ -1,3 +1,4 @@
+import { missingKeyInProduction } from './key-policy';
 import { AdvancedScheduler } from './agent/advanced-scheduler';
 import { MonitoringScheduler } from './agent/monitoring-scheduler';
 import { sealSecret,openSecret } from './accounts';
@@ -5,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 import { createServer } from 'node:http';
 import { emailField, parseSecretKey, passwordProblem } from './accounts';
-import { createRelay } from './app';
+import { accessLogLine, createRelay } from './app';
 import { parseSmtpUrl, smtpMailer } from './mailer';
 import { ClaudeAi } from './ai';
 import { monthKey } from './ai-quota';
@@ -89,8 +90,9 @@ try {
   console.error(e instanceof Error ? e.message : String(e));
   process.exit(1);
 }
-if (!secretKey && process.env.NODE_ENV === 'production' && process.env.SIENA_AGENT_ENABLED === '1') {
-  console.error('Siena Agent requiere SIENA_SECRET_KEY en producción para cifrar evidencia e historial.');
+const keyProblem = missingKeyInProduction(process.env, secretKey !== null);
+if (keyProblem) {
+  console.error(keyProblem);
   process.exit(1);
 }
 if (!secretKey) console.warn('SIENA_SECRET_KEY no está definido: la verificación en dos pasos queda desactivada.');
@@ -183,7 +185,7 @@ if (ai)
   ai.onUsage = (u) => {
     store.addAiTokens(monthKey(new Date(), aiTimeZone), u.model, u.input, u.output);
     // Technical trace only: model and tokens, never what was asked or answered.
-    store.logs.record({ category: 'AI_AGENT', severity: 'INFO', event: 'ai.usage', message: `IA: ${u.model} ${u.input}+${u.output} tokens`, context: { model: u.model, inputTokens: u.input, outputTokens: u.output } });
+    store.logs.record({ category: 'AI_AGENT', severity: 'INFO', event: 'ai.usage', message: `IA: ${u.model} ${u.input}+${u.output} tokens`, context: { model: u.model, requestedModel: u.requestedModel, inputTokens: u.input, outputTokens: u.output } });
   };
 const research = researchFromEnv(process.env, store);
 const advanced = advancedFromEnv(process.env,store);
@@ -250,9 +252,8 @@ store.logs.record({ category: 'APPLICATION', severity: 'INFO', event: 'process.s
 const server = createServer((req, res) => {
   const started = Date.now();
   res.on('finish', () => {
-    // Method, path without query and status only: never headers or bodies.
-    const path = (req.url ?? '').split('?')[0];
-    process.stdout.write(`${req.method} ${path} ${res.statusCode} ${Date.now() - started}ms\n`);
+    // Method, normalized path (no query, ids or tokens) and status only: never headers or bodies.
+    process.stdout.write(accessLogLine(req.method, req.url, res.statusCode, Date.now() - started));
   });
   void handle(req, res);
 });

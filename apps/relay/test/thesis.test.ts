@@ -41,7 +41,7 @@ async function setup(provider: AgentAIProvider = new UnconfiguredAgentAIProvider
   const call = async (path: string, token = auth, body: unknown = { selection }, method = 'POST') => { const r = await fetch(`${origin}/api/agent/v1${path}`, { method, headers: { authorization: token, 'content-type': 'application/json' }, ...(method === 'POST' ? { body: JSON.stringify(body) } : {}) }); return { status: r.status, body: await r.json() }; };
   return { origin, e, asset, broker, store, cipher, selection, agent, repo, provider, sync, call, auth, bob, shared, setNow: (at: string) => { now = at; } };
 }
-async function subject(provider:AgentAIProvider=new UnconfiguredAgentAIProvider()){const s=await setup(provider);const strategy=(await s.e.services.investmentIntelligence.listStrategies(s.e.ctx))[0]!;const content=thesisContentSchema.parse({summary:'Business growth',strategy:'LONG_TERM',timeHorizon:{value:3,unit:'YEARS'},bullCase:'Growth',baseCase:'Stable',bearCase:'Decline',catalysts:[],risks:[],conditions:[],targets:[],lifecycleStatus:'ACTIVE',lastAcceptedAssessment:null,nextReviewAt:null});const thesis=await s.e.services.investmentIntelligence.createThesis(s.e.ctx,{strategyId:strategy.id,entryPrice:null,initialPositionSizeMinor:null,currency:'USD',investmentReasons:[content.summary],bullCase:content.bullCase,baseCase:content.baseCase,bearCase:content.bearCase,risks:[],invalidationConditions:[],targetPrices:[],reviewEvents:[],notes:null,status:'THESIS_UNCHANGED'},content);const revision=(await s.e.services.investmentIntelligence.thesisHistory(s.e.ctx,thesis.id))[0]!;const request={selection:s.selection,expectedHeadRevisionId:null,thesis,revision,reactivate:false};commitThesisRevision(s.store,'alice',s.cipher,request);const agent=new ThesisOrchestrator(s.store,'alice',s.cipher,{market:null,ai:provider,model:provider.id==='unconfigured'?null:'fixture',dataOrigin:'LIVE_DATA'},()=>new Date(AT));return {...s,thesis,revision,request,thesisAgent:agent};}
+async function subject(provider:AgentAIProvider=new UnconfiguredAgentAIProvider(),conditions:unknown[]=[]){const s=await setup(provider);const strategy=(await s.e.services.investmentIntelligence.listStrategies(s.e.ctx))[0]!;const content=thesisContentSchema.parse({summary:'Business growth',strategy:'LONG_TERM',timeHorizon:{value:3,unit:'YEARS'},bullCase:'Growth',baseCase:'Stable',bearCase:'Decline',catalysts:[],risks:[],conditions,targets:[],lifecycleStatus:'ACTIVE',lastAcceptedAssessment:null,nextReviewAt:null});const thesis=await s.e.services.investmentIntelligence.createThesis(s.e.ctx,{strategyId:strategy.id,entryPrice:null,initialPositionSizeMinor:null,currency:'USD',investmentReasons:[content.summary],bullCase:content.bullCase,baseCase:content.baseCase,bearCase:content.bearCase,risks:[],invalidationConditions:[],targetPrices:[],reviewEvents:[],notes:null,status:'THESIS_UNCHANGED'},content);const revision=(await s.e.services.investmentIntelligence.thesisHistory(s.e.ctx,thesis.id))[0]!;const request={selection:s.selection,expectedHeadRevisionId:null,thesis,revision,reactivate:false};commitThesisRevision(s.store,'alice',s.cipher,request);const agent=new ThesisOrchestrator(s.store,'alice',s.cipher,{market:null,ai:provider,model:provider.id==='unconfigured'?null:'fixture',dataOrigin:'LIVE_DATA'},()=>new Date(AT));return {...s,thesis,revision,request,thesisAgent:agent};}
 describe('Thesis relay isolation concurrency and zero tokens',()=>{
  it('confirms head/revision atomically and makes retries idempotent',async()=>{const s=await subject();const before=s.store.accountLedgerCursor('alice');expect(commitThesisRevision(s.store,'alice',s.cipher,s.request).revision.id).toBe(s.revision.id);expect(s.store.accountLedgerCursor('alice')).toBe(before);});
  it('rejects stale head instead of latest-write-wins',async()=>{const s=await subject();s.e.clock.set('2026-10-08T12:01:00Z');const next=await s.e.services.investmentIntelligence.commitThesis(s.e.ctx,{thesisId:s.thesis.id,expectedHeadRevisionId:s.revision.id,content:{...s.thesis.thesisDetails!.content,summary:'New'},reason:'Edit'});const revision=(await s.e.services.investmentIntelligence.thesisHistory(s.e.ctx,s.thesis.id))[1]!;const request={...s.request,thesis:next,revision,expectedHeadRevisionId:s.revision.id};commitThesisRevision(s.store,'alice',s.cipher,request);expect(()=>commitThesisRevision(s.store,'alice',s.cipher,{...request,revision:{...revision,id:'other'},thesis:{...next,thesisDetails:{...next.thesisDetails!,headRevisionId:'other'}}})).toThrow(/Head/);expect(s.thesisAgent.read(s.selection,s.thesis.id).revisions).toHaveLength(2);});
@@ -50,6 +50,49 @@ describe('Thesis relay isolation concurrency and zero tokens',()=>{
  it('AI unconfigured degrades and wrong owners/shared requests fail before reasoning',async()=>{const s=await subject();const request={selection:s.selection,thesisId:s.thesis.id,expectedHeadRevisionId:s.revision.id,useAI:true};expect((await s.thesisAgent.review(request)).aiState).toBe('UNAVAILABLE');expect((await s.call('/thesis/review',s.bob,request)).status).toBe(404);expect((await s.call('/thesis/review',s.shared,request)).status).toBe(403);expect((await s.call('/thesis/review',s.auth,{...request,userId:'bob'})).status).toBe(400);});
  it('rejects generic sync overwrite and exposes v4 without breaking v3',async()=>{const s=await subject();const dataCall=async(path:string,method='GET',body?:unknown)=>{const r=await fetch(`${s.origin}/api/data/v1${path}`,{method,headers:{authorization:s.auth,'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,body:await r.json() as {rows:{table:string;row:Record<string,unknown>}[];supportedCapabilities:string[]}};};expect((await dataCall('/status')).body.supportedCapabilities).toContain('investment-intelligence-v4');const v3=await dataCall('/rows?since=0&capability=investment-intelligence-v3');expect(v3.body.rows.some((r)=>r.table==='investmentThesisRevisions')).toBe(false);expect(v3.body.rows.find((r)=>r.table==='investmentTheses')!.row.thesisDetails).toBeUndefined();const v4=await dataCall('/rows?since=0&capability=investment-intelligence-v4');expect(v4.body.rows.some((r)=>r.table==='investmentThesisRevisions')).toBe(true);const row=v4.body.rows.find((r)=>r.table==='investmentTheses');expect((await dataCall('/rows','POST',{rows:[row],capability:'investment-intelligence-v4'})).status).toBe(409);});
  it('rejection records audit without a content revision',async()=>{const s=await subject();const run=await s.thesisAgent.review({selection:s.selection,thesisId:s.thesis.id,expectedHeadRevisionId:s.revision.id});const request={selection:s.selection,thesisId:s.thesis.id,runId:run.id,expectedHeadRevisionId:s.revision.id,decision:'REJECTED',reason:'User rejects'};const decision=decideThesisSuggestion(s.store,'alice',s.cipher,s.thesisAgent,request,AT);expect(decision.decision.decision).toBe('REJECTED');expect(s.thesisAgent.read(s.selection,s.thesis.id).revisions).toHaveLength(1);expect(decideThesisSuggestion(s.store,'alice',s.cipher,s.thesisAgent,request,AT).decision).toEqual(decision.decision);});
+});
+
+describe('AI-003: confirmaciones múltiples reúnen un periodo por corrida',()=>{
+ const condition=(confirmations:number)=>({id:'growth',kind:'FUNDAMENTAL',description:'Crecimiento de ingresos',critical:true,metric:'revenueGrowthYoYPct',operator:'GT',threshold:10,currency:null,unit:'percent',period:null,listing:null,confirmations,source:'fixture'});
+ const period=(year:number,revenue:string)=>({endDate:`${year}-12-31`,publishedAt:`${year+1}-02-01T00:00:00.000Z`,fiscalYear:year,quarter:null,currency:'USD',revenue,eps:'5',grossProfit:'50',operatingIncome:'30',netIncome:'20',operatingCashFlow:'25',capex:'-5',debt:'40',cash:'10',ebitda:'40',equity:'80',investedCapital:'100',nopat:'25'});
+ async function seedRun(s:Awaited<ReturnType<typeof subject>>,id:string,periods:ReturnType<typeof period>[],effectiveAt:string,createdAt:string){
+  const report=await new SienaAgentOrchestrator(s.store,'alice',s.cipher,{market:null,ai:new UnconfiguredAgentAIProvider(),model:null,dataOrigin:'LIVE_DATA'},()=>new Date(AT)).research(s.selection,s.asset.id,false);
+  report.sections.fundamentals=researchFundamentalSection({assetId:s.asset.id,assetType:'EQUITY',currency:'USD',asOf:effectiveAt,periods,valuation:null,earnings:[],guidance:null,peers:[],industry:null},{source:'fixture-normalized-primary',origin:'LIVE_DATA',state:'READY',effectiveAt,retrievedAt:effectiveAt,reasons:['Simulated provenance for tests only']});
+  const run=researchRunSchema.parse({schemaVersion:2,kind:'ASSET_RESEARCH',id,userId:'alice',selection:s.selection,assetId:s.asset.id,operation:'stockAnalysis',state:'DEGRADED',promptVersion:'research-v1',provider:'unconfigured',model:null,budget:{inputTokenBudget:7000,contextBudget:5500,outputTokenBudget:1800},inputSnapshot:{...report,id},validatedOutput:{...report,id},inputTokens:0,outputTokens:0,cachedTokens:0,estimatedCostUsd:null,latencyMs:0,createdAt});
+  s.store.insertAgentRun('alice',run.id,createdAt,s.cipher.seal(JSON.stringify(run)));
+ }
+ const review=(s:Awaited<ReturnType<typeof subject>>)=>s.thesisAgent.review({selection:s.selection,thesisId:s.thesis.id,expectedHeadRevisionId:s.revision.id,useAI:false});
+ it('dos periodos distintos con dos confirmaciones → TRIGGERED; con una sola corrida → UNAVAILABLE',async()=>{
+  const s=await subject(new UnconfiguredAgentAIProvider(),[condition(2)]);
+  await seedRun(s,'run-2025',[period(2025,'100'),period(2024,'80')],'2026-10-07T12:00:00.000Z','2026-10-07T12:00:00.000Z');
+  expect((await review(s)).deterministic.findings[0]!.status).toBe('UNAVAILABLE');
+  await seedRun(s,'run-2024',[period(2024,'80'),period(2023,'60')],'2026-09-08T12:00:00.000Z','2026-09-08T12:00:00.000Z');
+  const run=await review(s);
+  expect(run.deterministic.findings[0]).toMatchObject({status:'TRIGGERED'});
+  expect(new Set(run.evidence.filter((e)=>e.metric==='revenueGrowthYoYPct').map((e)=>e.period)).size).toBe(2);
+  expect(run.evidence.length).toBeLessThanOrEqual(100);
+ });
+ it('dos descargas del mismo periodo no cuentan como dos confirmaciones',async()=>{
+  const s=await subject(new UnconfiguredAgentAIProvider(),[condition(2)]);
+  await seedRun(s,'run-a',[period(2025,'100'),period(2024,'80')],'2026-10-07T12:00:00.000Z','2026-10-07T12:00:00.000Z');
+  await seedRun(s,'run-b',[period(2025,'100'),period(2024,'80')],'2026-10-06T12:00:00.000Z','2026-10-06T12:00:00.000Z');
+  expect((await review(s)).deterministic.findings[0]!.status).toBe('UNAVAILABLE');
+ });
+});
+
+describe('AUTH-003: Thesis deshabilitado responde 503 tipado',()=>{
+ it('módulo apagado: 503 agent_module_disabled en read, review y commit; anónimo 401',async()=>{
+  const s=await setup(new UnconfiguredAgentAIProvider(),false);
+  for(const path of ['/thesis/read','/thesis/review','/thesis/decision','/thesis/commit']){
+   const r=await s.call(path,s.auth,{selection:s.selection});
+   expect([path,r.status,(r.body as {error?:string}).error]).toEqual([path,503,'agent_module_disabled']);
+  }
+  expect((await s.call('/thesis/read','',{selection:s.selection})).status).toBe(401);
+ });
+ it('módulo encendido: un recurso ajeno sigue siendo 404',async()=>{
+  const s=await subject();
+  expect((await s.call('/thesis/read',s.bob,{selection:s.selection,thesisId:s.thesis.id})).status).toBe(404);
+ });
 });
 
 describe('Explicit AI suggestions and thematic research',()=>{

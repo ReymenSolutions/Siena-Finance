@@ -27,7 +27,7 @@ chmod 600 deploy/siena/.env
 Edita `deploy/siena/.env`:
 
 1. `SIENA_PUBLIC_ORIGIN=https://siena.reymen.mx` (obligatorio para entrar con Face ID / llaves de acceso: su dominio es el de las passkeys).
-2. `SIENA_SECRET_KEY=` el resultado de `openssl rand -base64 32`. Cifra en reposo los datos de cada cuenta y las semillas de la verificación en dos pasos. **Guárdala también fuera del VPS**: sin ella, los datos guardados en el servidor no se pueden leer (docs/adr/0003).
+2. `SIENA_SECRET_KEY=` (**obligatoria en producción**: sin ella el servidor no arranca) el resultado de `openssl rand -base64 32`. Cifra en reposo los datos de cada cuenta y las semillas de la verificación en dos pasos. **Guárdala también fuera del VPS**: sin ella, los datos guardados en el servidor no se pueden leer (docs/adr/0003).
 3. Correo (recomendado, para «¿Olvidaste tu contraseña?», invitaciones y avisos): `SIENA_SMTP_URL=smtps://usuario:contraseña@smtp.tu-proveedor.com:465` y `SIENA_MAIL_FROM="Siena <no-reply@tu-dominio>"`. Sirve cualquier proveedor con SMTP (el de tu dominio, Gmail con contraseña de aplicación, Brevo, Amazon SES…). Sin correo, el administrador genera y comparte los enlaces desde la app.
 4. Opcionales: `ANTHROPIC_API_KEY` (IA; ver «Activar la IA» abajo) y `SIENA_MARKET_FINNHUB_KEY` (precios en tiempo real).
 

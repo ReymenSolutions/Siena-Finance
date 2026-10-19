@@ -6,8 +6,8 @@ import { recordAudit, touch } from '../ledger/deps';
 import { requireAccount, requireCategory } from '../ledger/transaction-service';
 import { DomainError } from '../shared/errors';
 import type { RecurringRuleId, TransactionId } from '../shared/ids';
-import { occurrencesBetween } from './engine';
-import { firstInstallmentOn, installmentAmountMinor } from '../engine/credit-cards';
+import { occurrenceAmountMinor, occurrencesBetween } from './engine';
+import { firstInstallmentOn, splitInstallments } from '../engine/credit-cards';
 import { TransactionService } from '../ledger/transaction-service';
 import type { Transaction } from '../ledger/model';
 import { publishNotification } from '../notifications/service';
@@ -48,6 +48,7 @@ const ruleInput = z
     autoPostSince: localDateField.optional().nullable(),
     /** Payments of a purchase a meses on a card (see `RecurringRule.installmentMonths`). */
     installmentMonths: z.number().int().min(2).max(60).optional().nullable(),
+    installmentTotalMinor: z.bigint().positive().optional().nullable(),
   })
   .refine((r) => r.type !== 'TRANSFER' || !!r.destinationAccountId, { message: 'Elige la cuenta destino', path: ['destinationAccountId'] })
   .refine((r) => !r.endOn || r.endOn >= r.startOn, { message: 'La fecha final debe ser posterior al inicio', path: ['endOn'] });
@@ -113,11 +114,13 @@ export class RecurringService {
     if (payer.currency !== card.currency) throw new DomainError('VALIDATION_FAILED', 'Las mensualidades deben salir de una cuenta en la misma moneda de la tarjeta');
     const total = parseMoney(input.amount, card.currency).amountMinor;
     if (total <= 0n) throw new DomainError('VALIDATION_FAILED', 'El monto debe ser mayor a cero');
+    const split = splitInstallments(total, input.months);
+    if (!split) throw new DomainError('VALIDATION_FAILED', 'El monto es demasiado pequeño para dividirlo en tantos meses');
     const startOn = firstInstallmentOn(card, input.purchaseOn);
     return this.createRule(ctx, {
       name: `${input.name.trim() || 'Compra'} · ${input.months} meses`.slice(0, 80),
       type: 'TRANSFER',
-      amount: formatMinor(installmentAmountMinor(total, input.months), card.currency),
+      amount: formatMinor(split.paymentMinor, card.currency),
       accountId: input.fromAccountId,
       destinationAccountId: card.id,
       frequency: 'MONTHLY',
@@ -126,6 +129,7 @@ export class RecurringService {
       endOn: addMonths(startOn, input.months - 1),
       dayOfMonth: parts(startOn).day,
       installmentMonths: input.months,
+      installmentTotalMinor: total,
     });
   }
 
@@ -201,6 +205,7 @@ export class RecurringService {
         ? (data.autoPostSince ?? (existing?.autoPost ? existing.autoPostSince : null) ?? maxDate(data.startOn, toLocalDate(this.deps.clock.now())))
         : null,
       installmentMonths: data.installmentMonths ?? existing?.installmentMonths ?? null,
+      installmentTotalMinor: data.installmentTotalMinor ?? existing?.installmentTotalMinor ?? null,
     };
   }
 
@@ -235,7 +240,7 @@ export class RecurringService {
           await publishNotification(this.deps, ctx, repos, {
             type: 'RECURRING_DUE',
             title: `${rule.name}: registrado automáticamente`,
-            message: `Se registró ${formatMoneyLabel(rule.amountMinor, rule.currency)} del ${dayLabel(date)}.`,
+            message: `Se registró ${formatMoneyLabel(occurrenceAmountMinor(rule, date), rule.currency)} del ${dayLabel(date)}.`,
             relatedEntityType: 'transaction',
             relatedEntityId: tx.id,
             dedupeKey: `auto:${rule.id}:${date}`,

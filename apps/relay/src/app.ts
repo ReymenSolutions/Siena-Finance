@@ -2,7 +2,7 @@ import { AdvancedIntelligenceOrchestrator } from './agent/advanced-orchestrator'
 import { enforceAgentAI } from './agent/ai-enforcement';
 import { InvestmentChatOrchestrator } from './agent/chat-orchestrator';
 import type { ChatOptions } from './agent/chat-orchestrator';
-import { ChatActions } from './agent/chat-actions';
+import { AgentModuleDisabledError, ChatActions } from './agent/chat-actions';
 import { MonitoringOrchestrator } from './agent/monitoring-orchestrator';
 import { monitoringCommitSchema,monitoringRuleSchema,ACCOUNT_SCOUT_CAPABILITY } from '@siena/domain';
 import { OpportunityScoutOrchestrator,scoutActionSchema } from './agent/scout-orchestrator';
@@ -974,7 +974,7 @@ export function createRelay(options: RelayOptions) {
       if(path.startsWith(`${AGENT}/chat/`)&&method==='POST'){
         if(!options.chat)throw new HttpError(503, 'agent_module_disabled', 'Chat no habilitado');
         const config={...options.chat,domain:enforceAgentAI(options.chat.domain,store,me.id)},cipher={seal:sealRow,open:openRow},agent=new InvestmentChatOrchestrator(store,me.id,cipher,config,now);
-        const chatId=z.string().min(1).max(100),version=z.number().int().positive();
+        const chatModules={monitoring:!!options.monitoring,portfolio:!!options.portfolio,scout:!!options.scout,thesis:!!options.thesis},chatId=z.string().min(1).max(100),version=z.number().int().positive();
         try {
           const raw=await readJson(req,24*1024);
           if(path.endsWith('/open'))return send(res,200,{conversation:agent.open(raw)});
@@ -982,15 +982,15 @@ export function createRelay(options: RelayOptions) {
           if(path.endsWith('/read')){const b=parse(z.object({conversationId:chatId}).strict(),raw);return send(res,200,agent.read(b.conversationId));}
           if(path.endsWith('/delete')){const b=parse(z.object({conversationId:chatId,expectedVersion:version}).strict(),raw);agent.read(b.conversationId);store.chat.delete(me.id,b.conversationId,b.expectedVersion,cipher);store.audit('CHAT_CONVERSATION_DELETED',at,{userId:me.id});return send(res,200,{deleted:true});}
           if(path.endsWith('/cancel')){const b=parse(z.object({conversationId:chatId,turnId:chatId}).strict(),raw);agent.cancel(b.conversationId,b.turnId);return send(res,200,{cancelled:true});}
-          if(path.endsWith('/prepare')){const b=parse(z.object({conversationId:chatId,expectedVersion:version,action:z.unknown()}).strict(),raw);return send(res,200,{action:new ChatActions(store,me.id,cipher,config.domain,now).prepare(b.conversationId,b.expectedVersion,b.action)});}
-          if(path.endsWith('/confirm')){const b=parse(z.object({actionId:chatId,previewHash:z.string().length(64),decision:z.enum(['ACCEPTED','REJECTED'])}).strict(),raw);return send(res,200,{action:new ChatActions(store,me.id,cipher,config.domain,now).decide(b.actionId,b.previewHash,b.decision)});}
+          if(path.endsWith('/prepare')){const b=parse(z.object({conversationId:chatId,expectedVersion:version,action:z.unknown()}).strict(),raw);return send(res,200,{action:new ChatActions(store,me.id,cipher,config.domain,now,chatModules).prepare(b.conversationId,b.expectedVersion,b.action)});}
+          if(path.endsWith('/confirm')){const b=parse(z.object({actionId:chatId,previewHash:z.string().length(64),decision:z.enum(['ACCEPTED','REJECTED'])}).strict(),raw);return send(res,200,{action:new ChatActions(store,me.id,cipher,config.domain,now,chatModules).decide(b.actionId,b.previewHash,b.decision)});}
           if(path.endsWith('/turn')){
             const b=parse(z.object({conversationId:chatId,expectedVersion:version,turnId:chatId,text:z.string().min(1).max(4000)}).strict(),raw),controller=new AbortController(),abort=()=>{if(!res.writableEnded)controller.abort();};req.once('aborted',abort);res.once('close',abort);
             const stream=req.headers.accept==='text/event-stream';if(stream){agent.read(b.conversationId);res.writeHead(200,{'content-type':'text/event-stream','cache-control':'no-store','x-accel-buffering':'no'});}
             try{const result=await agent.turn(b.conversationId,b.expectedVersion,b.turnId,b.text,controller.signal,p=>{if(stream&&!res.destroyed)res.write(`event: progress\ndata: ${JSON.stringify(p)}\n\n`);});if(stream){if(!res.destroyed)res.end(`event: final\ndata: ${JSON.stringify(result)}\n\n`);return;}return send(res,200,result);}
             catch(e){if(stream){if(!res.destroyed)res.end('event: error\ndata: {"error":"turn_failed"}\n\n');return;}throw e;}finally{req.off('aborted',abort);res.off('close',abort);}
           }
-        }catch(e){if(isDomainError(e))throw new HttpError(e.code==='CONFLICT'?409:e.code==='FORBIDDEN'?403:e.code==='NOT_FOUND'?404:400,e.code.toLowerCase(),e.message);if(e instanceof AgentProviderError)throw new HttpError(400,e.code.toLowerCase(),e.message);if(e instanceof z.ZodError)throw new HttpError(400,'invalid','Contrato chat inválido');throw e;}
+        }catch(e){if(e instanceof AgentModuleDisabledError)throw new HttpError(503,'agent_module_disabled',e.message);if(isDomainError(e))throw new HttpError(e.code==='CONFLICT'?409:e.code==='FORBIDDEN'?403:e.code==='NOT_FOUND'?404:400,e.code.toLowerCase(),e.message);if(e instanceof AgentProviderError)throw new HttpError(400,e.code.toLowerCase(),e.message);if(e instanceof z.ZodError)throw new HttpError(400,'invalid','Contrato chat inválido');throw e;}
         throw new HttpError(404,'not_found','Ruta chat desconocida');
       }
       if(path.startsWith(`${AGENT}/monitoring/`)&&method==='POST'){
@@ -1032,7 +1032,7 @@ export function createRelay(options: RelayOptions) {
         finally{res.off('close',abort);}
       }
       if (path.startsWith(`${AGENT}/thesis/`) && path !== `${AGENT}/thesis/commit` && method === 'POST') {
-        if (!options.thesis) throw new HttpError(404,'not_found','No encontrado');
+        if (!options.thesis) throw new HttpError(503, 'agent_module_disabled', 'Thesis no habilitado');
         const config=enforceAgentAI(options.thesis, store, me.id);
         const agent=new ThesisOrchestrator(store,me.id,{seal:sealRow,open:openRow},config,now,options.thesisBudget);
         const controller=new AbortController(); const abort=()=>{if(!res.writableEnded)controller.abort();}; res.once('close',abort);
@@ -1055,7 +1055,7 @@ export function createRelay(options: RelayOptions) {
         }catch(e){if(isDomainError(e))throw new HttpError(e.code==='CONFLICT'?409:e.code==='FORBIDDEN'?403:e.code==='NOT_FOUND'?404:400,e.code,e.message);throw e;}finally{res.off('close',abort);}
       }
       if (path === `${AGENT}/thesis/commit` && method === 'POST') {
-        if (!options.thesis) throw new HttpError(404, 'not_found', 'No encontrado');
+        if (!options.thesis) throw new HttpError(503, 'agent_module_disabled', 'Thesis no habilitado');
         try { const input = parse(thesisRelayCommitSchema, await readJson(req)); return send(res, 200, commitThesisRevision(store, me.id, { seal: sealRow, open: openRow }, input)); }
         catch (e) { if (isDomainError(e)) throw new HttpError(e.code === 'CONFLICT' ? 409 : e.code === 'NOT_FOUND' ? 404 : e.code === 'FORBIDDEN' ? 403 : 400, e.code, e.message); throw e; }
       }
@@ -1324,8 +1324,9 @@ export function createRelay(options: RelayOptions) {
         const b = z.object({ category: z.enum(LOG_CATEGORIES), days: z.number().int().min(1).max(3650) }).safeParse(await readJson(req));
         if (!b.success) throw new HttpError(400, 'invalid_payload', 'Elige una categoría y entre 1 y 3650 días');
         if (b.data.category === 'AUDIT') throw new HttpError(400, 'invalid_payload', 'La auditoría no tiene vencimiento automático.');
+        const previousDays = store.logs.retention()[b.data.category];
         store.logs.setRetention(b.data.category, b.data.days);
-        store.audit('LOGS_RETENTION_CHANGED', at, { userId: me.id });
+        store.audit('LOGS_RETENTION_CHANGED', at, { userId: me.id, actorId: me.id, detail: { category: b.data.category, from: previousDays, to: b.data.days } });
         return send(res, 200, { ok: true, retention: store.logs.retention() });
       }
       if (path === `${AUTH}/logs/holds` && method === 'POST') {
@@ -1333,7 +1334,7 @@ export function createRelay(options: RelayOptions) {
         if (!b.success) throw new HttpError(400, 'invalid_payload', 'Indica el rango y el motivo');
         try {
           const id = store.logs.addHold({ ...b.data, actorRef: store.logs.userRef(me.id) });
-          store.audit('LOGS_HOLD_CREATED', at, { userId: me.id });
+          store.audit('LOGS_HOLD_CREATED', at, { userId: me.id, actorId: me.id, detail: { holdId: id } });
           return send(res, 201, { ok: true, id });
         } catch (error) {
           throw new HttpError(400, 'invalid_payload', error instanceof Error ? error.message : 'Rango inválido');
@@ -1342,14 +1343,18 @@ export function createRelay(options: RelayOptions) {
       const holdMatch = new RegExp(`^${AUTH}/logs/holds/(\\d{1,9})$`).exec(path);
       if (holdMatch && method === 'DELETE') {
         if (!store.logs.releaseHold(Number(holdMatch[1]))) throw new HttpError(404, 'not_found', 'Retención no encontrada');
-        store.audit('LOGS_HOLD_RELEASED', at, { userId: me.id });
+        store.audit('LOGS_HOLD_RELEASED', at, { userId: me.id, actorId: me.id, detail: { holdId: Number(holdMatch[1]) } });
         return send(res, 200, { ok: true });
       }
       if (path === `${AUTH}/logs/export` && method === 'GET') {
         const category = LOG_CATEGORIES.find((c) => c === url.searchParams.get('category'));
         if (!category) throw new HttpError(400, 'invalid_payload', 'Elige una categoría');
-        store.audit('LOGS_EXPORTED', at, { userId: me.id });
-        return send(res, 200, { ok: true, category, events: store.logs.export(category, { limit: 5000 }) });
+        const after = Number(url.searchParams.get('after') ?? 0);
+        if (!Number.isSafeInteger(after) || after < 0) throw new HttpError(400, 'invalid_payload', 'Cursor inválido');
+        const page = store.logs.export(category, { limit: 5000, after });
+        store.audit('LOGS_EXPORTED', at, { userId: me.id, actorId: me.id, detail: { category, after, rows: page.events.length } });
+        // `hasMore` true: ask again with `after=<nextAfter>` until it is false; one page is not the whole trail.
+        return send(res, 200, { ok: true, category, ...page });
       }
       if (path === `${AUTH}/logs/audit-purge` && method === 'POST') {
         const b = z.object({ olderThanDays: z.number().int().min(AUDIT_MIN_PURGE_DAYS).max(3650), confirm: z.literal('ELIMINAR AUDITORÍA') }).safeParse(await readJson(req));
@@ -1954,6 +1959,11 @@ export function normalizePath(url: string | undefined): string {
     .split('/')
     .map((seg) => (/^(?:sst|sdk|sws|inv|spr|sui|pkc|ssu|sgi)_/.test(seg) || /^[0-9a-f]{8}-[0-9a-f-]{20,}$/i.test(seg) || /^\d{4,}$/.test(seg) || seg.length > 40 ? ':id' : seg))
     .join('/');
+}
+
+/** OPS-008: the one stdout line per request: method, normalized path (no ids or secrets, no query), status, duration. */
+export function accessLogLine(method: string | undefined, url: string | undefined, status: number, durationMs: number): string {
+  return `${method ?? '-'} ${normalizePath(url)} ${status} ${durationMs}ms\n`;
 }
 
 /** What an administrator needs of the traffic: failures, denials, throttling, slow calls and every AI/agent call. */

@@ -13,11 +13,33 @@ import { PersonalAccountDataSource } from './account-data-source';
 import { ChatTools } from './chat-tools';
 import { prepareChatActionSchema } from './chat-action-schemas';
 export { prepareChatActionSchema } from './chat-action-schemas';
+
+/** Which Agent modules this server runs; a chat action only works while its own module does (AI-002). */
+export interface ChatActionModules {
+ readonly monitoring: boolean;
+ readonly portfolio: boolean;
+ readonly scout: boolean;
+ readonly thesis: boolean;
+}
+export const ALL_CHAT_ACTION_MODULES: ChatActionModules = { monitoring: true, portfolio: true, scout: true, thesis: true };
+/** The module an action type belongs to. */
+function moduleOf(type: string): keyof ChatActionModules | null {
+ if (type === 'CREATE_ALERT' || type === 'CREATE_MONITORING_RULE') return 'monitoring';
+ if (type === 'CREATE_PROPOSAL') return 'portfolio';
+ if (type === 'SAVE_OPPORTUNITY') return 'scout';
+ if (type === 'UPDATE_THESIS') return 'thesis';
+ return null;
+}
+/** Thrown when the chat is asked to use a module that is switched off: the route answers 503 `agent_module_disabled`. */
+export class AgentModuleDisabledError extends Error {
+ constructor(readonly module: string) {super(`${module} no habilitado`);this.name='AgentModuleDisabledError';}
+}
 /** No model is given this executor. Prepared payloads are bound to server-derived references. */
 export class ChatActions {
- constructor(private readonly store:RelayStore,private readonly owner:string,private readonly cipher:EvidenceCipher,private readonly options:ResearchOptions,private readonly now:()=>Date){}
+ constructor(private readonly store:RelayStore,private readonly owner:string,private readonly cipher:EvidenceCipher,private readonly options:ResearchOptions,private readonly now:()=>Date,private readonly modules:ChatActionModules=ALL_CHAT_ACTION_MODULES){}
+ private requireModule(type:string){const m=moduleOf(type);if(m&&!this.modules[m])throw new AgentModuleDisabledError(m);}
  prepare(conversationId:string,version:number,raw:unknown,activeTurn?:string){
-  const c=this.store.chat.read(this.owner,conversationId,this.cipher);if(c.version!==version||c.activeTurn&&c.activeTurn!==activeTurn)throw new DomainError('CONFLICT','Refresca antes de preparar');new ChatTools(this.store,this.owner,this.cipher,c.context,this.options,this.now);const input=prepareChatActionSchema.parse(raw),s=c.context.selection;if(!s)throw new DomainError('VALIDATION_FAILED','Selección requerida');const at=this.now().toISOString(),repo=new AgentEvidenceRepository(this.store,this.owner,this.cipher);let params:Record<string,unknown>,evidence:string[]=[],expected:Record<string,unknown>={ledgerCursor:this.store.accountLedgerCursor(this.owner),context:c.context,conversationVersion:c.version+(activeTurn?1:0)};
+  const c=this.store.chat.read(this.owner,conversationId,this.cipher);if(c.version!==version||c.activeTurn&&c.activeTurn!==activeTurn)throw new DomainError('CONFLICT','Refresca antes de preparar');new ChatTools(this.store,this.owner,this.cipher,c.context,this.options,this.now);const input=prepareChatActionSchema.parse(raw),s=c.context.selection;this.requireModule(input.type);if(!s)throw new DomainError('VALIDATION_FAILED','Selección requerida');const at=this.now().toISOString(),repo=new AgentEvidenceRepository(this.store,this.owner,this.cipher);let params:Record<string,unknown>,evidence:string[]=[],expected:Record<string,unknown>={ledgerCursor:this.store.accountLedgerCursor(this.owner),context:c.context,conversationVersion:c.version+(activeTurn?1:0)};
   if(input.type==='CREATE_ALERT'){
    const assetId=c.context.entry.assetId;if(!assetId)throw new DomainError('VALIDATION_FAILED','Selecciona un activo');const a=new PersonalAccountDataSource(this.store,this.owner,this.cipher.open).validateSelection(s,assetId).asset!;
    if(!a.identity||input.currency!==a.identity.underlyingCurrency||input.listing!==a.identity.originalMarket||a.currency!==input.currency)throw new DomainError('CURRENCY_MISMATCH','Listing/moneda original compatibles requeridos; SIC no implica precio MXN');
@@ -30,6 +52,7 @@ export class ChatActions {
  }
  decide(id:string,hash:string,decision:'ACCEPTED'|'REJECTED'){
   const result=this.store.chat.decide(this.owner,id,hash,decision,this.now().toISOString(),this.cipher,p=>{
+   this.requireModule(p.type);
    const c=this.store.chat.read(this.owner,p.conversationId,this.cipher);new ChatTools(this.store,this.owner,this.cipher,c.context,this.options,this.now);
    if(this.store.accountLedgerCursor(this.owner)!==p.expected.ledgerCursor||JSON.stringify(c.context)!==JSON.stringify(p.expected.context)||c.version!==p.expected.conversationVersion)throw new DomainError('CONFLICT','Datos/contexto cambiaron; approval invalid');
    const s=c.context.selection!;

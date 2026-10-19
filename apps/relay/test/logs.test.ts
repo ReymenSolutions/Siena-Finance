@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { createRelay, normalizePath } from '../src/app';
+import { accessLogLine, createRelay, normalizePath } from '../src/app';
 import { LogStore, classifyAuditAction, redact, requestContext, sanitizeText } from '../src/logs';
 import { RelayStore } from '../src/store';
 import { hashPassword } from '../src/web-auth';
@@ -356,5 +356,31 @@ describe('el servidor: Request ID, errores, acceso y aislamiento', () => {
     const lines = t.store.logs.query({ category: 'SECURITY' });
     expect(lines.some((r) => r.event.startsWith('audit.login_failed') && r.severity === 'WARN')).toBe(true);
     expect(JSON.stringify(lines)).not.toMatch(/reynol@example\.com/);
+  });
+  it('OPS-004: la exportación de auditoría pagina con cursor y entrega cada fila exactamente una vez', async () => {
+    const t = await start();
+    const admin = await t.admin();
+    for (let n = 0; n < 5001; n++) t.store.logs.record({ category: 'AUDIT', severity: 'INFO', event: 'audit.synthetic', message: `evento ${n}` });
+    const seen: number[] = [];
+    let after = 0;
+    let pages = 0;
+    for (;;) {
+      const r = await t.call('GET', `/api/auth/v1/logs/export?category=AUDIT&after=${after}`, { cookie: admin });
+      expect(r.status).toBe(200);
+      const events = r.body.events as { id: number; event: string }[];
+      seen.push(...events.filter((e) => e.event === 'audit.synthetic').map((e) => e.id));
+      pages++;
+      if (!r.body.hasMore) break;
+      after = r.body.nextAfter as number;
+    }
+    expect(pages).toBeGreaterThanOrEqual(2);
+    expect(seen).toHaveLength(5001);
+    expect(new Set(seen).size).toBe(5001);
+    expect((await t.call('GET', '/api/auth/v1/logs/export?category=AUDIT&after=-1', { cookie: admin })).status).toBe(400);
+  });
+  it('OPS-008: la línea de stdout no lleva query, ids ni secretos', () => {
+    const line = accessLogLine('GET', '/api/auth/v1/users/0b0c7a52-1234-4a5b-9d1e-aaaaaaaaaaaa/x/sst_FAKEFAKEFAKE?token=abc', 200, 12);
+    expect(line).toBe('GET /api/auth/v1/users/:id/x/:id 200 12ms\n');
+    expect(accessLogLine(undefined, undefined, 404, 1)).toBe('- / 404 1ms\n'.replace('/', ''));
   });
 });

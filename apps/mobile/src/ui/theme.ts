@@ -38,7 +38,8 @@ export const light: Palette = {
   border: '#E7E2DA',
   text: '#1D2022',
   textMuted: '#5F6670',
-  textFaint: '#8E949B',
+  // UX-002: 4.5:1 on bg, surface and surface2, so informative small text (captions, hints) is legible.
+  textFaint: '#646A71',
   // Lima (pistacho). Too light to be read as text on cream, so accent-coloured
   // foreground uses accentInk, a deeper lime of the same hue (5.0:1).
   accent: '#A7DF00',
@@ -62,7 +63,7 @@ export const dark: Palette = {
   border: '#2A2E31',
   text: '#F4F4F2',
   textMuted: '#A3A9B0',
-  textFaint: '#72787F',
+  textFaint: '#868C93',
   // Lima neón: readable as text on the dark surfaces (15.9:1), so it is also the ink.
   accent: '#AFFF2F',
   accentPressed: '#9CE621',

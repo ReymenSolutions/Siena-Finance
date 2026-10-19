@@ -270,6 +270,12 @@ export function useData<T>(load: (s: Session & { ctx: AccessContext; workspace: 
     error: null,
     loading: true,
   });
+  // UX-004: a failed load keeps the previous data and says so; `reload` tries again without touching any stored data.
+  const [attempt, setAttempt] = useState(0);
+  const reload = useCallback(() => {
+    setState((s) => ({ ...s, error: null, loading: true }));
+    setAttempt((n) => n + 1);
+  }, []);
   useEffect(() => {
     let cancelled = false;
     load(session).then(
@@ -280,6 +286,6 @@ export function useData<T>(load: (s: Session & { ctx: AccessContext; workspace: 
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session.version, session.ctx, ...deps]);
-  return state;
+  }, [session.version, session.ctx, attempt, ...deps]);
+  return { ...state, reload };
 }

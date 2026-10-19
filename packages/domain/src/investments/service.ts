@@ -398,7 +398,18 @@ export class InvestmentService {
     data: Parameters<InvestmentService['buildTx']>[2],
   ): Promise<InvestmentTransaction> {
     const tx = await this.buildTx(ctx, repos, data);
-    replayPositions([...(await repos.investmentTransactions.list()), tx]);
+    const history = await repos.investmentTransactions.list();
+    const after = replayPositions([...history, tx]);
+    if (tx.type === 'STOCK_SPLIT' || tx.type === 'REVERSE_SPLIT') {
+      // A split that leaves a fraction with cost but no shares cannot be represented: no cost is hidden or invented.
+      const residue = (positions: ReadonlyMap<string, { residualCostMinor: bigint }>) => [...positions.values()].reduce((sum, p) => sum + p.residualCostMinor, 0n);
+      if (residue(after) > residue(replayPositions(history))) {
+        throw new DomainError(
+          'VALIDATION_FAILED',
+          'Este split dejaría una fracción de acción sin representar (con costo y sin acciones). Registra primero la venta de la fracción (cash-in-lieu) que te dio tu broker y vuelve a intentarlo.',
+        );
+      }
+    }
     await repos.investmentTransactions.save(tx);
     await recordAudit(this.deps, ctx, repos, 'CREATE', 'investment_transaction', tx.id);
     return tx;

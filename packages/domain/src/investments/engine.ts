@@ -49,6 +49,24 @@ export interface PositionState {
   readonly sales: readonly RealizedSale[];
   readonly lastTradePrice: Fixed8 | null;
   readonly lastTradeAt: string | null;
+  /**
+   * The splits applied to this position, in order: a price quoted before one is in another corporate base
+   * (shares and price per share both changed) and must be brought to the current one before it is used.
+   */
+  readonly splits: readonly AppliedSplit[];
+  /**
+   * Cost of lots whose shares a corporate action reduced to nothing (a fraction too small to represent, before
+   * any cash-in-lieu was recorded). Kept visible and apart: it is never consumed by a later sale nor handed to a
+   * later purchase, and it is not hidden. New splits that would create it are rejected when recorded.
+   */
+  readonly residualCostMinor: bigint;
+}
+
+/** A split or reverse split already applied to a position: `numerator` new shares for every `denominator` old ones. */
+export interface AppliedSplit {
+  readonly occurredAt: string;
+  readonly numerator: bigint;
+  readonly denominator: bigint;
 }
 
 export function positionKey(accountId: AccountId, assetId: AssetId): string {
@@ -104,6 +122,8 @@ interface MutablePosition {
   sales: RealizedSale[];
   lastTradePrice: Fixed8 | null;
   lastTradeAt: string | null;
+  splits: AppliedSplit[];
+  residualCostMinor: bigint;
 }
 
 /**
@@ -128,6 +148,8 @@ export function replayPositions(transactions: readonly InvestmentTransaction[]):
         sales: [],
         lastTradePrice: null,
         lastTradeAt: null,
+        splits: [],
+        residualCostMinor: 0n,
       };
       positions.set(key, p);
     }
@@ -177,12 +199,19 @@ export function replayPositions(transactions: readonly InvestmentTransaction[]):
       case 'REVERSE_SPLIT': {
         const n = BigInt(tx.splitNumerator!);
         const d = BigInt(tx.splitDenominator!);
-        p.lots = p.lots.map((lot) => ({
-          ...lot,
-          quantity: roundHalfEven(lot.quantity * n, d),
-          originalQuantity: roundHalfEven(lot.originalQuantity * n, d),
-        }));
+        const next: Lot[] = [];
+        for (const lot of p.lots) {
+          const quantity = roundHalfEven(lot.quantity * n, d);
+          if (quantity === 0n && lot.costMinor > 0n) {
+            // Nothing left to sell: the cost stays on record, apart, instead of riding on a zero-share lot.
+            p.residualCostMinor += lot.costMinor;
+            continue;
+          }
+          next.push({ ...lot, quantity, originalQuantity: roundHalfEven(lot.originalQuantity * n, d) });
+        }
+        p.lots = next;
         if (p.lastTradePrice !== null) p.lastTradePrice = roundHalfEven(p.lastTradePrice * d, n);
+        p.splits.push({ occurredAt: tx.occurredAt, numerator: n, denominator: d });
         break;
       }
     }
@@ -207,6 +236,16 @@ export interface PriceQuote {
 }
 
 /**
+ * A price quoted before a split is per share of the old base: bring it to today's (each split after the quote
+ * multiplies the price by denominator/numerator). Only the number changes, never its date or its source.
+ */
+export function toCurrentBase(price: Fixed8, asOf: string, splits: readonly AppliedSplit[]): Fixed8 {
+  let out = price;
+  for (const split of splits) if (asOf < split.occurredAt) out = roundHalfEven(out * split.denominator, split.numerator);
+  return out;
+}
+
+/**
  * Most recent known price: a snapshot, or the last trade price if that is newer. Never invented.
  *
  * A market quote from the same day as the trade (or later) wins even when its
@@ -218,7 +257,7 @@ export function currentPrice(position: PositionState, snapshots: readonly PriceS
   let best: PriceQuote | null = null;
   for (const s of snapshots) {
     if (s.deletedAt !== null || s.assetId !== position.assetId || s.currency !== position.currency) continue;
-    if (!best || s.asOf > best.asOf) best = { unitPrice: s.unitPrice, asOf: s.asOf, source: s.source };
+    if (!best || s.asOf > best.asOf) best = { unitPrice: toCurrentBase(s.unitPrice, s.asOf, position.splits), asOf: s.asOf, source: s.source };
   }
   if (position.lastTradePrice !== null && position.lastTradeAt !== null && (!best || position.lastTradeAt > best.asOf)) {
     const marketSameDay = best?.source === 'PROVIDER' && best.asOf.slice(0, 10) >= position.lastTradeAt.slice(0, 10);

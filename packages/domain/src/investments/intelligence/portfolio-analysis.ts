@@ -63,7 +63,7 @@ export function buildPortfolioReport(input: PortfolioInput): PortfolioReport {
   for (const s of input.strategies) if (s.workspaceId === ws && s.deletedAt === null && s.accountId && selected.has(s.accountId) && assets.has(s.assetId) && !states.has(`${s.accountId}|${s.assetId}`)) {
     const asset = assets.get(s.assetId)!;
     if (accounts.find((a) => a.id === s.accountId)?.currency !== asset.currency) throw new DomainError('VALIDATION_FAILED', 'Estrategia/moneda incompatible');
-    states.set(`${s.accountId}|${s.assetId}`, { accountId: s.accountId, assetId: s.assetId, currency: asset.currency, quantity: 0n, costBasisMinor: 0n, lots: [], realizedGainMinor: 0n, dividendsMinor: 0n, feesMinor: 0n, sales: [], lastTradePrice: null, lastTradeAt: null });
+    states.set(`${s.accountId}|${s.assetId}`, { accountId: s.accountId, assetId: s.assetId, currency: asset.currency, quantity: 0n, costBasisMinor: 0n, lots: [], realizedGainMinor: 0n, dividendsMinor: 0n, feesMinor: 0n, sales: [], lastTradePrice: null, lastTradeAt: null, splits: [], residualCostMinor: 0n });
   }
   const positions: PortfolioReport['positions'] = [...states.values()].map((p) => {
     const a = assets.get(p.assetId)!;

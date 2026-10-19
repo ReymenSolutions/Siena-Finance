@@ -10,7 +10,8 @@ export function evaluateThesis(content: ThesisContent, evidence: readonly Thesis
     const refs = compatible.map((e) => e.id);
     if (!['FUNDAMENTAL', 'VALUATION', 'TECHNICAL'].includes(c.kind)) return { conditionId: c.id, critical: c.critical, status: 'REQUIRES_USER_REVIEW', evidenceRefs: refs, reason: 'Qualitative/event condition requires human evidence review' };
     const ready = compatible.filter((e) => e.freshness === 'READY' && e.value !== null && e.effectiveAt !== null && Date.parse(e.effectiveAt) <= Date.parse(at) && Date.parse(e.retrievedAt) <= Date.parse(at));
-    const unique = [...new Map(ready.sort((a,b)=>a.effectiveAt!.localeCompare(b.effectiveAt!)).map((e) => [`${e.period}:${e.effectiveAt}`, e])).values()];
+    // One confirmation per period (two downloads of the same period count once; the latest retrieved one is kept); metrics without a period (technical) are told apart by their effective date.
+    const unique = [...new Map(ready.sort((a,b)=>a.retrievedAt.localeCompare(b.retrievedAt)).map((e) => [e.period !== null ? `period:${e.period}` : `at:${e.effectiveAt}`, e])).values()].sort((a,b)=>a.effectiveAt!.localeCompare(b.effectiveAt!));
     if (unique.length < c.confirmations && compatible.some((e) => e.freshness === 'STALE')) return { conditionId: c.id, critical: c.critical, status: 'STALE', evidenceRefs: refs, reason: 'Fresh confirmed observations insufficient; stale evidence retained' };
     if (unique.length < c.confirmations || c.threshold === null || c.operator === null) return { conditionId: c.id, critical: c.critical, status: 'UNAVAILABLE', evidenceRefs: refs, reason: 'Compatible confirmed observations unavailable' };
     const triggered = unique.slice(-c.confirmations).every((e) => c.operator === 'LT' ? e.value! < c.threshold! : c.operator === 'LTE' ? e.value! <= c.threshold! : c.operator === 'GT' ? e.value! > c.threshold! : c.operator === 'GTE' ? e.value! >= c.threshold! : e.value === c.threshold);

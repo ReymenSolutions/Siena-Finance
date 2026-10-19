@@ -196,6 +196,70 @@ describe('sign-in protections', { timeout: 30_000 }, () => {
     expect((await call('DELETE', `/api/auth/v1/users/${me}`, { cookie: a })).status).toBe(400);
   });
 
+  it('AUTH-001: a rejected admin edit changes nothing and sends no email', async () => {
+    const { call, admin, onboard, store, mails } = await start();
+    await onboard('ana@example.com', 'Ana', 'otra frase larga para ana');
+    const a = await admin();
+    const me = store.userByEmail('reynol@example.com')!;
+    const ana = store.userByEmail('ana@example.com')!;
+    const sent = mails.length;
+    const audits = () => store.lastAuditId();
+    const before = audits();
+    // last_admin: the only admin asks for a new email AND to become a member.
+    const lastAdmin = await call('PATCH', `/api/auth/v1/users/${me.id}`, { cookie: a, body: { email: 'otro@example.com', name: 'Otro', role: 'MEMBER' } });
+    expect(lastAdmin.status).toBe(400);
+    expect(store.user(me.id)).toMatchObject({ email: 'reynol@example.com', role: 'ADMIN', name: me.name });
+    // admin_ai: blocking the AI of someone who becomes admin in the same request.
+    const adminAi = await call('PATCH', `/api/auth/v1/users/${ana.id}`, { cookie: a, body: { email: 'ana2@example.com', name: 'Ana Dos', role: 'ADMIN', aiBlocked: true } });
+    expect(adminAi.status).toBe(400);
+    expect(store.user(ana.id)).toMatchObject({ email: 'ana@example.com', role: 'MEMBER', name: 'Ana', ai_blocked: 0 });
+    expect(mails.length).toBe(sent);
+    expect(audits()).toBe(before);
+    // A valid edit still applies as a whole, and the old address is told once.
+    const ok = await call('PATCH', `/api/auth/v1/users/${ana.id}`, { cookie: a, body: { email: 'ana2@example.com', name: 'Ana Dos', role: 'ADMIN' } });
+    expect(ok.status).toBe(200);
+    expect(store.user(ana.id)).toMatchObject({ email: 'ana2@example.com', role: 'ADMIN', name: 'Ana Dos' });
+    expect(mails.length).toBe(sent + 1);
+  });
+
+  it('OPS-005: cambiar el rol deja un evento con actor y objetivo distintos, sin nombres ni correos', async () => {
+    const { call, admin, onboard, store } = await start();
+    await onboard('ana@example.com', 'Ana', 'otra frase larga para ana');
+    const a = await admin();
+    const ana = store.userByEmail('ana@example.com')!;
+    expect((await call('PATCH', `/api/auth/v1/users/${ana.id}`, { cookie: a, body: { role: 'ADMIN', name: 'Ana Dos' } })).status).toBe(200);
+    const events = store.logs.query({ category: 'AUDIT' });
+    const role = events.find((e) => e.event === 'audit.user_role_changed')!;
+    const ctx = role.context as { actor: string; target: string; detail: { from: string; to: string } };
+    expect(ctx.detail).toEqual({ from: 'MEMBER', to: 'ADMIN' });
+    expect(ctx.actor).toBeTruthy();
+    expect(ctx.target).toBeTruthy();
+    expect(ctx.actor).not.toBe(ctx.target);
+    expect(role.requestId).toBeTruthy();
+    expect(events.some((e) => e.event === 'audit.user_name_changed')).toBe(true);
+    const text = JSON.stringify(events);
+    expect(text).not.toMatch(/ana@example\.com|Ana Dos|reynol@example\.com/);
+    expect(text).not.toContain(ana.id);
+    // Deleting names who did it and whom (pseudonyms), and nobody's data.
+    expect((await call('DELETE', `/api/auth/v1/users/${ana.id}`, { cookie: a })).status).toBe(200);
+    const del = store.logs.query({ category: 'AUDIT' }).find((e) => e.event === 'audit.user_deleted')!.context as { actor: string; target: string };
+    expect(del.actor).not.toBe(del.target);
+  });
+
+  it('OPS-007: borrar la cuenta borra también sus comentarios (texto e imagen), no los de otras personas', async () => {
+    const { call, admin, onboard, store } = await start();
+    await onboard('ana@example.com', 'Ana', 'otra frase larga para ana');
+    await onboard('beto@example.com', 'Beto', 'caballo correcto batería grapa');
+    const ana = store.userByEmail('ana@example.com')!;
+    const beto = store.userByEmail('beto@example.com')!;
+    const base = { kind: 'IDEA' as const, screen: null, appVersion: null, platform: null, at: '2026-09-28T18:00:00.000Z' };
+    store.insertFeedback({ ...base, id: 'f-ana', userId: ana.id, message: 'texto sintético', image: 'aGVsbG8=', imageType: 'image/png' });
+    store.insertFeedback({ ...base, id: 'f-beto', userId: beto.id, message: 'otro texto', image: null, imageType: null });
+    expect((await call('DELETE', `/api/auth/v1/users/${ana.id}`, { cookie: await admin() })).status).toBe(200);
+    expect(store.feedbackItem('f-ana')).toBeUndefined();
+    expect(store.feedbackItem('f-beto')).toBeDefined();
+  });
+
   it('an admin edits name and email (never one in use); the old address is told; reactivating lets them back in', async () => {
     const { call, admin, onboard, store, login, mails } = await start();
     await onboard('ana@example.com', 'Ana', 'otra frase larga para ana');
@@ -272,6 +336,12 @@ describe('forgotten password and invitations', { timeout: 30_000 }, () => {
     const r = await call('POST', `/api/auth/v1/users/${id}/reset-link`, { cookie: await admin() });
     expect(r.body).toMatchObject({ emailed: false });
     expect(String(r.body.link)).toMatch(/^https:\/\/siena\.example\/login\/#reset=spr_/);
+    // AUTH-004: the administrator's reset is traceable to actor and target, and never records the token.
+    const event = store.logs.query({ category: 'SECURITY' }).find((e) => e.event === 'audit.password_reset_requested')!;
+    const ctx = event.context as { actor: string; target: string; detail: { by: string } };
+    expect(ctx.detail).toEqual({ by: 'ADMIN' });
+    expect(ctx.actor).not.toBe(ctx.target);
+    expect(JSON.stringify(event)).not.toContain('spr_');
   });
 });
 

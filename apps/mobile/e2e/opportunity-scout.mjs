@@ -9,6 +9,6 @@ export default async function(context){
  if(!text.includes('UNKNOWN')||!text.includes('rank')&&!text.includes('Rank')||!text.includes('NO_RECOMMENDATION')||!text.includes('UNVERIFIED'))throw new Error('Missing conservative Scout states');
  if(await page.getByRole('button',{name:'Analizar con Siena',exact:true}).isEnabled())throw new Error('AI enabled without relay/evidence');
  await click('WATCHING');await shot('scout-watching');await click('DISMISSED');await click('Mostrar descartadas/excluidas');await click('SNOOZED');await click('SAVED');await shot('scout-restored');
- await page.waitForTimeout(1800);await page.reload({waitUntil:'networkidle'});await page.waitForTimeout(1800);text=await page.locator('body').innerText();if(!text.includes('THEMATIC')||!text.includes('SAVED')||!text.includes('UNKNOWN'))throw new Error('Scout report/saved state lost');if(calls!==0)throw new Error('Automatic Scout AI request');await shot('scout-persisted');
+ await page.waitForTimeout(1800);await page.reload({waitUntil:'networkidle'});await page.waitForTimeout(1800);text=await page.locator('body').innerText();if(!text.includes('Temática')||!text.includes('SAVED')||!text.includes('UNKNOWN'))throw new Error('Scout report/saved state lost');if(calls!==0)throw new Error('Automatic Scout AI request');await shot('scout-persisted');
  console.log('Configured Scout unknown filters null ranking thematic provenance reversible save persistence and zero AI passed');
 }

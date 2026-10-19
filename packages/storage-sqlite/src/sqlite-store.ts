@@ -208,6 +208,7 @@ const RULES = spec<RecurringRule>('recurring_rules', [
   ['autoPost', 'auto_post', 'bool'],
   ['autoPostSince', 'auto_post_since', 'text'],
   ['installmentMonths', 'installment_months', 'int'],
+  ['installmentTotalMinor', 'installment_total_minor', 'money'],
 ]);
 const RATES = spec<ExchangeRate>('exchange_rates', [
   ...(OWNED as unknown as readonly Field<ExchangeRate>[]),

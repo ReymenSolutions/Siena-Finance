@@ -25,4 +25,24 @@ describe('shared Siena Agent AI enforcement', () => {
     setAiPaused(store,true,'2026-10-08T12:00:00.000Z');
     await expect(config.ai.generateStructured({operation:'quickQuestion',promptVersion:'test',system:'test',context:'test',budget:{inputTokenBudget:100,contextBudget:50,outputTokenBudget:20},outputSchema:z.string()})).rejects.toThrow();expect(generate).not.toHaveBeenCalled();
   });
+
+  it('AI-001: each real inference adds its usage once to the admin aggregates; failures and blocked calls add nothing', async () => {
+    const store = new RelayStore(':memory:'); stores.push(store);
+    store.insertUser({ id: 'alice', email: 'alice@example.com', name: 'Alice', passwordHash: 'unused', role: 'MEMBER', personalSpace: 'personal', at: '2026-10-08T12:00:00.000Z' });
+    store.updateUser('alice', { aiQuota: 0 }); // the legacy monthly quota is separate and untouched
+    const usage = { provider: 'test', model: 'model-x', inputTokens: 100, outputTokens: 50, cachedTokens: 0, estimatedCostUsd: null, latencyMs: 1 };
+    const generate = vi.fn().mockResolvedValueOnce({ output: 'ok', usage }).mockRejectedValueOnce(new Error('network'));
+    const config = enforceAgentAI({ market: null, ai: { id: 'test', generateStructured: generate }, model: 'test', dataOrigin: 'LIVE_DATA' as const }, store, 'alice', () => new Date('2026-10-18T12:00:00.000Z'));
+    const request = { operation: 'quickQuestion' as const, promptVersion: 'test', system: 'test', context: 'test', budget: { inputTokenBudget: 100, contextBudget: 50, outputTokenBudget: 20 }, outputSchema: z.string() };
+    await config.ai.generateStructured(request);
+    expect(store.aiTokens('2026-10')).toEqual([{ model: 'model-x', input: 100, output: 50, calls: 1 }]);
+    await expect(config.ai.generateStructured(request)).rejects.toThrow('network'); // unknown usage: not counted as zero, not retried here
+    expect(store.aiTokens('2026-10')[0]!.calls).toBe(1);
+    expect(generate).toHaveBeenCalledTimes(2);
+    expect(store.aiUsage('alice', '2026-10')).toBe(0); // la cuota legacy no se mezcla
+    setAiPaused(store, true, '2026-10-18T12:00:00.000Z');
+    await expect(config.ai.generateStructured(request)).rejects.toBeTruthy();
+    expect(generate).toHaveBeenCalledTimes(2);
+    expect(store.aiTokens('2026-10')[0]!.calls).toBe(1);
+  });
 });

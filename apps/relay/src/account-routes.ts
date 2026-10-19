@@ -664,45 +664,54 @@ export function createAccounts(deps: AccountDeps) {
     if (!b.success) throw new AccountError(400, 'invalid_payload', b.error.issues[0]?.message ?? 'Datos inválidos');
     const target = store.user(id);
     if (!target) throw new AccountError(404, 'not_found', 'Usuario no encontrado');
-    // A new sign-in email: never one in use; the old address is told (it may not have been them).
-    if (b.data.email && b.data.email !== target.email) {
-      const taken = store.userByEmail(b.data.email);
-      if (taken) throw new AccountError(409, 'exists', 'Ya existe una cuenta con ese correo.');
-      store.updateUser(id, { email: b.data.email });
-      store.audit('USER_EMAIL_CHANGED', at, { userId: id });
+    // AUTH-001: every rule is checked before anything is written, so a rejected request changes nothing.
+    const emailChanged = !!b.data.email && b.data.email !== target.email;
+    // A new sign-in email: never one in use.
+    if (emailChanged && store.userByEmail(b.data.email!)) throw new AccountError(409, 'exists', 'Ya existe una cuenta con ese correo.');
+    const losesAdmin = target.role === 'ADMIN' && (b.data.role === 'MEMBER' || b.data.disabled === true);
+    if (losesAdmin && admins().filter((u) => u.id !== target.id).length === 0) throw new AccountError(400, 'last_admin', 'Debe quedar al menos un administrador.');
+    if (target.id === admin.id && (b.data.disabled || b.data.role === 'MEMBER')) throw new AccountError(400, 'self', 'No puedes quitarte permisos ni desactivarte a ti mismo.');
+    if (b.data.aiBlocked && (b.data.role ?? target.role) === 'ADMIN') throw new AccountError(400, 'admin_ai', 'Un administrador siempre puede usar la IA.');
+    // Siena+ is a subscription given by the admin (src/billing.ts); FREE ends every period now.
+    if (b.data.plan === 'FREE' && store.activeStripeSubscription(id, at.slice(0, 10))) {
+      throw new AccountError(409, 'pays_by_card', 'Esta persona paga Siena+ con tarjeta: cancela su suscripción en Stripe (o que la cancele ella desde Siena+) antes de pasarla al plan gratis.');
+    }
+    store.atomic(() => {
+      if (emailChanged) {
+        store.updateUser(id, { email: b.data.email! });
+        store.audit('USER_EMAIL_CHANGED', at, { userId: id });
+      }
+      store.updateUser(id, { ...(b.data.role ? { role: b.data.role as UserRole } : {}), ...(b.data.name ? { name: b.data.name } : {}) });
+      // OPS-005: privileged changes name who did them and to whom (pseudonyms), with the role pair but never the name's text.
+      if (b.data.role && b.data.role !== target.role) store.audit('USER_ROLE_CHANGED', at, { userId: id, actorId: admin.id, targetId: id, detail: { from: target.role, to: b.data.role } });
+      if (b.data.name && b.data.name !== target.name) store.audit('USER_NAME_CHANGED', at, { userId: id, actorId: admin.id, targetId: id });
+      if (b.data.plan === 'FREE') revokeAll(store, id, at);
+      else if (b.data.plan === 'PLUS' || b.data.planUntil !== undefined) grantByAdmin(store, id, b.data.planUntil ?? null, admin.id, at);
+      if (b.data.plan !== undefined || b.data.planUntil !== undefined || b.data.aiQuota !== undefined) {
+        if (b.data.aiQuota !== undefined) store.updateUser(id, { aiQuota: b.data.aiQuota });
+        store.audit('USER_PLAN_CHANGED', at, { userId: id });
+      }
+      if (b.data.aiBlocked !== undefined && b.data.aiBlocked !== (target.ai_blocked === 1)) {
+        store.updateUser(id, { aiBlocked: b.data.aiBlocked });
+        store.audit(b.data.aiBlocked ? 'USER_AI_BLOCKED' : 'USER_AI_UNBLOCKED', at, { userId: id });
+      }
+      if (b.data.disabled === true && !target.disabled_at) {
+        store.updateUser(id, { disabledAt: at });
+        store.revokeUserDevices(id, at);
+        store.audit('USER_DISABLED', at, { userId: id });
+      }
+      if (b.data.disabled === false && target.disabled_at) {
+        store.updateUser(id, { disabledAt: null, failedLogins: 0, lockedUntil: null });
+        store.audit('USER_ENABLED', at, { userId: id });
+      }
+    });
+    // The old address is told only once the change is saved (it may not have been them).
+    if (emailChanged) {
       mail(target.email, 'Siena: cambió el correo de tu cuenta', {
         title: 'Cambió el correo de tu cuenta',
         paragraphs: [`Hola ${target.name}: ${admin.name} cambió el correo con el que entras a Siena a ${b.data.email}.`],
         notes: ['Si no lo esperabas, contacta a quien administra Siena.'],
       });
-    }
-    const losesAdmin = target.role === 'ADMIN' && (b.data.role === 'MEMBER' || b.data.disabled === true);
-    if (losesAdmin && admins().filter((u) => u.id !== target.id).length === 0) throw new AccountError(400, 'last_admin', 'Debe quedar al menos un administrador.');
-    if (target.id === admin.id && (b.data.disabled || b.data.role === 'MEMBER')) throw new AccountError(400, 'self', 'No puedes quitarte permisos ni desactivarte a ti mismo.');
-    if (b.data.aiBlocked && (b.data.role ?? target.role) === 'ADMIN') throw new AccountError(400, 'admin_ai', 'Un administrador siempre puede usar la IA.');
-    store.updateUser(id, { ...(b.data.role ? { role: b.data.role as UserRole } : {}), ...(b.data.name ? { name: b.data.name } : {}) });
-    // Siena+ is a subscription given by the admin (src/billing.ts); FREE ends every period now.
-    if (b.data.plan === 'FREE' && store.activeStripeSubscription(id, at.slice(0, 10))) {
-      throw new AccountError(409, 'pays_by_card', 'Esta persona paga Siena+ con tarjeta: cancela su suscripción en Stripe (o que la cancele ella desde Siena+) antes de pasarla al plan gratis.');
-    }
-    if (b.data.plan === 'FREE') revokeAll(store, id, at);
-    else if (b.data.plan === 'PLUS' || b.data.planUntil !== undefined) grantByAdmin(store, id, b.data.planUntil ?? null, admin.id, at);
-    if (b.data.plan !== undefined || b.data.planUntil !== undefined || b.data.aiQuota !== undefined) {
-      if (b.data.aiQuota !== undefined) store.updateUser(id, { aiQuota: b.data.aiQuota });
-      store.audit('USER_PLAN_CHANGED', at, { userId: id });
-    }
-    if (b.data.aiBlocked !== undefined && b.data.aiBlocked !== (target.ai_blocked === 1)) {
-      store.updateUser(id, { aiBlocked: b.data.aiBlocked });
-      store.audit(b.data.aiBlocked ? 'USER_AI_BLOCKED' : 'USER_AI_UNBLOCKED', at, { userId: id });
-    }
-    if (b.data.disabled === true && !target.disabled_at) {
-      store.updateUser(id, { disabledAt: at });
-      store.revokeUserDevices(id, at);
-      store.audit('USER_DISABLED', at, { userId: id });
-    }
-    if (b.data.disabled === false && target.disabled_at) {
-      store.updateUser(id, { disabledAt: null, failedLogins: 0, lockedUntil: null });
-      store.audit('USER_ENABLED', at, { userId: id });
     }
   }
 
@@ -713,7 +722,8 @@ export function createAccounts(deps: AccountDeps) {
     const token = newSecret('spr');
     const expiresAt = new Date(now().getTime() + 24 * 3_600_000).toISOString();
     store.insertUserToken({ tokenHash: hashSecret(token), kind: 'RESET', userId: id, createdBy: admin.id, at, expiresAt });
-    store.audit('PASSWORD_RESET_REQUESTED', at, { userId: id });
+    // AUTH-004: an administrator's recovery is traceable to who did it and to whom (pseudonyms; no token).
+    store.audit('PASSWORD_RESET_REQUESTED', at, { userId: id, actorId: admin.id, targetId: id, detail: { by: 'ADMIN' } });
     const url = link(`reset=${token}`);
     const emailed = autoInvites();
     if (emailed) {
@@ -736,7 +746,7 @@ export function createAccounts(deps: AccountDeps) {
       throw new AccountError(409, 'pays_by_card', 'Esta persona paga Siena+ con tarjeta: cancela primero su suscripción en Stripe para no seguir cobrándole.');
     }
     store.deleteUser(id, at);
-    store.audit('USER_DELETED', at, { userId: admin.id });
+    store.audit('USER_DELETED', at, { userId: admin.id, actorId: admin.id, targetId: id, detail: { role: target.role } });
   }
 
   return {

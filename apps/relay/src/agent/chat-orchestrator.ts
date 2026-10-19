@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { AgentProviderError, CHAT_LIMITS, CHAT_BUDGETS, chatIntentSchema, chatStepSchema, chatResponseSchema, chatRunSchema, conversationContextSchema, routeChat, educationalAnswer, DomainError, UnconfiguredAgentAIProvider, formatMoneyLabel } from '@siena/domain';
 import type { AgentAIProvider, AgentAIRequest, ChatResponse, READ_TOOLS } from '@siena/domain';
 import type { RelayStore } from '../store';
-import { monthKey } from '../ai-quota';
 import { enforceAgentAI, agentAIAllowed } from './ai-enforcement';
 import type { EvidenceCipher } from './repository';
 import { PersonalAccountDataSource } from './account-data-source';
@@ -56,7 +55,6 @@ export class InvestmentChatOrchestrator {
     let result:Awaited<ReturnType<typeof guarded.generateStructured<T>>>;let rejectAbort:()=>void=()=>{};
     try{result=await Promise.race([guarded.generateStructured({...request,signal:controller.signal}),new Promise<never>((_,reject)=>{rejectAbort=()=>reject(new AgentProviderError('CANCELLED',guarded.id));if(controller.signal.aborted)rejectAbort();else controller.signal.addEventListener('abort',rejectAbort,{once:true});})]);}catch(e){unknownUsage=true;throw e;}finally{controller.signal.removeEventListener('abort',rejectAbort);}const parsedUsage=usageSchema.safeParse(result.usage);if(!parsedUsage.success){unknownUsage=true;throw new AgentProviderError('INVALID_DATA',guarded.id);}
     const usage=parsedUsage.data;inputTokens+=usage.inputTokens;outputTokens+=usage.outputTokens;cachedTokens+=usage.cachedTokens;provider=usage.provider;model=usage.model;estimatedCostUsd=estimatedCostUsd===null||usage.estimatedCostUsd===null?null:estimatedCostUsd+usage.estimatedCostUsd;
-    this.store.addAiTokens(monthKey(this.now(),'America/Mexico_City'),usage.model,usage.inputTokens,usage.outputTokens);
     if(usage.inputTokens>request.budget.inputTokenBudget||usage.outputTokens>request.budget.outputTokenBudget)throw new AgentProviderError('BUDGET_EXCEEDED',guarded.id);
     return result;
    }};
