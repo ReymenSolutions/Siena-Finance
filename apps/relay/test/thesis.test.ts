@@ -52,6 +52,21 @@ describe('Thesis relay isolation concurrency and zero tokens',()=>{
  it('rejection records audit without a content revision',async()=>{const s=await subject();const run=await s.thesisAgent.review({selection:s.selection,thesisId:s.thesis.id,expectedHeadRevisionId:s.revision.id});const request={selection:s.selection,thesisId:s.thesis.id,runId:run.id,expectedHeadRevisionId:s.revision.id,decision:'REJECTED',reason:'User rejects'};const decision=decideThesisSuggestion(s.store,'alice',s.cipher,s.thesisAgent,request,AT);expect(decision.decision.decision).toBe('REJECTED');expect(s.thesisAgent.read(s.selection,s.thesis.id).revisions).toHaveLength(1);expect(decideThesisSuggestion(s.store,'alice',s.cipher,s.thesisAgent,request,AT).decision).toEqual(decision.decision);});
 });
 
+describe('AUTH-003: Thesis deshabilitado responde 503 tipado',()=>{
+ it('módulo apagado: 503 agent_module_disabled en read, review y commit; anónimo 401',async()=>{
+  const s=await setup(new UnconfiguredAgentAIProvider(),false);
+  for(const path of ['/thesis/read','/thesis/review','/thesis/decision','/thesis/commit']){
+   const r=await s.call(path,s.auth,{selection:s.selection});
+   expect([path,r.status,(r.body as {error?:string}).error]).toEqual([path,503,'agent_module_disabled']);
+  }
+  expect((await s.call('/thesis/read','',{selection:s.selection})).status).toBe(401);
+ });
+ it('módulo encendido: un recurso ajeno sigue siendo 404',async()=>{
+  const s=await subject();
+  expect((await s.call('/thesis/read',s.bob,{selection:s.selection,thesisId:s.thesis.id})).status).toBe(404);
+ });
+});
+
 describe('Explicit AI suggestions and thematic research',()=>{
  it('accepts only validated redaction atomically, preserves lifecycle/targets, retries once',async()=>{
   const s=await subject();const base=await s.thesisAgent.review({selection:s.selection,thesisId:s.thesis.id,expectedHeadRevisionId:s.revision.id});

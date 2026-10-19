@@ -1032,7 +1032,7 @@ export function createRelay(options: RelayOptions) {
         finally{res.off('close',abort);}
       }
       if (path.startsWith(`${AGENT}/thesis/`) && path !== `${AGENT}/thesis/commit` && method === 'POST') {
-        if (!options.thesis) throw new HttpError(404,'not_found','No encontrado');
+        if (!options.thesis) throw new HttpError(503, 'agent_module_disabled', 'Thesis no habilitado');
         const config=enforceAgentAI(options.thesis, store, me.id);
         const agent=new ThesisOrchestrator(store,me.id,{seal:sealRow,open:openRow},config,now,options.thesisBudget);
         const controller=new AbortController(); const abort=()=>{if(!res.writableEnded)controller.abort();}; res.once('close',abort);
@@ -1055,7 +1055,7 @@ export function createRelay(options: RelayOptions) {
         }catch(e){if(isDomainError(e))throw new HttpError(e.code==='CONFLICT'?409:e.code==='FORBIDDEN'?403:e.code==='NOT_FOUND'?404:400,e.code,e.message);throw e;}finally{res.off('close',abort);}
       }
       if (path === `${AGENT}/thesis/commit` && method === 'POST') {
-        if (!options.thesis) throw new HttpError(404, 'not_found', 'No encontrado');
+        if (!options.thesis) throw new HttpError(503, 'agent_module_disabled', 'Thesis no habilitado');
         try { const input = parse(thesisRelayCommitSchema, await readJson(req)); return send(res, 200, commitThesisRevision(store, me.id, { seal: sealRow, open: openRow }, input)); }
         catch (e) { if (isDomainError(e)) throw new HttpError(e.code === 'CONFLICT' ? 409 : e.code === 'NOT_FOUND' ? 404 : e.code === 'FORBIDDEN' ? 403 : 400, e.code, e.message); throw e; }
       }

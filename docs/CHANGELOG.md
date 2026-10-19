@@ -16,6 +16,8 @@ Despliegue (siempre): `cd /opt/siena && ./deploy/siena/update.sh`, y cerrar y vo
 - **OPS-001 (sin cerrar):** la restauración integral desde copia externa y la custodia de `SIENA_SECRET_KEY`/llave age/`.env` requieren operador y VPS; checklist en `REMEDIACION.md`. No se mezcló la clave con el respaldo.
 - **QAE-002:** la prueba de migración de suscripciones usa `os.tmpdir()` + `mkdtemp` (antes una ruta fija del agente). Solo pruebas.
 - **FIN-004:** las mensualidades de una compra a meses suman el principal exacto: la última lleva el residuo (`installmentTotalMinor`, `occurrenceAmountMinor`). **Migraciones:** SQLite v27 (automática al abrir), Postgres `infra/postgres/migrations/0021_installment_total.sql` (columna nula, aplicar antes de desplegar si usas Postgres). Planes existentes no cambian. Pruebas: `audit-fin-installments.test.ts`, `account-sync-old-rows.test.ts`.
+- **AUTH-001:** editar un usuario como administrador ya no deja cambios parciales si el servidor rechaza la petición (valida todo antes, aplica en una transacción y avisa por correo después). Prueba en `accounts.test.ts`. Sin migraciones.
+- **AUTH-003:** los endpoints `thesis/*` con el módulo apagado responden 503 `agent_module_disabled` (antes 404). Prueba en `thesis.test.ts`. Sin migraciones; el cliente ya distingue 503 de 404.
 
 ## 2026-10-17
 

@@ -1001,6 +1001,19 @@ export class RelayStore {
     this.db.prepare('UPDATE promo_codes SET disabled_at = ? WHERE code = ? AND disabled_at IS NULL').run(at, code);
   }
 
+  /** Runs `fn` as one unit: if it throws, none of its writes stay (AUTH-001). Not reentrant. */
+  atomic<T>(fn: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = fn();
+      this.db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
   /** Records a use (once per account); false if this account already used it or no uses are left. */
   redeemPromoCode(code: string, userId: string, at: string): boolean {
     this.db.exec('BEGIN IMMEDIATE');

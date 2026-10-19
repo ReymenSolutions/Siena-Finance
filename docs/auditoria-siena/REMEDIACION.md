@@ -67,3 +67,16 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 - **Datos:** SQLite v27, Postgres `0021_installment_total.sql` (columna nula, sin backfill), respaldo `installmentTotalMinor` (default nulo), `WIRE_DEFAULTS` con nulo y prueba de fila vieja ampliada (`account-sync-old-rows.test.ts`).
 - **Pruebas** (`packages/domain/test/audit-fin-installments.test.ts`, fallaban antes): 10000/3, 10000/6, 15/10, 3/3, 0.01/3 rechazado, 100/3 registrando los 3 pagos reales suma 100, JPY 100/6, regla heredada sin cambio.
 - **Límite:** las mensualidades ya creadas conservan su comportamiento (hasta 1 centavo por mes de diferencia); para corregirlas habría que editar su monto final a mano o recrear el plan (decisión del usuario).
+
+## AUTH-001 — PATCH administrativo rechazado dejaba cambios parciales (corregido)
+
+- **Vigente:** sí. Un administrador único con `{email, role: 'MEMBER'}` recibía 400 `last_admin` pero el correo ya había cambiado.
+- **Corrección:** `updateUser` (`apps/relay/src/account-routes.ts`) valida **todo** antes de escribir (correo en uso, último admin, auto-degradación, `admin_ai`, `pays_by_card`); luego aplica cambios y auditoría dentro de `store.atomic` (nuevo, `BEGIN IMMEDIATE`/`ROLLBACK`); el correo de aviso al correo anterior se envía **después** de confirmar.
+- **Prueba:** `apps/relay/test/accounts.test.ts` («AUTH-001»; fallaba antes): payload combinado inválido conserva correo/rol/nombre/`ai_blocked`, no envía correo ni agrega auditoría; el payload válido se aplica completo y avisa una vez. Suite `accounts` 19/19.
+- **Límite:** `store.atomic` no es reentrante (documentado); el aviso por correo puede fallar sin deshacer el cambio (comportamiento previo de `mail`).
+
+## AUTH-003 — Thesis deshabilitado respondía 404 (corregido)
+
+- **Vigente:** sí (`app.ts` guards de `thesis/*` y `thesis/commit`).
+- **Corrección:** ambos guards responden `503 agent_module_disabled` como el resto de módulos. Un recurso ajeno con el módulo encendido sigue en 404; anónimo 401. No se borra caché local ni se ejecuta IA.
+- **Prueba:** `apps/relay/test/thesis.test.ts` («AUTH-003»; fallaba antes con 404).

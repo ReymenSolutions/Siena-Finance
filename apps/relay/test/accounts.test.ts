@@ -196,6 +196,32 @@ describe('sign-in protections', { timeout: 30_000 }, () => {
     expect((await call('DELETE', `/api/auth/v1/users/${me}`, { cookie: a })).status).toBe(400);
   });
 
+  it('AUTH-001: a rejected admin edit changes nothing and sends no email', async () => {
+    const { call, admin, onboard, store, mails } = await start();
+    await onboard('ana@example.com', 'Ana', 'otra frase larga para ana');
+    const a = await admin();
+    const me = store.userByEmail('reynol@example.com')!;
+    const ana = store.userByEmail('ana@example.com')!;
+    const sent = mails.length;
+    const audits = () => store.lastAuditId();
+    const before = audits();
+    // last_admin: the only admin asks for a new email AND to become a member.
+    const lastAdmin = await call('PATCH', `/api/auth/v1/users/${me.id}`, { cookie: a, body: { email: 'otro@example.com', name: 'Otro', role: 'MEMBER' } });
+    expect(lastAdmin.status).toBe(400);
+    expect(store.user(me.id)).toMatchObject({ email: 'reynol@example.com', role: 'ADMIN', name: me.name });
+    // admin_ai: blocking the AI of someone who becomes admin in the same request.
+    const adminAi = await call('PATCH', `/api/auth/v1/users/${ana.id}`, { cookie: a, body: { email: 'ana2@example.com', name: 'Ana Dos', role: 'ADMIN', aiBlocked: true } });
+    expect(adminAi.status).toBe(400);
+    expect(store.user(ana.id)).toMatchObject({ email: 'ana@example.com', role: 'MEMBER', name: 'Ana', ai_blocked: 0 });
+    expect(mails.length).toBe(sent);
+    expect(audits()).toBe(before);
+    // A valid edit still applies as a whole, and the old address is told once.
+    const ok = await call('PATCH', `/api/auth/v1/users/${ana.id}`, { cookie: a, body: { email: 'ana2@example.com', name: 'Ana Dos', role: 'ADMIN' } });
+    expect(ok.status).toBe(200);
+    expect(store.user(ana.id)).toMatchObject({ email: 'ana2@example.com', role: 'ADMIN', name: 'Ana Dos' });
+    expect(mails.length).toBe(sent + 1);
+  });
+
   it('an admin edits name and email (never one in use); the old address is told; reactivating lets them back in', async () => {
     const { call, admin, onboard, store, login, mails } = await start();
     await onboard('ana@example.com', 'Ana', 'otra frase larga para ana');
