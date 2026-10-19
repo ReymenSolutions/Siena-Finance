@@ -722,7 +722,8 @@ export function createAccounts(deps: AccountDeps) {
     const token = newSecret('spr');
     const expiresAt = new Date(now().getTime() + 24 * 3_600_000).toISOString();
     store.insertUserToken({ tokenHash: hashSecret(token), kind: 'RESET', userId: id, createdBy: admin.id, at, expiresAt });
-    store.audit('PASSWORD_RESET_REQUESTED', at, { userId: id });
+    // AUTH-004: an administrator's recovery is traceable to who did it and to whom (pseudonyms; no token).
+    store.audit('PASSWORD_RESET_REQUESTED', at, { userId: id, actorId: admin.id, targetId: id, detail: { by: 'ADMIN' } });
     const url = link(`reset=${token}`);
     const emailed = autoInvites();
     if (emailed) {

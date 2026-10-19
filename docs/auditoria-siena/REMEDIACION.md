@@ -190,3 +190,56 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
   3. **Última escritura gana / ajustar cantidades automáticamente:** **descartada** (borra o inventa operaciones, contradice la restricción de no eliminar ni ajustar).
 - **Preguntas abiertas:** ¿qué venta se considera «la que sobra» (por fecha de la operación o por orden de llegada)? ¿se permite una posición corta temporal? ¿qué ve el usuario mientras tanto?
 - **Hasta decidir:** el riesgo es de disponibilidad de la sincronización de esa cuenta de inversión (error visible, datos locales íntegros), no de corrupción.
+
+## AUTH-004 — poder de recuperación ADMIN y promesas absolutas de privacidad (parcial: trazabilidad; copy y MFA = decisión)
+
+- **Vigente:** sí (`adminResetLink` devuelve el enlace aun cuando se envía por correo; el copy de `admin.tsx` e invitaciones afirma que quien administra no ve las finanzas).
+- **Hecho:** el restablecimiento por un administrador queda auditado con actor y objetivo (seudónimos, sin token): `account-routes.ts`, prueba en `accounts.test.ts`.
+- **No se cambió (decisión de producto/jurídica):** el texto de privacidad de la UI y los correos, ni se obligó MFA o reautenticación para administradores, ni se ocultó el enlace cuando hay correo. Opciones:
+  1. **Corregir el copy** para decir lo que es cierto: el aislamiento entre cuentas impide la lectura directa, pero un administrador puede restablecer una contraseña y el operador del servidor controla la infraestructura (ADR 0003 ya lo dice). Costo: texto menos rotundo; sin cambio técnico.
+  2. **No devolver el enlace cuando se envió por correo** (solo «enviado»); se mantiene para servidores sin correo. Reduce el uso del token por el administrador; no impide que cambie antes el correo de la cuenta (otro poder administrativo, ahora auditado).
+  3. **Exigir MFA/reautenticación** al administrador antes de restablecer o cambiar correos, y/o notificar a la persona afectada con aviso de recuperación administrativa. Más seguro; cambia la operación diaria y la recuperación en servidores sin correo.
+- **Pendiente:** elegir; hasta entonces el copy absoluto sigue vigente (riesgo de expectativa, no de explotación).
+
+---
+
+## Estado general al cierre de esta implementación
+
+| ID | Estado | Nota |
+|---|---|---|
+| FIN-001 | Mitigado (no se tocó) | Mitigación existente; no es defecto demostrado de la UI. |
+| FIN-002 | **Abierto** (política) | Prueba que fija el rechazo seguro + opciones; sin cambio de código. |
+| FIN-003 | Corregido (política mínima) | Reconocimiento contable del residuo: decisión pendiente. |
+| FIN-004 | Corregido | SQLite v27 / Postgres 0021; planes viejos sin cambio. |
+| FIN-005 | Corregido | Estado desde el libro. |
+| FIN-006 | Corregido | |
+| AUTH-001 | Corregido | |
+| AUTH-002 | Corregido en código | Verificar `SIENA_SECRET_KEY` en el VPS; recifrar filas `p.` heredadas: pendiente. |
+| AUTH-003 | Corregido | |
+| AUTH-004 | Parcial | Trazabilidad hecha; copy/MFA = decisión. |
+| DEP-001 | Parcial | 3 de 5 avisos; `node-forge` y `braces` sin versión parcheada (solo herramientas de build). |
+| AI-001 | Parcial | Contabilidad corregida; cuota mensual de Agent = decisión. |
+| AI-002 | Corregido (escrituras) | Lecturas del chat = decisión. |
+| AI-003 | Corregido | |
+| AI-004 | Corregido | |
+| OPS-001 | **Abierto** (operador) | Restore externo y custodia de claves requieren VPS/operador. |
+| OPS-002 | Corregido | |
+| OPS-003 | **Abierto** (operación) | Alertas independientes: destino y VPS. |
+| OPS-004 | Corregido | |
+| OPS-005 | Corregido | |
+| OPS-006 | **Abierto** (política) | Privacidad vs. retención de auditoría. |
+| OPS-007 | Corregido (política: borrar) | Confirmar con el responsable. |
+| OPS-008 | Corregido | |
+| UX-001 | Corregido en web | Lector real sin probar. |
+| UX-002 | Corregido | |
+| UX-003 | Corregido | Sin prueba con 301+ filas en navegador. |
+| UX-004 | Parcial | Movimientos y formularios de movimiento. |
+| UX-005 | Parcial | Scout y Avanzado. |
+| QAE-001 | Parcial | Smoke corregido; harness admin pendiente. |
+| QAE-002 | Corregido | |
+
+**Dictamen:** se mantiene **NO-GO**. Quedan abiertas las condiciones que requieren evidencia real (restauración desde copia externa, VPS, proveedores en vivo, hardware móvil, revisión jurídica) y decisiones de política (FIN-002, FIN-003, AI-001, AUTH-004, OPS-006). Ninguna de esas se cierra con datos sintéticos.
+
+### Pendientes técnicos propios de esta implementación
+- Flujos e2e del Agent (`investment-thesis`, `monitoring`, `agent-chat`, `agent-availability`, `advanced`, `opportunity-scout`) siguen rotos por el cambio previo de chips a listas desplegables (anterior a esta remediación). Solo se corrigió el primer paso de `investment-thesis`.
+- Sin ejecutar: suites e2e largas completas, Docker real, Postgres real, lector de pantalla, dispositivo móvil.

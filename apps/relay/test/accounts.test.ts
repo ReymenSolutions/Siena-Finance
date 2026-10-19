@@ -336,6 +336,12 @@ describe('forgotten password and invitations', { timeout: 30_000 }, () => {
     const r = await call('POST', `/api/auth/v1/users/${id}/reset-link`, { cookie: await admin() });
     expect(r.body).toMatchObject({ emailed: false });
     expect(String(r.body.link)).toMatch(/^https:\/\/siena\.example\/login\/#reset=spr_/);
+    // AUTH-004: the administrator's reset is traceable to actor and target, and never records the token.
+    const event = store.logs.query({ category: 'SECURITY' }).find((e) => e.event === 'audit.password_reset_requested')!;
+    const ctx = event.context as { actor: string; target: string; detail: { by: string } };
+    expect(ctx.detail).toEqual({ by: 'ADMIN' });
+    expect(ctx.actor).not.toBe(ctx.target);
+    expect(JSON.stringify(event)).not.toContain('spr_');
   });
 });
 
