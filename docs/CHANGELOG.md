@@ -9,6 +9,7 @@ Despliegue (siempre): `cd /opt/siena && ./deploy/siena/update.sh`, y cerrar y vo
 ### Remediación de la auditoría (`docs/auditoria-siena/`, ver `REMEDIACION.md`)
 - **FIN-006:** una cotización anterior a un split se lleva a la base actual al valorar (`PositionState.splits`, `toCurrentBase`); un split por sí solo ya no cambia el valor ni crea ganancia. Prueba: `packages/domain/test/audit-fin-splits.test.ts`. Sin migraciones ni variables nuevas; no se reescriben cotizaciones guardadas. No cambia el dictamen NO-GO.
 - **FIN-003:** un split que deja una fracción con costo y sin acciones se rechaza hasta registrar la venta real de la fracción; en historiales existentes ese costo se conserva aparte (`residualCostMinor`, aviso en el activo) y no contamina ventas posteriores. Política contable de reconocimiento: pendiente de decisión. Pruebas en `audit-fin-splits.test.ts`.
+- **AUTH-002:** en producción el relay no arranca sin `SIENA_SECRET_KEY` (antes solo con Agent activo), para no guardar filas personales en claro (`apps/relay/src/key-policy.ts`, prueba `key-policy.test.ts`). **Al desplegar:** confirma que `deploy/siena/.env` tiene la clave existente; si faltaba, el relay se detendrá hasta ponerla (no generes otra si ya hay datos). Recifrado de filas `p.` heredadas: pendiente, sin ejecutar.
 
 ## 2026-10-17
 

@@ -1,3 +1,4 @@
+import { missingKeyInProduction } from './key-policy';
 import { AdvancedScheduler } from './agent/advanced-scheduler';
 import { MonitoringScheduler } from './agent/monitoring-scheduler';
 import { sealSecret,openSecret } from './accounts';
@@ -89,8 +90,9 @@ try {
   console.error(e instanceof Error ? e.message : String(e));
   process.exit(1);
 }
-if (!secretKey && process.env.NODE_ENV === 'production' && process.env.SIENA_AGENT_ENABLED === '1') {
-  console.error('Siena Agent requiere SIENA_SECRET_KEY en producción para cifrar evidencia e historial.');
+const keyProblem = missingKeyInProduction(process.env, secretKey !== null);
+if (keyProblem) {
+  console.error(keyProblem);
   process.exit(1);
 }
 if (!secretKey) console.warn('SIENA_SECRET_KEY no está definido: la verificación en dos pasos queda desactivada.');
