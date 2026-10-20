@@ -10,7 +10,7 @@ import { buildLookups } from '../../features/lookups';
 import { PeriodBreakdownSheet } from '../../features/period-breakdown';
 import { formatShortDate } from '../../data/format';
 import { BarList } from '../../ui/charts';
-import { Button, Card, Chip, ChipGroup, EmptyState, Loading, Screen, SectionTitle, Text } from '../../ui/primitives';
+import { Button, Card, Chip, ChipGroup, EmptyState, LoadFailed, Loading, Screen, SectionTitle, Text } from '../../ui/primitives';
 import { usePalette } from '../../ui/theme';
 
 /** Largest categories shown one by one; the rest go together as «Otras». */
@@ -21,7 +21,7 @@ export default function Budgets() {
   const session = useReady();
   const day = today();
   const [detail, setDetail] = useState<BudgetUsage | null>(null);
-  const { data } = useData(async (s) => {
+  const { data, error: dataError, reload: reloadData } = useData(async (s) => {
     const snapshot = await s.services.finance.snapshot(s.ctx);
     const usages = s.services.finance.budgetUsages(snapshot, day);
     return {
@@ -38,7 +38,7 @@ export default function Budgets() {
   return (
     <Screen title="Presupuesto">
       {!data ? (
-        <Loading />
+        dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />
       ) : data.usages.length === 0 ? (
         <>
           <EmptyState

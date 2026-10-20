@@ -4,16 +4,16 @@ import { formatDay } from '../../data/format';
 import { useData } from '../../data/session';
 import { today } from '../../features/lookups';
 import { Amount } from '../../ui/money';
-import { Button, Card, EmptyState, Loading, ProgressBar, Row, Screen, SectionTitle, Text } from '../../ui/primitives';
+import { Button, Card, EmptyState, LoadFailed, Loading, ProgressBar, Row, Screen, SectionTitle, Text } from '../../ui/primitives';
 
 /** «Metas»: money set aside toward a target, each in its own goal account. */
 export default function Goals() {
   const day = today();
-  const { data } = useData(async (s) => {
+  const { data, error: dataError, reload: reloadData } = useData(async (s) => {
     const snap = await s.services.finance.snapshot(s.ctx);
     return summarizeGoals(snap.accounts, snap.transactions, day);
   }, [day]);
-  if (!data) return <Screen back title="Metas"><Loading /></Screen>;
+  if (!data) return <Screen back title="Metas">{dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
   const open = data.filter((g) => !g.reached && g.account.archivedAt === null);
   const reached = data.filter((g) => g.reached && g.account.archivedAt === null);
   return (

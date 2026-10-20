@@ -10,7 +10,7 @@ import { authCall } from '../features/shortcuts-relay';
 import { CopyButton } from '../ui/copy-button';
 import { QuotasSheet } from '../features/admin';
 import { ConfirmSheet, Sheet, useToast } from '../ui/feedback';
-import { Banner, Button, Card, Chip, ChipGroup, Divider, EmptyState, Field, Input, ListItem, Loading, Row, Screen, Segmented, Text, Toggle } from '../ui/primitives';
+import { Banner, Button, Card, Chip, ChipGroup, Divider, EmptyState, Field, Input, ListItem, LoadFailed, Loading, Row, Screen, Segmented, Text, Toggle } from '../ui/primitives';
 import { space, usePalette } from '../ui/theme';
 
 interface UsersResponse {
@@ -49,7 +49,7 @@ export default function Users() {
   const toast = useToast();
   const params = useLocalSearchParams<{ tab?: string; filter?: string }>();
   const [version, setVersion] = useState(0);
-  const { data, error } = useData(() => authCall<UsersResponse>('/users'), [version]);
+  const { data, error, reload: reloadData } = useData(() => authCall<UsersResponse>('/users'), [version]);
   const { data: me } = useData(() => authCall<{ user: RemoteUser | null }>('/me'), []);
   const [picked, setTab] = useState<Tab | null>(null);
   const [filter, setFilterRaw] = useState<Filter>(params.filter === 'plus' ? 'plus' : 'all');
@@ -101,7 +101,7 @@ export default function Users() {
   };
 
   if (error) return <Screen back title="Usuarios"><Banner tone="negative">{errorMessage(error)}</Banner></Screen>;
-  if (!data) return <Screen back title="Usuarios"><Loading /></Screen>;
+  if (!data) return <Screen back title="Usuarios">{error ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
 
   const requests = data.requests ?? [];
   // Pending requests first: that is what an alert about one comes here for.

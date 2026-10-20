@@ -11,7 +11,7 @@ import { LoanRateFields } from '../../features/loan-rate';
 import { AccountPicker, DatePicker, OptionalDatePicker } from '../../features/pickers';
 import { hapticSuccess, useToast } from '../../ui/feedback';
 import { MoneyInput } from '../../ui/money';
-import { Banner, Button, Field, Input, Loading, Screen, Segmented, Text } from '../../ui/primitives';
+import { Banner, Button, Field, Input, LoadFailed, Loading, Screen, Segmented, Text } from '../../ui/primitives';
 
 type Kind = 'RECEIVABLE' | 'LOAN';
 
@@ -25,7 +25,7 @@ export default function NewDebt() {
   const day = today();
   const params = useLocalSearchParams<{ kind?: string }>();
   const kind: Kind = params.kind === 'LOAN' ? 'LOAN' : 'RECEIVABLE';
-  const { data } = useData(async (s) => (await s.services.finance.snapshot(s.ctx)).accounts.filter((a) => a.archivedAt === null));
+  const { data, error: dataError, reload: reloadData } = useData(async (s) => (await s.services.finance.snapshot(s.ctx)).accounts.filter((a) => a.archivedAt === null));
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
   const [moved, setMoved] = useState<'yes' | 'no'>(kind === 'RECEIVABLE' ? 'yes' : 'no');
@@ -45,7 +45,7 @@ export default function NewDebt() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (!data) return <Screen back title="…"><Loading /></Screen>;
+  if (!data) return <Screen back title="…">{dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
   // Lending can come from a credit card (you paid something for them with it); a loan is never deposited to one.
   const everyday = data.filter((a) => a.purpose === null && a.type !== 'BROKERAGE' && a.type !== 'INVESTMENT' && (kind === 'RECEIVABLE' || a.type !== 'CREDIT_CARD'));
   const accountId = pickedAccount ?? everyday.find((a) => a.includeInLiquidity)?.id ?? everyday[0]?.id ?? null;

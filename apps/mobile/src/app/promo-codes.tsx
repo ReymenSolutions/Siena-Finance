@@ -7,7 +7,7 @@ import type { PromoCode } from '../features/shortcuts-relay';
 import { authCall } from '../features/shortcuts-relay';
 import { CopyButton } from '../ui/copy-button';
 import { ConfirmSheet, Sheet, useToast } from '../ui/feedback';
-import { Banner, Button, Card, Chip, ChipGroup, Divider, EmptyState, Field, Input, Loading, Row, Screen, Text } from '../ui/primitives';
+import { Banner, Button, Card, Chip, ChipGroup, Divider, EmptyState, Field, Input, LoadFailed, Loading, Row, Screen, Text } from '../ui/primitives';
 import { space } from '../ui/theme';
 
 const DAY_OPTIONS = [7, 30, 90, 365] as const;
@@ -20,13 +20,13 @@ const DAY_OPTIONS = [7, 30, 90, 365] as const;
 export default function PromoCodes() {
   const toast = useToast();
   const [version, setVersion] = useState(0);
-  const { data, error } = useData(() => authCall<{ codes: PromoCode[] }>('/promo-codes'), [version]);
+  const { data, error, reload: reloadData } = useData(() => authCall<{ codes: PromoCode[] }>('/promo-codes'), [version]);
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState<PromoCode | null>(null);
   const [disabling, setDisabling] = useState<PromoCode | null>(null);
 
   if (error) return <Screen back title="Códigos promocionales"><Banner tone="negative">{errorMessage(error)}</Banner></Screen>;
-  if (!data) return <Screen back title="Códigos promocionales"><Loading /></Screen>;
+  if (!data) return <Screen back title="Códigos promocionales">{error ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
 
   return (
     <Screen back title="Códigos promocionales">

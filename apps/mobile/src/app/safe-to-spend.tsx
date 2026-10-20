@@ -3,7 +3,7 @@ import { formatDay, formatShortDate } from '../data/format';
 import { useData, useReady } from '../data/session';
 import { today } from '../features/lookups';
 import { Amount } from '../ui/money';
-import { Card, Divider, Loading, Row, Screen, Text } from '../ui/primitives';
+import { Card, Divider, LoadFailed, Loading, Row, Screen, Text } from '../ui/primitives';
 
 function Line({ label, minor, currency, sub, strong }: { label: string; minor: bigint; currency: string; sub?: string; strong?: boolean }) {
   return (
@@ -21,8 +21,8 @@ function Line({ label, minor, currency, sub, strong }: { label: string; minor: b
 export default function SafeToSpendExplained() {
   const session = useReady();
   const day = today();
-  const { data } = useData((s) => s.services.finance.overview(s.ctx, day), [day]);
-  if (!data) return <Screen back title="Seguro para gastar"><Loading /></Screen>;
+  const { data, error: dataError, reload: reloadData } = useData((s) => s.services.finance.overview(s.ctx, day), [day]);
+  if (!data) return <Screen back title="Seguro para gastar">{dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
   const s = data.safeToSpend;
   const base = session.workspace.baseCurrency;
   return (

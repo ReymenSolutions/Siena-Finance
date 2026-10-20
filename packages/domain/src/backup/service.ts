@@ -5,7 +5,6 @@ import type { Asset } from '../investments/model';
 import { newSyncMetadata } from '../shared/sync';
 import type { AccessContext } from '../access/access-context';
 import { requireScope } from '../access/access-context';
-import { replayPositions } from '../investments/engine';
 import type { LedgerServiceDeps } from '../ledger/deps';
 import { loadFx, recordAudit } from '../ledger/deps';
 import type { ScopedRepository, WorkspaceRepositories } from '../ledger/repositories';
@@ -254,11 +253,9 @@ export class BackupService {
       }
       if(JSON.stringify(current.newContent)!==JSON.stringify(thesis.thesisDetails.originalThesis))throw new DomainError('CONFLICT','Original de tesis incompatible');
     }
-    try {
-      replayPositions([...merged.investmentTransactions.values()] as never);
-    } catch {
-      throw new DomainError('CONFLICT', 'El backup contiene ventas de inversiones sin compras suficientes. No se restauró nada.');
-    }
+    // FIN-002: sales that, put together with the ones already here, would sell more than the position holds are NOT
+    // a reason to refuse the whole backup (that left the account without syncing): they are kept and set aside as
+    // «in conflict» until the person resolves them (see `resolveInvestmentConflicts`).
 
     const settingsHere = await repos.settings.get();
     const settingsIncoming = backup.data.settings ? { ...backup.data.settings, workspaceId: ctx.workspaceId } : null;

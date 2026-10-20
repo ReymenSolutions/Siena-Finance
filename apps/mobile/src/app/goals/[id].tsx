@@ -14,7 +14,7 @@ import { OptionalDatePicker } from '../../features/pickers';
 import { TransactionRow } from '../../features/rows';
 import { ConfirmSheet, hapticSuccess, Sheet, useToast } from '../../ui/feedback';
 import { Amount, MoneyInput } from '../../ui/money';
-import { Banner, Button, Card, Divider, Field, Input, Loading, ProgressBar, Row, Screen, SectionTitle, Text, Toggle } from '../../ui/primitives';
+import { Banner, Button, Card, Divider, Field, Input, LoadFailed, Loading, ProgressBar, Row, Screen, SectionTitle, Text, Toggle } from '../../ui/primitives';
 import { space } from '../../ui/theme';
 
 /** One goal: progress, how much to set aside per month, contributions. */
@@ -27,12 +27,12 @@ export default function GoalDetail() {
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState<'archive' | 'delete' | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { data } = useData(async (s) => {
+  const { data, error: dataError, reload: reloadData } = useData(async (s) => {
     const snap = await s.services.finance.snapshot(s.ctx);
     const goal = summarizeGoals(snap.accounts, snap.transactions, day).find((g) => g.account.id === id) ?? null;
     return { goal, accounts: snap.accounts, rules: snap.rules, txs: goal ? filterTransactions(snap.transactions, { accountIds: [goal.account.id] }, snap) : [], lookups: buildLookups(snap) };
   }, [id, day]);
-  if (!data) return <Screen back title="Meta"><Loading /></Screen>;
+  if (!data) return <Screen back title="Meta">{dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
   const g = data.goal;
   if (!g) return <Screen back title="Meta"><Text tone="muted">Esta meta ya no existe.</Text></Screen>;
   const a = g.account;

@@ -72,6 +72,18 @@ describe('FIN-003: residuo de un reverse split', () => {
     expect(s.investmentTransactions.some((t) => t.type === 'REVERSE_SPLIT')).toBe(false);
   });
 
+  it('política elegida: el costo de la fracción se reconoce cuando registras su venta (cash-in-lieu) y luego el split se acepta', async () => {
+    const { env, ib } = await setup();
+    await env.services.investments.recordBuy(env.ctx, { accountId: ib.id, symbol: 'ABC', quantity: '0.00000001', unitPrice: '100000000', occurredOn: '2026-01-01', allowNegativeCash: true });
+    // El broker pagó 0.40 USD por la fracción: se registra esa venta antes del split.
+    await env.services.investments.recordSell(env.ctx, { accountId: ib.id, symbol: 'ABC', quantity: '0.00000001', unitPrice: '40000000', occurredOn: '2026-01-02' });
+    await env.services.investments.recordSplit(env.ctx, { accountId: ib.id, symbol: 'ABC', numerator: 1, denominator: 1000, occurredOn: '2026-01-03' });
+    const p = [...(await env.services.finance.snapshot(env.ctx)).positions.values()][0]!;
+    expect(p.residualCostMinor).toBe(0n);
+    expect(p.costBasisMinor).toBe(0n);
+    expect(p.realizedGainMinor).toBe(-60n); // costo 1.00 − cobro 0.40: la pérdida queda reconocida, con evidencia del cobro
+  });
+
   it('un reverse split sin residuo se acepta; el costo se conserva', async () => {
     const { env, ib } = await setup();
     await env.services.investments.recordBuy(env.ctx, { accountId: ib.id, symbol: 'ABC', quantity: '10', unitPrice: '5', occurredOn: '2026-01-01' });

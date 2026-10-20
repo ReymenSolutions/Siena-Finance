@@ -14,7 +14,7 @@ import { isInstalledWebApp, isIosBrowser } from '../features/pwa';
 import { useToast } from '../ui/feedback';
 import { MoneyInput } from '../ui/money';
 import { AiCloudRow } from '../features/ai-cloud';
-import { Banner, Button, Card, Chip, ChipGroup, Divider, Field, Input, ListItem, Loading, Row, Screen, Segmented, SectionTitle, Text, Toggle } from '../ui/primitives';
+import { Banner, Button, Card, Chip, ChipGroup, Divider, Field, Input, ListItem, LoadFailed, Loading, Row, Screen, SectionTitle, Segmented, Text, Toggle } from '../ui/primitives';
 import { space } from '../ui/theme';
 
 export default function Settings() {
@@ -26,13 +26,13 @@ export default function Settings() {
   const [rate, setRate] = useState('');
   const [bio, setBio] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { data } = useData(async (s) => ({
+  const { data, error: dataError, reload: reloadData } = useData(async (s) => ({
     settings: await s.services.settings.getSettings(s.ctx),
     rates: await s.services.settings.listRates(s.ctx),
     accounts: await s.services.accounts.listAccounts(s.ctx),
   }));
   useEffect(() => void lockAvailable().then(setBio), []);
-  if (!data) return <Screen back title="Configuración"><Loading /></Screen>;
+  if (!data) return <Screen back title="Configuración">{dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
   const reserve = editedReserve ?? formatMinor(data.settings.protectedReserveMinor, session.workspace.baseCurrency);
   const base = session.workspace.baseCurrency;
 

@@ -20,8 +20,10 @@ export interface ChatActionModules {
  readonly portfolio: boolean;
  readonly scout: boolean;
  readonly thesis: boolean;
+ /** Asset Research: its reads and analyses inside the chat (AI-002). */
+ readonly research: boolean;
 }
-export const ALL_CHAT_ACTION_MODULES: ChatActionModules = { monitoring: true, portfolio: true, scout: true, thesis: true };
+export const ALL_CHAT_ACTION_MODULES: ChatActionModules = { monitoring: true, portfolio: true, scout: true, thesis: true, research: true };
 /** The module an action type belongs to. */
 function moduleOf(type: string): keyof ChatActionModules | null {
  if (type === 'CREATE_ALERT' || type === 'CREATE_MONITORING_RULE') return 'monitoring';

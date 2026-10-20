@@ -8,7 +8,7 @@ import { formatDayMonth } from '../data/format';
 import { useData, useReady } from '../data/session';
 import { ConfirmSheet, hapticSuccess, useToast } from '../ui/feedback';
 import { MoneyInput } from '../ui/money';
-import { Banner, Button, Card, Chip, ChipGroup, Divider, Field, Input, ListItem, Loading, Screen, Segmented, SectionTitle, Text, Toggle } from '../ui/primitives';
+import { Banner, Button, Card, Chip, ChipGroup, Divider, Field, Input, ListItem, LoadFailed, Loading, Screen, SectionTitle, Segmented, Text, Toggle } from '../ui/primitives';
 import { space } from '../ui/theme';
 
 const COUNTS: Record<PlanPeriodKind, number[]> = { BIWEEKLY: [2, 3, 4, 6, 8, 12], MONTHLY: [2, 3, 4, 6, 12] };
@@ -32,7 +32,7 @@ export default function Imprevistos() {
   const [toCancel, setToCancel] = useState<ContingencyPlan | null>(null);
 
   const typed = amount.trim().length > 0;
-  const { data } = useData(async (s) => {
+  const { data, error: dataError, reload: reloadData } = useData(async (s) => {
     const plans = await s.services.contingency.list(s.ctx);
     let preview: ContingencyPreview | null = null;
     let problem: string | null = null;
@@ -47,7 +47,7 @@ export default function Imprevistos() {
     return { plans, preview, problem, budgets };
   }, [amount, label, kind, count, protectedIds]);
 
-  if (!data) return <Screen back title="Plan de imprevistos"><Loading /></Screen>;
+  if (!data) return <Screen back title="Plan de imprevistos">{dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
   const { preview } = data;
   const effectiveProtected = protectedIds ?? preview?.protectedBudgets.map((b) => b.budgetId) ?? [];
   const toggle = (id: string, canGive: boolean) => {

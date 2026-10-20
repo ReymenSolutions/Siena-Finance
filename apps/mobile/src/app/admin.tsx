@@ -11,7 +11,7 @@ import { authCall } from '../features/shortcuts-relay';
 import { useToast } from '../ui/feedback';
 import type { IconName } from '../ui/Icon';
 import { Icon } from '../ui/Icon';
-import { Banner, Button, Card, Divider, ListItem, Loading, Screen, SectionTitle, Text } from '../ui/primitives';
+import { Banner, Button, Card, Divider, ListItem, LoadFailed, Loading, Screen, SectionTitle, Text } from '../ui/primitives';
 import { radius, space, usePalette } from '../ui/theme';
 
 interface AdminData {
@@ -39,7 +39,7 @@ export default function Admin() {
   const p = usePalette();
   const toast = useToast();
   const [version, setVersion] = useState(0);
-  const { data, error } = useData(
+  const { data, error, reload: reloadData } = useData(
     async () => ({
       ...(await authCall<AdminData>('/users')),
       feedbackOpen: await authCall<{ items: { status: string }[] }>('/feedback')
@@ -60,7 +60,7 @@ export default function Admin() {
       </Screen>
     );
   }
-  if (!data) return <Screen back title="Administración"><Loading /></Screen>;
+  if (!data) return <Screen back title="Administración">{error ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
 
   const now = data.fetchedAt;
   const active = data.users.filter((u) => !u.disabled);

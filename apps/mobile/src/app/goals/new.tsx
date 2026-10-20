@@ -8,14 +8,14 @@ import { today } from '../../features/lookups';
 import { AccountPicker, OptionalDatePicker } from '../../features/pickers';
 import { hapticSuccess, useToast } from '../../ui/feedback';
 import { MoneyInput } from '../../ui/money';
-import { Banner, Button, Field, Input, Loading, Screen, Text } from '../../ui/primitives';
+import { Banner, Button, Field, Input, LoadFailed, Loading, Screen, Text } from '../../ui/primitives';
 
 /** New goal: name, target, date and (optionally) a first contribution. */
 export default function NewGoal() {
   const session = useReady();
   const toast = useToast();
   const day = today();
-  const { data } = useData(async (s) => (await s.services.finance.snapshot(s.ctx)).accounts.filter((a) => a.archivedAt === null && a.purpose === null));
+  const { data, error: dataError, reload: reloadData } = useData(async (s) => (await s.services.finance.snapshot(s.ctx)).accounts.filter((a) => a.archivedAt === null && a.purpose === null));
   const [name, setName] = useState('');
   const [target, setTarget] = useState('');
   const [dueOn, setDueOn] = useState<LocalDate | null>(null);
@@ -23,7 +23,7 @@ export default function NewGoal() {
   const [picked, setPicked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (!data) return <Screen back title="Nueva meta"><Loading /></Screen>;
+  if (!data) return <Screen back title="Nueva meta">{dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
   const base = session.workspace.baseCurrency;
   const everyday = data.filter((a) => a.currency === base && a.type !== 'BROKERAGE' && a.type !== 'INVESTMENT' && a.type !== 'CREDIT_CARD');
   const fromId = picked ?? everyday.find((a) => a.includeInLiquidity)?.id ?? everyday[0]?.id ?? null;

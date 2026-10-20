@@ -27,7 +27,7 @@ Estado: implementado en el relay (`apps/relay/src/logs.ts`) y en Administración
 | `AI_AGENT` | llamadas a IA y al agente: ruta, estado, latencia, modelo, tokens, errores del proveedor | 60 días |
 | `AUTOMATION` | correos, webhooks de pagos, precios de mercado, mantenimiento de logs, tareas programadas | 60 días |
 | `SECURITY` | inicios de sesión fallidos o bloqueados, acceso denegado (401/403), límites excedidos, dispositivos, contraseñas, 2FA | 180 días |
-| `AUDIT` | acciones sobre usuarios, planes, ajustes, espacios, decisiones del agente | **sin vencimiento automático** |
+| `AUDIT` | acciones sobre usuarios, planes, ajustes, espacios, decisiones del agente | **365 días** (fijo; la limpieza automática lo borra y lo registra como `audit.expired`; las retenciones legales lo conservan) |
 
 Las retenciones son configurables (Administración → Registros, o `PUT /api/auth/v1/logs/retention`). Son valores de partida, no requisitos legales.
 
@@ -70,7 +70,7 @@ Triggers: `log_events` **no se puede actualizar** (solo escritura) y las líneas
 
 ## 7. Auditoría crítica
 
-- Sin vencimiento automático. Exportable por páginas (`GET /logs/export?category=AUDIT&after=<id>`: repite con `nextAfter` mientras `hasMore` sea true). Los cambios privilegiados llevan actor, objetivo (seudónimos) y un diff mínimo en el contexto. Eliminación autorizada solo con `POST /logs/audit-purge` (administrador, confirmación escrita `ELIMINAR AUDITORÍA`, solo líneas con más de 365 días, respeta *legal holds*) y la propia purga queda en la auditoría.
+- Vence a los **365 días** (OPS-006), igual que el aviso de privacidad; no se acorta ni se alarga: para conservar un periodo concreto usa una retención legal (*legal hold*). Estadísticas: `auditExpiringSoon` cuenta lo que vence en 30 días, para exportarlo antes si quieres una copia. Exportable por páginas (`GET /logs/export?category=AUDIT&after=<id>`: repite con `nextAfter` mientras `hasMore` sea true). Los cambios privilegiados llevan actor, objetivo (seudónimos) y un diff mínimo en el contexto. `POST /logs/audit-purge` (administrador, confirmación escrita `ELIMINAR AUDITORÍA`) sigue disponible para adelantar una purga de líneas ya vencidas; toda expiración o purga queda en la auditoría y respeta *legal holds*.
 
 ## 8. Operación y recuperación
 

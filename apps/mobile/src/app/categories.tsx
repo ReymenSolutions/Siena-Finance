@@ -6,7 +6,7 @@ import { Pressable, View } from 'react-native';
 import { errorMessage } from '../data/errors';
 import { useData, useReady } from '../data/session';
 import { ConfirmSheet, Sheet } from '../ui/feedback';
-import { Banner, Button, Card, ChipGroup, Divider, Field, Input, ListItem, Loading, Screen, Segmented, Text } from '../ui/primitives';
+import { Banner, Button, Card, ChipGroup, Divider, Field, Input, ListItem, LoadFailed, Loading, Screen, Segmented, Text } from '../ui/primitives';
 import { radius, usePalette } from '../ui/theme';
 
 const COLORS = ['#E07A5F', '#81B29A', '#3D5A80', '#6D597A', '#F2CC8F', '#E63946', '#2A9D8F', '#F4A261', '#457B9D', '#9B5DE5', '#00B4D8', '#588157', '#BC6C25', '#FF006E', '#495057', '#ADB5BD'];
@@ -24,8 +24,8 @@ export default function Categories() {
   const [confirm, setConfirm] = useState(false);
   const [cleaning, setCleaning] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { data } = useData(async (s) => ({ categories: await s.services.categories.listCategories(s.ctx), duplicates: await s.services.categories.duplicates(s.ctx) }));
-  if (!data) return <Screen back title="Categorías"><Loading /></Screen>;
+  const { data, error: dataError, reload: reloadData } = useData(async (s) => ({ categories: await s.services.categories.listCategories(s.ctx), duplicates: await s.services.categories.duplicates(s.ctx) }));
+  if (!data) return <Screen back title="Categorías">{dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
   const all = data.categories;
   const duplicates: DuplicateGroup[] = data.duplicates;
   const extra = duplicates.reduce((n, g) => n + g.removable.length, 0);

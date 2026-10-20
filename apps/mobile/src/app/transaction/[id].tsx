@@ -12,7 +12,7 @@ import { canMakeRecurring, openMakeRecurring } from '../../features/transaction-
 import { TransactionForm } from '../../features/transaction-form';
 import { ConfirmSheet, useToast } from '../../ui/feedback';
 import { Amount } from '../../ui/money';
-import { Banner, Button, Card, Divider, ListItem, Loading, Screen, Text } from '../../ui/primitives';
+import { Banner, Button, Card, Divider, ListItem, LoadFailed, Loading, Screen, Text } from '../../ui/primitives';
 
 const TYPE_LABEL = { EXPENSE: 'Gasto', INCOME: 'Ingreso', TRANSFER: 'Transferencia', REFUND: 'Reembolso', ADJUSTMENT: 'Ajuste de saldo' } as const;
 
@@ -24,7 +24,7 @@ export default function TransactionDetail() {
   const [editing, setEditing] = useState(edit === '1');
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { data } = useData(async (s) => {
+  const { data, error: dataError, reload: reloadData } = useData(async (s) => {
     const snapshot = await s.services.finance.snapshot(s.ctx);
     const tx = snapshot.transactions.find((t) => t.id === id && t.deletedAt === null) ?? null;
     // Shared spaces: who registered it (when it was someone else).
@@ -33,7 +33,7 @@ export default function TransactionDetail() {
     return { tx, author, imported, lookups: buildLookups(snapshot) };
   }, [id]);
 
-  if (!data) return <Screen back title="Movimiento"><Loading /></Screen>;
+  if (!data) return <Screen back title="Movimiento">{dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
   const tx = data.tx;
   if (!tx) return <Screen back title="Movimiento"><Text tone="muted">Este movimiento ya no existe.</Text></Screen>;
   if (editing && tx.type !== 'TRANSFER') return <TransactionForm kind={tx.type === 'INCOME' ? 'INCOME' : 'EXPENSE'} existing={tx} />;

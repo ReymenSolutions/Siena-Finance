@@ -1,5 +1,6 @@
 import type { AccessContext } from '../access/access-context';
 import { requireScope } from '../access/access-context';
+import { resolveInvestmentConflicts } from '../investments/conflicts';
 import { replayPositions } from '../investments/engine';
 import type { PriceSnapshot } from '../investments/model';
 import type { LedgerServiceDeps } from '../ledger/deps';
@@ -53,7 +54,7 @@ export class MarketService {
     requireScope(ctx, 'investments:read');
     const repos = this.deps.store.forWorkspace(ctx);
     const [assets, txs] = await Promise.all([repos.assets.list(), repos.investmentTransactions.list()]);
-    const held = new Set([...replayPositions(txs).values()].filter((p) => p.quantity > 0n).map((p) => p.assetId as string));
+    const held = new Set([...replayPositions(resolveInvestmentConflicts(txs).effective).values()].filter((p) => p.quantity > 0n).map((p) => p.assetId as string));
     return assets.filter((a) => a.deletedAt === null && (held.has(a.id) || a.isFavorite)).map((a) => a.symbol);
   }
 
@@ -69,7 +70,7 @@ export class MarketService {
     }
     const repos = this.deps.store.forWorkspace(ctx);
     const [assets, snapshots, txs] = await Promise.all([repos.assets.list(), repos.priceSnapshots.list(), repos.investmentTransactions.list()]);
-    const positions = [...replayPositions(txs).values()].filter((p) => p.quantity > 0n);
+    const positions = [...replayPositions(resolveInvestmentConflicts(txs).effective).values()].filter((p) => p.quantity > 0n);
     let updated = 0;
     let unchanged = 0;
     const seen = new Set<string>();

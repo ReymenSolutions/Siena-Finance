@@ -17,6 +17,7 @@ import { amountField, localDateField, optionalText } from '../shared/schemas';
 import { newSyncMetadata } from '../shared/sync';
 import { parseInput } from '../shared/validation';
 import type { PositionState } from './engine';
+import { resolveInvestmentConflicts } from './conflicts';
 import { positionKey, replayPositions } from './engine';
 import type { Asset, InvestmentTransaction, PriceSnapshot } from './model';
 import { ASSET_TYPES } from './model';
@@ -262,7 +263,8 @@ export class InvestmentService {
     if (!tx || tx.deletedAt !== null) throw new DomainError('NOT_FOUND', 'Operación no encontrada');
     const all = await repos.investmentTransactions.list();
     try {
-      replayPositions(all.filter((t) => t.id !== id));
+      // FIN-002: sales set aside as conflicts do not count, so deleting a duplicate is always possible.
+      replayPositions(resolveInvestmentConflicts(all).effective.filter((t) => t.id !== id));
     } catch {
       throw new DomainError('CONFLICT', 'No se puede eliminar: una venta posterior depende de esta compra');
     }
@@ -276,7 +278,7 @@ export class InvestmentService {
     const tx = await repos.investmentTransactions.get(id);
     if (!tx || tx.deletedAt === null) throw new DomainError('NOT_FOUND', 'Operación no encontrada');
     const restored = touch(tx, this.deps.clock, { deletedAt: null });
-    replayPositions([...(await repos.investmentTransactions.list()).filter((t) => t.id !== id), restored]);
+    replayPositions([...resolveInvestmentConflicts(await repos.investmentTransactions.list()).effective.filter((t) => t.id !== id), restored]);
     await repos.investmentTransactions.save(restored);
     await recordAudit(this.deps, ctx, repos, 'RESTORE', 'investment_transaction', id);
   }
@@ -311,7 +313,7 @@ export class InvestmentService {
 
   async positions(ctx: AccessContext): Promise<Map<string, PositionState>> {
     requireScope(ctx, 'investments:read');
-    return replayPositions(await this.deps.store.forWorkspace(ctx).investmentTransactions.list());
+    return replayPositions(resolveInvestmentConflicts(await this.deps.store.forWorkspace(ctx).investmentTransactions.list()).effective);
   }
 
   private async recordTrade(ctx: AccessContext, type: 'BUY' | 'SELL', input: z.input<typeof tradeInput>): Promise<InvestmentTransaction> {
@@ -362,7 +364,8 @@ export class InvestmentService {
     const all = await repos.investmentTransactions.list();
     const replaced = data.replacesId ? all.find((t) => t.id === data.replacesId && t.deletedAt === null) ?? null : null;
     if (data.replacesId && (!replaced || replaced.type !== type)) throw new DomainError('NOT_FOUND', 'Operación a corregir no encontrada');
-    const history = replaced ? all.filter((t) => t.id !== replaced.id) : all;
+    // Sales already set aside stay aside; a correction must not push another sale into conflict.
+    const history = resolveInvestmentConflicts(all).effective.filter((t) => t.id !== replaced?.id);
     // Validates the whole timeline, including sales dated before later buys.
     try {
       replayPositions([...history, candidate]);
@@ -398,7 +401,7 @@ export class InvestmentService {
     data: Parameters<InvestmentService['buildTx']>[2],
   ): Promise<InvestmentTransaction> {
     const tx = await this.buildTx(ctx, repos, data);
-    const history = await repos.investmentTransactions.list();
+    const history = resolveInvestmentConflicts(await repos.investmentTransactions.list()).effective;
     const after = replayPositions([...history, tx]);
     if (tx.type === 'STOCK_SPLIT' || tx.type === 'REVERSE_SPLIT') {
       // A split that leaves a fraction with cost but no shares cannot be represented: no cost is hidden or invented.

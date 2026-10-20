@@ -25,7 +25,7 @@ Usa `Select` / `MultiSelect` (`ui/select.tsx`): campo cerrado + lista al tocar. 
 - **Campos:** un `Input` dentro de un `Field` toma la etiqueta del `Field` como nombre accesible (y el error/ayuda como descripción). Si un `Field` lleva varios `Input`, dale a cada uno su `accessibilityLabel`.
 - **Contraste:** `textFaint` es solo para texto de apoyo con 4.5:1 mínimo (`apps/mobile/test/contrast.test.ts` lo comprueba); nada decorativo necesita bajar de ahí.
 - **Movimientos:** muestra 300 filas y «Mostrar 300 más»; cambiar búsqueda o filtros vuelve a la primera página.
-- **Errores de carga:** `useData` devuelve `reload`. Una pantalla que solo toma `data` se queda en el spinner si la consulta falla: usa `error` y `LoadFailed` (reintentar sin tocar datos). Hoy lo hacen Movimientos y los formularios de movimiento.
+- **Errores de carga:** `useData` devuelve `reload`. Una pantalla que solo toma `data` se queda en el spinner si la consulta falla: usa `error` y `LoadFailed` (reintentar sin tocar datos). Hoy lo hacen todas las pantallas con carga (si agregas una, usa el mismo patrón: `error: dataError, reload: reloadData` + `<LoadFailed onRetry={reloadData} />`).
 - **Códigos de inversión:** las etiquetas en español viven en `features/investment-labels.ts`; los códigos siguen en contratos y logs.
 
 ## Pago de tarjeta de crédito
@@ -56,3 +56,6 @@ Categorías muestra la tarjeta «Categorías repetidas» solo si hay copias sin 
 ## Pruebas de navegador relacionadas
 
 `apps/mobile/e2e/home-tab.mjs` (footer en secciones, botón Inicio, descarga del Excel), `gestures.mjs`, `transitions.mjs`, `quick-plans.mjs`, `logs.mjs`. Las cadenas largas de Siena Agent se corren aparte.
+
+## Inversiones: ventas en conflicto (FIN-002)
+Si dos dispositivos venden offline más acciones de las que hay, `Inversiones` muestra «N venta(s) en conflicto». Esa venta no cuenta en la posición ni en el efectivo del broker hasta que la elimines (si es la misma repetida) o corrijas su cantidad (toca la fila). Se decide por el orden canónico de las operaciones (`packages/domain/src/investments/conflicts.ts`); nada se borra solo.

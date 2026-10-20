@@ -30,7 +30,7 @@ import {
 import { CopyButton } from '../../ui/copy-button';
 import { ConfirmSheet, Sheet, useToast } from '../../ui/feedback';
 import { Icon } from '../../ui/Icon';
-import { Banner, Button, Card, Divider, Field, Input, Loading, Row, Screen, SectionTitle, Text, Toggle } from '../../ui/primitives';
+import { Banner, Button, Card, Divider, Field, Input, LoadFailed, Loading, Row, Screen, SectionTitle, Text, Toggle } from '../../ui/primitives';
 import { radius, space, usePalette } from '../../ui/theme';
 
 const spendAccount = (a: { type: string }) => a.type !== 'BROKERAGE' && a.type !== 'INVESTMENT';
@@ -50,7 +50,7 @@ export default function IosShortcuts() {
   const [testResult, setTestResult] = useState<'ok' | 'waiting' | null>(null);
   const [confirm, setConfirm] = useState<'rotate' | 'disconnect' | 'locations' | null>(null);
 
-  const { data } = useData(async (s) => {
+  const { data, error: dataError, reload: reloadData } = useData(async (s) => {
     const [integration, accounts, paired, relayUrl] = await Promise.all([
       s.services.shortcutIntegrations.active(s.ctx),
       s.services.accounts.listAccounts(s.ctx),
@@ -83,7 +83,7 @@ export default function IosShortcuts() {
     }
   };
 
-  if (!data) return <Screen back title="iOS Shortcuts"><Loading /></Screen>;
+  if (!data) return <Screen back title="iOS Shortcuts">{dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
   const integration = data.integration;
 
   return (

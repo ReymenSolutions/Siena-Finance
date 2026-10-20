@@ -1,3 +1,4 @@
+import { TREND_TYPE_LABEL, labelOf } from '../../../features/investment-labels';
 import { MultiSelect, Select } from '../../../ui/select';
 import { router } from 'expo-router';
 import { useState } from 'react';
@@ -32,7 +33,7 @@ export default function ThematicResearch(){
  return <Screen back title="Investigación temática"><Banner>Abrir = 0 tokens. Activos registrados seleccionados; prioridad de investigación, sin recomendación de compra. Fuentes aportadas sin verificación independiente. FMP Basic no confirma clientes, contratos ni ingresos temáticos.</Banner>
  {message?<Banner tone="warning">{message}</Banner>:null}
  <Input accessibilityLabel="Tendencia" placeholder="Tendencia" value={input.trend} onChangeText={(v)=>patch('trend',v)}/><Input accessibilityLabel="Horizonte temático" placeholder="Horizonte y reversión" value={input.horizon} onChangeText={(v)=>patch('horizon',v)}/>
- <Select label="Tipo de tendencia" value={input.trendType} onChange={(v)=>v&&patch('trendType',v as typeof input.trendType)} options={(['STRUCTURAL','CYCLICAL','SPECULATIVE','UNKNOWN'] as const).map((v)=>({id:v,label:v}))}/>
+ <Select label="Tipo de tendencia" value={input.trendType} onChange={(v)=>v&&patch('trendType',v as typeof input.trendType)} options={(['STRUCTURAL','CYCLICAL','SPECULATIVE','UNKNOWN'] as const).map((v)=>({id:v,label:labelOf(TREND_TYPE_LABEL,v)}))}/>
  <Input placeholder="Drivers (uno por línea)" multiline value={input.drivers.join('\n')} onChangeText={(v)=>patch('drivers',v.split('\n'))}/><Input placeholder="Riesgos de reversión (uno por línea)" multiline value={input.reversalRisks.join('\n')} onChangeText={(v)=>patch('reversalRisks',v.split('\n'))}/>
  <Text>Cuentas de contexto</Text><MultiSelect label="Cuentas de contexto" value={accounts} onChange={setAccounts} options={brokers.map((a)=>({id:a.id,label:a.name}))}/>
  <Text>Activos e identidad</Text><MultiSelect label="Activos e identidad" value={input.assetIds} onChange={(ids)=>patch('assetIds',ids)} options={assets.map((a)=>({id:a.id,label:`${a.symbol} · ${a.identity?.originalMarket??a.exchange??'Sin listing'} · ${a.currency}`}))}/>

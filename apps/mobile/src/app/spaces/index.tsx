@@ -3,14 +3,14 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { errorMessage } from '../../data/errors';
 import { useData, useReady } from '../../data/session';
-import { Banner, Button, Card, Divider, ListItem, Loading, Screen, SectionTitle, Text } from '../../ui/primitives';
+import { Banner, Button, Card, Divider, ListItem, LoadFailed, Loading, Screen, SectionTitle, Text } from '../../ui/primitives';
 
 /** Your spaces: Personal plus the ones you share (household, trips…). */
 export default function Spaces() {
   const session = useReady();
-  const { data } = useData(() => session.listWorkspaces(), [session.workspace.id]);
+  const { data, error: dataError, reload: reloadData } = useData(() => session.listWorkspaces(), [session.workspace.id]);
   const [error, setError] = useState<string | null>(null);
-  if (!data) return <Screen back title="Espacios"><Loading /></Screen>;
+  if (!data) return <Screen back title="Espacios">{dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
 
   const open = async (id: string) => {
     setError(null);

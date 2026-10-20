@@ -973,8 +973,8 @@ export function createRelay(options: RelayOptions) {
       }
       if(path.startsWith(`${AGENT}/chat/`)&&method==='POST'){
         if(!options.chat)throw new HttpError(503, 'agent_module_disabled', 'Chat no habilitado');
-        const config={...options.chat,domain:enforceAgentAI(options.chat.domain,store,me.id)},cipher={seal:sealRow,open:openRow},agent=new InvestmentChatOrchestrator(store,me.id,cipher,config,now);
-        const chatModules={monitoring:!!options.monitoring,portfolio:!!options.portfolio,scout:!!options.scout,thesis:!!options.thesis},chatId=z.string().min(1).max(100),version=z.number().int().positive();
+        const chatModules={monitoring:!!options.monitoring,portfolio:!!options.portfolio,scout:!!options.scout,thesis:!!options.thesis,research:!!options.research},config={...options.chat,domain:enforceAgentAI(options.chat.domain,store,me.id)},cipher={seal:sealRow,open:openRow},agent=new InvestmentChatOrchestrator(store,me.id,cipher,config,now,chatModules);
+        const chatId=z.string().min(1).max(100),version=z.number().int().positive();
         try {
           const raw=await readJson(req,24*1024);
           if(path.endsWith('/open'))return send(res,200,{conversation:agent.open(raw)});
@@ -1323,7 +1323,7 @@ export function createRelay(options: RelayOptions) {
       if (path === `${AUTH}/logs/retention` && method === 'PUT') {
         const b = z.object({ category: z.enum(LOG_CATEGORIES), days: z.number().int().min(1).max(3650) }).safeParse(await readJson(req));
         if (!b.success) throw new HttpError(400, 'invalid_payload', 'Elige una categoría y entre 1 y 3650 días');
-        if (b.data.category === 'AUDIT') throw new HttpError(400, 'invalid_payload', 'La auditoría no tiene vencimiento automático.');
+        if (b.data.category === 'AUDIT') throw new HttpError(400, 'invalid_payload', 'La auditoría vence a los 365 días y no se cambia; para conservar un periodo usa una retención legal.');
         const previousDays = store.logs.retention()[b.data.category];
         store.logs.setRetention(b.data.category, b.data.days);
         store.audit('LOGS_RETENTION_CHANGED', at, { userId: me.id, actorId: me.id, detail: { category: b.data.category, from: previousDays, to: b.data.days } });

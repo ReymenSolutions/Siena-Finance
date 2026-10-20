@@ -10,7 +10,7 @@ import { useData, useReady } from '../data/session';
 import { buildLookups, categoryLabel, today } from '../features/lookups';
 import { hapticSuccess, Sheet, useToast } from '../ui/feedback';
 import { Amount } from '../ui/money';
-import { Banner, Button, Card, Divider, EmptyState, IconButton, ListItem, Loading, Row, Screen, Text } from '../ui/primitives';
+import { Banner, Button, Card, Divider, EmptyState, IconButton, ListItem, LoadFailed, Loading, Row, Screen, Text } from '../ui/primitives';
 import { space } from '../ui/theme';
 
 interface Resolved {
@@ -36,12 +36,12 @@ export default function Frequent() {
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState<Resolved | null>(null);
   const [prefs, savePrefs] = useFrequentPrefs(session.workspace.id);
-  const { data } = useData(async (s) => {
+  const { data, error: dataError, reload: reloadData } = useData(async (s) => {
     const snapshot = await s.services.finance.snapshot(s.ctx);
     return { templates: frequentTemplates(snapshot.transactions, day, { byCategory: fuelCategoryIds(snapshot.categories) }), lookups: buildLookups(snapshot) };
   }, [day]);
 
-  if (!data) return <Screen back title="Frecuentes"><Loading /></Screen>;
+  if (!data) return <Screen back title="Frecuentes">{dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
   const items: Resolved[] = mergeFrequents(data.templates, prefs).flatMap((item): Resolved[] => {
     if (item.kind === 'auto') {
       const t = item.template;

@@ -7,7 +7,7 @@ import { today } from '../../features/lookups';
 import { AccountPicker, DatePicker } from '../../features/pickers';
 import { hapticSuccess, useToast } from '../../ui/feedback';
 import { MoneyInput } from '../../ui/money';
-import { Banner, Button, Field, Loading, Screen, Text } from '../../ui/primitives';
+import { Banner, Button, Field, LoadFailed, Loading, Screen, Text } from '../../ui/primitives';
 
 /** Dividends are investment income, kept apart from salary (spec §84). */
 export default function Dividend() {
@@ -15,7 +15,7 @@ export default function Dividend() {
   const toast = useToast();
   const params = useLocalSearchParams<{ symbol?: string }>();
   const day = today();
-  const { data } = useData((s) => s.services.finance.snapshot(s.ctx));
+  const { data, error: dataError, reload: reloadData } = useData((s) => s.services.finance.snapshot(s.ctx));
   const [symbol, setSymbol] = useState(params.symbol ?? '');
   const [amount, setAmount] = useState('');
   const [tax, setTax] = useState('');
@@ -25,7 +25,7 @@ export default function Dividend() {
   const [error, setError] = useState<string | null>(null);
   const brokers = (data?.accounts ?? []).filter((a) => a.type === 'BROKERAGE' || a.type === 'INVESTMENT');
   const accountId = pickedAccountId ?? brokers[0]?.id ?? null;
-  if (!data) return <Screen back title="Dividendo"><Loading /></Screen>;
+  if (!data) return <Screen back title="Dividendo">{dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
   const account = brokers.find((a) => a.id === accountId);
   const save = async () => {
     setBusy(true);

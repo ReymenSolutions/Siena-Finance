@@ -10,7 +10,7 @@ import { useData, useReady } from '../data/session';
 import { hapticSuccess, useToast } from '../ui/feedback';
 import { Amount, MoneyInput, QuantityInput } from '../ui/money';
 import { Select } from '../ui/select';
-import { Banner, Button, Card, Chip, Field, Input, Loading, Row, Screen, Segmented, Text } from '../ui/primitives';
+import { Banner, Button, Card, Chip, Field, Input, LoadFailed, Loading, Row, Screen, Segmented, Text } from '../ui/primitives';
 import { space } from '../ui/theme';
 import { today } from './lookups';
 import { useTickerLookup } from './market';
@@ -25,7 +25,7 @@ export function TradeForm({ side, initial }: { side: 'BUY' | 'SELL'; initial: Re
   const session = useReady();
   const toast = useToast();
   const day = today();
-  const { data } = useData(async (s) => {
+  const { data, error: dataError, reload: reloadData } = useData(async (s) => {
     const snapshot = await s.services.finance.snapshot(s.ctx);
     return snapshot;
   });
@@ -49,7 +49,7 @@ export function TradeForm({ side, initial }: { side: 'BUY' | 'SELL'; initial: Re
   const brokers = useMemo(() => (data?.accounts ?? []).filter((a) => (a.type === 'BROKERAGE' || a.type === 'INVESTMENT') && a.archivedAt === null), [data]);
   const accountId = pickedAccountId ?? brokers[0]?.id ?? null;
 
-  if (!data) return <Screen back title="…"><Loading /></Screen>;
+  if (!data) return <Screen back title="…">{dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
   const account = brokers.find((a) => a.id === accountId);
   const currency = account?.currency ?? 'USD';
   const asset = data.assets.find((a) => a.symbol === symbol.trim().toUpperCase());

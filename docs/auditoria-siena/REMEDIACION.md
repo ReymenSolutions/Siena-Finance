@@ -17,7 +17,7 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 - **Vigente:** sí (`FIN-T04`/`FIN-T05`): lote de 0.00000001 acciones, reverse 1:1000 → cantidad 0 con costo 100 minor, que después consumía una compra/venta nueva.
 - **Política aplicada (sin inventar eventos):** (1) un split nuevo que dejaría un lote con costo y sin acciones **se rechaza** al registrarlo, con instrucción de registrar antes la venta de la fracción (cash-in-lieu) real del broker; no se crea ningún ingreso ni pérdida; (2) en historiales ya guardados, el costo de esos lotes se separa en `PositionState.residualCostMinor`: queda visible (aviso en la pantalla del activo), **no** se consume en ventas posteriores ni pasa a compras nuevas. `engine.ts`, `service.ts` (`insert`), `asset/[symbol].tsx`. El replay no lanza error con datos heredados (regla de AGENTS.md: no bloquear sync).
 - **Pruebas** (`audit-fin-splits.test.ts`, 3 nuevas): rechazo sin cambios en el historial; reverse sin residuo aceptado conservando costo; historial heredado: costo aparte (100), ganancia de la venta posterior 100 (no 0), costo base 0.
-- **Decisión pendiente (contable/producto):** si el costo residual debe reconocerse automáticamente como pérdida realizada (cash-in-lieu a 0), prorratearse o seguir esperando evidencia del broker. Hoy se conserva sin reconocer. Redondeos Fixed8 que no llegan a cero (p. ej. 3 acciones ÷ 7) mantienen el costo total y solo pierden resolución de cantidad < 1e-8.
+- **Decisión (dueño, 2026-10-20): se confirma la política mínima.** El costo de la fracción se reconoce como pérdida/ganancia **solo cuando se registra la venta real de la fracción (cash-in-lieu)** del broker, antes del split (o borrando el split, registrando la venta y volviéndolo a registrar si el historial ya lo tenía). Nunca se estima ni se reconoce solo. Prueba que lo fija: `audit-fin-splits.test.ts` («política elegida…»: costo 1.00 − cobro 0.40 → −0.60 realizado, sin residuo).
 
 ## AUTH-002 — persistencia personal sin clave en producción (corregido en código; despliegue por verificar)
 
@@ -26,6 +26,12 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 - **Prueba:** `apps/relay/test/key-policy.test.ts` (matriz producción/desarrollo × clave × Agent; el mensaje no contiene claves).
 - **Efecto operativo (sin aplicar):** un VPS en producción que hoy corriera **sin** `SIENA_SECRET_KEY` dejará de arrancar al actualizar. `deploy/siena/README.md` ya exige la clave; verifica que `deploy/siena/.env` la tenga antes de `update.sh` y **no** generes otra si ya hubo datos.
 - **Pendiente (decisión/operación):** inventariar si existen filas `p.` en el VPS y recifrarlas de forma controlada. No se escribió ninguna migración de recifrado: exige respaldo previo, ventana y verificación con la clave real, que no tengo. Hasta entonces esas filas siguen legibles en claro en disco.
+
+## AUTH-002 — seguimiento: herramienta para cifrar las filas `p.` heredadas
+
+- **Hecho:** `apps/relay/src/reseal.ts` y `reseal-cli.ts` (se empaquetan como `reseal.mjs` en la imagen del relay): informan cuántas filas están legibles (`p.`) y, solo con `--apply --confirm-backup`, las cifran con `SIENA_SECRET_KEY` (formato `v1.`) en una sola transacción, reabriendo y comparando cada fila antes de confirmar. Solo reescribe `account_rows`, `agent_runs` y `agent_proposals`; cualquier otra columna que parezca `p.` se reporta como «revisar a mano». Es repetible. Procedimiento para el operador en `docs/deployment.md` («Cifrar filas guardadas en claro»).
+- **Prueba:** `apps/relay/test/reseal.test.ts` con base sintética (conteo, cifrado y verificación, lo ajeno intacto, repetible, reversión ante fallo).
+- **Límite:** **no se ejecutó contra el VPS real.** Los respaldos previos conservan los datos legibles dentro del archivo age.
 
 ## AI-001 — contabilidad de uso de Agent (parcial: telemetría corregida; entitlement/cuota mensual pendiente de decisión)
 
@@ -40,6 +46,13 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 - **Corrección:** `pnpm.overrides` en el `package.json` raíz: `source-map-js >=1.2.2`, `decode-uri-component >=0.5.0`, `shell-quote >=1.11.0`; lockfile regenerado (0.5.0 / 1.12.0 / 1.2.2). Verificado: `pnpm install --frozen-lockfile`, `pnpm web:export`, `pnpm -s check` (exit 0) y e2e `category-select` y `budget-lifecycle` contra el export nuevo.
 - **Sin versión parcheada (excepción documentada):** `node-forge` y `braces` (severidad alta). Solo aparecen en la cadena de herramientas de Expo CLI/metro (build/dev), no en el código que corre en el relay ni en el bundle de la PWA. No se añadió ningún proveedor ni se forzó una versión inexistente. Revisar de nuevo con `pnpm audit --prod` en cada actualización de Expo; mientras tanto el riesgo se acepta solo en entorno de build.
 - **Límite:** no es un escaneo de seguridad formal; el dictamen NO-GO no cambia.
+
+### DEP-001 — seguimiento: excepción acotada y vigilada
+
+- **Verificado:** los últimos `node-forge` (1.4.0) y `braces` (3.0.3) publicados siguen dentro del rango vulnerable (`<=1.4.0` y `<=3.0.3`): **no existe versión parcheada** a la que subir. Ambos llegan solo por `expo > @expo/cli` (herramienta de build); no aparecen en el bundle web exportado ni en `apps/relay/dist/relay.mjs`.
+- **Hecho:** las dos GHSA (`GHSA-86w9-cpqp-85rv`, `GHSA-vfj7-8cjw-p6xm`) quedan en `pnpm.auditConfig.ignoreGhsas` del `package.json` raíz y `pnpm audit:prod` (`--audit-level=high`) sale limpio, de modo que **cualquier aviso nuevo sí hará fallar** la revisión. La excepción no es silenciosa: el reporte sigue mostrando «2 ignored».
+- **Mantenimiento:** al actualizar Expo (o cuando salga una versión parcheada de cualquiera de los dos), quita la GHSA correspondiente de `ignoreGhsas` y corre `pnpm audit:prod`. Mientras tanto no uses `expo` CLI con entradas no confiables (p. ej. sirviendo el dev server a una red pública).
+- **Límite:** no es un escaneo de seguridad formal ni cubre dependencias de desarrollo.
 
 ## OPS-002 — el snapshot aceptaba una base vacía de un volumen equivocado (corregido)
 
@@ -107,22 +120,25 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 - **Corrección:** `accessLogLine` (`app.ts`) reutiliza `normalizePath` y `main.ts` la imprime; sin query, ids ni tokens.
 - **Prueba:** `logs.test.ts` (UUID y `sst_…` → `:id`).
 
-## OPS-003 — alertamiento independiente (sin cerrar: requiere destino de alertas y VPS)
+## OPS-003 — alertamiento independiente (herramienta entregada; falta tu destino de alertas y la prueba en el VPS)
 
-- **Vigente:** sí; es brecha de configuración externa. No se añadió ningún proveedor ni scheduler (restricción de la tarea).
-- **Qué falta (operador):** monitor externo (uptime del dominio y `/healthz` del relay), alerta de antigüedad del último backup (el cron ya escribe un log local; falta un sentinela que lo vigile desde fuera), alerta de disco y de `process.started` repetido, con responsable y runbook. Aceptación: apagar el relay en staging y recibir la alarma.
+- **Hecho:** `deploy/siena/watchdog.sh` + `install-watchdog-cron.sh` (cron cada 5 min): salud de `siena-web`/`siena-relay`, edad del último respaldo, disco, URL pública opcional; avisa por el comando que tú configures (`SIENA_ALERT_CMD`) una vez por cambio y al recuperarse, y manda un latido (`SIENA_HEARTBEAT_URL`) que permite a un servicio externo detectar un VPS caído. No añade proveedores ni guarda datos de Siena. Guía y ejemplos en `docs/deployment.md` («Alertas fuera del servidor»).
+- **Prueba:** `apps/relay/test/watchdog-script.test.ts` (Docker simulado, df/date/stat reales): sin problemas manda latido y no avisa; respaldo viejo avisa una vez y avisa la recuperación; relay no sano + sin respaldos + disco lleno se reportan juntos.
+- **Pendiente (tuyo):** elegir dónde recibir los avisos y ejecutar el instalador en el VPS; probar parando el relay. **No se ejecutó en el VPS.**
 
-## OPS-006 — privacidad contradice la retención de auditoría (sin cerrar: decisión de política/jurídica)
+## OPS-006 — privacidad vs. retención de auditoría (corregido: la auditoría vence a los 365 días)
 
-- **Vigente:** sí. `privacy.tsx` promete «hasta un año»; la tabla `audit` se purga a 365 días pero la categoría AUDIT del timeline (`log_events`) no tiene vencimiento automático.
-- **No se cambió** ni el aviso ni la retención: hay que decidir con el responsable/jurídico entre (A) ajustar el aviso a la retención real, (B) hacer vencer AUDIT a 365 días (con legal holds y copia previa), (C) otra matriz por categoría. Hasta entonces, la purga manual (`audit-purge`) sigue siendo la única forma de cumplir el año.
+- **Decisión (dueño, 2026-10-20):** hacer cierto el aviso («hasta un año») en lugar de cambiarlo.
+- **Corrección:** `logs.ts`: la categoría AUDIT tiene retención fija de 365 días en el mantenimiento automático (no se acorta ni se alarga); respeta las retenciones legales (*legal holds*); cada expiración queda registrada como `audit.expired` (con quién la corrió). `stats()` expone `auditExpiringSoon` (líneas que vencen en 30 días) para exportarlas antes con `GET /logs/export` si se quiere copia. `docs/logging.md` actualizado; el aviso de privacidad ya decía «hasta un año».
+- **Pruebas** (`logs.test.ts`): retención fija de 365; expira lo viejo, no lo retenido ni lo reciente, registra `audit.expired`, es repetible y avisa lo próximo a vencer.
+- **Límite / efecto al desplegar:** la primera corrida del mantenimiento **borrará la auditoría de más de un año** que exista (en el VPS actual, probablemente poca o ninguna). Si necesitas conservar algo, exporta antes (`/logs/export`) o crea una retención legal. Los respaldos antiguos conservan lo que ya contenían. Esto no es asesoría jurídica.
 
 ## AI-002 — apagar un módulo no contenía su acción dentro del chat (corregido para escrituras; lecturas = decisión)
 
 - **Vigente:** sí. Chat ON + Monitoring OFF: `/chat/prepare` → 200 y `/chat/confirm` creaba la regla.
 - **Corrección:** `ChatActions` recibe qué módulos corren (`ChatActionModules`, derivado en `app.ts` de las mismas opciones que protegen las rutas directas). `prepare` **y** `decide` exigen el módulo de la acción (`CREATE_ALERT`/`CREATE_MONITORING_RULE`→monitoring, `CREATE_PROPOSAL`→portfolio, `SAVE_OPPORTUNITY`→scout, `UPDATE_THESIS`→thesis); si está apagado responde `503 agent_module_disabled`. Un preview creado antes de apagar se rechaza al aceptar (no escribe, queda pendiente) y, al reactivar el módulo, puede aceptarse.
 - **Prueba** (`agent-chat.test.ts`, fallaba antes con 200): 503 por HTTP, preview previo rechazado, reactivar conserva.
-- **Decisión pendiente (política):** ¿los flags de módulo solo ocultan endpoints o son kill-switch de todo el dominio? Las **lecturas** de Chat (ChatTools/ChatOrchestrator delegan a otros módulos) no se bloquearon: cambiaría qué responde el chat educativo/local. El chat educativo y las lecturas locales siguen disponibles.
+- **Decisión (dueño, 2026-10-20): los flags son un interruptor de apagado del dominio; también se bloquean las lecturas.** Hecho: `ChatTools` mapea cada herramienta de lectura a su módulo (portafolio, Research, tesis, Scout, alertas); apagado el módulo la herramienta responde «no disponible» sin gastar llamada de herramienta, y las analizar/explicar del chat que delegan en un orquestador apagado no se ejecutan. Prueba (`agent-chat.test.ts`, «AI-002 (reads)», falla sin el cambio). Antes de la decisión se había dejado así: ¿los flags de módulo solo ocultan endpoints o son kill-switch de todo el dominio? Las **lecturas** de Chat (ChatTools/ChatOrchestrator delegan a otros módulos) no se bloquearon: cambiaría qué responde el chat educativo/local. El chat educativo y las lecturas locales siguen disponibles.
 
 ## AI-003 — reevaluación de tesis no reunía confirmaciones múltiples (corregido)
 
@@ -142,7 +158,7 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 
 - **Corrección:** `apps/mobile/e2e/smoke.mjs` abre el campo «Categorías», marca «Comida» y cierra con «Listo» (flujo real) en lugar de pulsar un chip; las aserciones contables y los estados no se tocaron. Falla antes (timeout esperando el botón «Comida») y pasa después contra el export actual.
 - **No hecho:** declarar en el harness administrativo el resultado esperado de módulos opcionales apagados (ruta/código precisos). Queda pendiente; no se suprimió ningún 5xx.
-- **Hallazgo adicional (fuera de la auditoría, regresión propia previa):** al convertir los chips de Inversiones a listas desplegables quedaron obsoletos varios flujos e2e del Agent (`investment-thesis`, `monitoring`, `agent-chat`, `agent-availability`, `advanced`, `opportunity-scout`, encadenados entre sí). Se corrigió el primer paso de `investment-thesis.mjs` (cuenta de la tesis); **el resto sigue sin pasar** y no se declara como verificado. Ver «Pendientes».
+- **Hallazgo adicional (regresión propia previa, ya reparada):** al convertir chips de Inversiones a listas desplegables quedaron obsoletos los flujos e2e del Agent. Se actualizaron `investment-thesis`, `opportunity-scout`, `monitoring`, `agent-chat`, `advanced` y `agent-availability` y **todos pasan** contra el servidor de pruebas loopback (`docs/development.md`).
 
 ## UX-001 — etiquetas de `Field` sin asociación con `Input` (corregido en web; lector real sin probar)
 
@@ -161,16 +177,16 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 - **Corrección:** ventana creciente explícita: se dibujan 300 y aparece «Mostrando N de M movimientos» con el botón «Mostrar 300 más»; cambiar búsqueda o filtros vuelve a la primera página. `apps/mobile/src/app/(tabs)/movements.tsx`.
 - **Límite:** **no se probó en navegador con 301+ filas** (la lógica es una ventana sobre la lista ya filtrada); falta la prueba de 3000 filas sin bloqueo.
 
-## UX-004 — pantallas con spinner eterno ante un error de carga (corregido en Movimientos y formularios de movimiento)
+## UX-004 — pantallas con spinner eterno ante un error de carga (corregido en toda la app)
 
-- **Corrección:** `useData` devuelve también `reload`; `LoadFailed` muestra «No se pudo cargar» con «Reintentar» (sin tocar datos guardados) y, si había datos previos, un aviso de que pueden estar desactualizados. Aplicado en Movimientos y `TransactionForm` (el borrador del formulario vive en el estado del formulario y no se descarta).
-- **Límite:** **sin inyección de fallo en runtime** (no hay un gancho de pruebas); otras pantallas que solo toman `data` siguen igual y deben migrarse una a una.
+- **Corrección:** `useData` devuelve `reload`; `LoadFailed` muestra «No se pudo cargar» con «Reintentar» (sin tocar datos guardados) y, con datos previos, avisa que pueden estar desactualizados. Aplicado en Movimientos, formularios de movimiento y **todas las pantallas** que bloqueaban en `if (!data) return <Loading/>` o `{!data ? <Loading/> …}` (≈ 45 pantallas; las que ya leían `error` reutilizan su variable). Se mantienen sin cambio las que no tienen un estado de carga (p. ej. `liquidity`, `notifications` interno, `account` de passkeys).
+- **Límite:** **sin inyección de fallo en runtime** (no hay gancho de pruebas y no se añadió código solo para pruebas); verificado por tipos, lint y los e2e existentes sobre las pantallas modificadas.
 
-## UX-005 — español/inglés/enums en inversiones (parcial)
+## UX-005 — español/inglés/enums en inversiones (corregido en Scout, Tesis, Alertas y Avanzado)
 
-- **Corrección:** `features/investment-labels.ts` (mapas de presentación; los códigos siguen en contratos/logs). Scout: universo, estrategia, categorías, operadores y línea de disponibilidad/calidad/accionabilidad de cada candidata; Avanzado: títulos de módulos y «Conocido al momento de la decisión» / «Confianza: no disponible».
-- **Prueba:** `e2e/ux-accessibility.mjs` (Scout sin `KNOWN_ASSETS`/`LONG_TERM`/`FUNDAMENTAL_QUALITY` visibles y con las etiquetas en español; falla antes por la ruta anterior del flujo). Aserciones de `advanced.mjs` y `opportunity-scout.mjs` actualizadas al texto nuevo, **sin poder ejecutarlas** (flujos encadenados rotos, ver QAE-001).
-- **Pendiente:** estados guardados (`SAVED`, `UNKNOWN`, `PASS/FAIL`), razones técnicas y módulos de Research/tesis conservan códigos o inglés; falta un glosario de unidades.
+- **Corrección:** `features/investment-labels.ts` (mapas de presentación; los códigos siguen en contratos, requests y logs). Scout: universo, estrategia, categorías, operadores, estados guardados, resultados de filtros y textos de resultados. Tesis (`ThesisEditor`): estrategia, unidades, estado, evaluación, tipo de condición, operadores, objetivos, estados. Investigación temática: tipo de tendencia. Alertas: tipo de regla, alcance, severidad, estado. Avanzado: títulos de módulos, «no disponible» en lugar de `UNAVAILABLE`, etiquetas de campos, textos de escenarios, atribución, historial y vínculo de ejecución.
+- **Pruebas:** e2e `ux-accessibility.mjs` y los flujos del Agent (`opportunity-scout`, `monitoring`, `advanced`, `agent-availability`) actualizados a los textos nuevos y **ejecutados en verde**.
+- **Pendiente:** algunos campos técnicos que son datos (`PRICE_RETURN`, `payerAssetId`, claves de métricas, códigos de procedencia) se muestran tal cual; falta un glosario de unidades en pantalla.
 
 ## FIN-005 — «Pagado» deducido solo del calendario (corregido: el estado sale del libro)
 
@@ -180,16 +196,15 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 - **Decisión de producto tomada (revisable):** se eligió la lectura contable (pagado = movimiento registrado) frente a renombrar a «cuotas programadas». No hay conciliación con el estado de cuenta del banco: un pago hecho fuera de Siena sin registrarlo aparece como vencido.
 - **Límite:** restauración de respaldo y sync no se probaron aparte (la fuente son las mismas filas de movimientos); el saldo real de la tarjeta nunca dependió de esto.
 
-## FIN-002 — ventas offline en dos dispositivos (NO resuelto: requiere política; comportamiento seguro fijado con prueba)
+## FIN-002 — ventas offline en dos dispositivos (corregido; política elegida por el dueño: «marcar en conflicto, no borrar»)
 
-- **Vigente:** sí. Dos dispositivos del mismo dueño parten del mismo lote y venden 1 cada uno offline; juntos dejarían una posición negativa.
-- **Hecho:** `packages/domain/test/audit-fin-sync-conflict.test.ts` reproduce con datos sintéticos y **fija lo que ya protege**: la integración (`restoreBackup`) se rechaza completa en ambos sentidos con `CONFLICT … No se restauró nada`, cada dispositivo conserva su venta y su posición queda en 0 (nunca negativa), y ambas ventas siguen existiendo como intents en sus respaldos. **No** se cambió código de sync: cualquier cambio sin política aprobada podría perder u ocultar una operación.
-- **Lo que falta (decisión del dueño):** cómo resolver el conflicto. Opciones, con consecuencias:
-  1. **Marcar en conflicto, no borrar (recomendada):** aceptar ambas filas pero excluir del cálculo la venta que dejaría la posición negativa (estado «en conflicto» en la operación), avisar al usuario y ofrecerle *confirmar / editar cantidad / revertir* una de las dos. Conserva todos los intents y la auditoría; requiere un campo nuevo en operaciones (migraciones SQLite/PG, `WIRE_DEFAULTS`), detección en relay y en cliente y pantalla de resolución.
-  2. **Rechazar en el servidor con 409 de dominio** a la segunda escritura y que el dispositivo lo resuelva antes de sincronizar. Más simple, pero el segundo dispositivo queda con su historial local divergente hasta que el usuario actúe.
-  3. **Última escritura gana / ajustar cantidades automáticamente:** **descartada** (borra o inventa operaciones, contradice la restricción de no eliminar ni ajustar).
-- **Preguntas abiertas:** ¿qué venta se considera «la que sobra» (por fecha de la operación o por orden de llegada)? ¿se permite una posición corta temporal? ¿qué ve el usuario mientras tanto?
-- **Hasta decidir:** el riesgo es de disponibilidad de la sincronización de esa cuenta de inversión (error visible, datos locales íntegros), no de corrupción.
+- **Vigente:** sí. Dos dispositivos del mismo dueño venden 1 cada uno offline; juntos dejarían la posición negativa y la integración se rechazaba completa («No se restauró nada»), dejando la cuenta sin sincronizar.
+- **Decisión (dueño, 2026-10-19):** implementar la opción recomendada: conservar ambas operaciones y marcar la que sobra como «en conflicto», sin borrar ni ajustar nada.
+- **Diseño:** el conflicto es **estado derivado**, no un campo guardado. `resolveInvestmentConflicts` (`packages/domain/src/investments/conflicts.ts`) lee el historial en su orden canónico (fecha, hora, creación, id: igual en todos los dispositivos) y aparta la venta que dejaría la posición corta. Como solo depende de las filas, todos los dispositivos convergen sin coordinarse y **no hay migración ni cambio de relay**. La venta apartada no cuenta ni en la posición ni en el efectivo del broker (`WorkspaceSnapshot.investmentTransactions` es lo efectivo; `conflictedInvestmentTransactions` lo apartado). Aplica también a valuación de mercado, análisis de portafolio y Avanzado.
+- **Qué cambió:** `restoreBackup` ya no lanza por ventas sin compras suficientes (cumple la regla de AGENTS.md: nunca bloquear la sincronización por una inconsistencia que no pone en riesgo los datos). Las escrituras nuevas siguen siendo estrictas: una venta que dejaría la posición corta se rechaza, y borrar o corregir una compra de la que depende una venta efectiva sigue prohibido; borrar el duplicado o corregir su cantidad siempre es posible.
+- **UI:** Inversiones muestra «N venta(s) en conflicto» con la explicación y las filas; al tocar una se abre la hoja existente con *Corregir operación* / *Eliminar operación*.
+- **Pruebas:** `packages/domain/test/audit-fin-sync-conflict.test.ts` (ambos órdenes de sincronización, convergencia de operaciones y efectivo, resolver borrando, venta corta sigue rechazada, compra necesaria no se puede borrar); e2e `investment-conflict.mjs` con dos dispositivos (aviso, resolver, desaparece). Suites de dominio, SQLite y relay en verde.
+- **Límite / criterio visible:** la venta «que sobra» es la **posterior en el orden canónico**, no necesariamente la que el usuario hizo primero en la vida real; por eso nada se borra y la persona decide. Mientras exista el conflicto, el efectivo del broker excluye esa venta. No se probó por HTTP real contra el relay con dos navegadores (la lógica no depende del relay) ni en iPhone.
 
 ## AUTH-004 — poder de recuperación ADMIN y promesas absolutas de privacidad (parcial: trazabilidad; copy y MFA = decisión)
 
@@ -208,8 +223,8 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 | ID | Estado | Nota |
 |---|---|---|
 | FIN-001 | Mitigado (no se tocó) | Mitigación existente; no es defecto demostrado de la UI. |
-| FIN-002 | **Abierto** (política) | Prueba que fija el rechazo seguro + opciones; sin cambio de código. |
-| FIN-003 | Corregido (política mínima) | Reconocimiento contable del residuo: decisión pendiente. |
+| FIN-002 | Corregido | Marcado derivado «en conflicto»; resolución manual desde Inversiones. |
+| FIN-003 | Corregido (política confirmada) | La fracción se reconoce al registrar su venta (cash-in-lieu); no se estima. |
 | FIN-004 | Corregido | SQLite v27 / Postgres 0021; planes viejos sin cambio. |
 | FIN-005 | Corregido | Estado desde el libro. |
 | FIN-006 | Corregido | |
@@ -217,29 +232,28 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 | AUTH-002 | Corregido en código | Verificar `SIENA_SECRET_KEY` en el VPS; recifrar filas `p.` heredadas: pendiente. |
 | AUTH-003 | Corregido | |
 | AUTH-004 | Parcial | Trazabilidad hecha; copy/MFA = decisión. |
-| DEP-001 | Parcial | 3 de 5 avisos; `node-forge` y `braces` sin versión parcheada (solo herramientas de build). |
+| DEP-001 | Resuelto con excepción vigilada | 3 de 5 corregidos; 2 sin versión parcheada, ignorados por ID y acotados a herramientas de build. |
 | AI-001 | Parcial | Contabilidad corregida; cuota mensual de Agent = decisión. |
-| AI-002 | Corregido (escrituras) | Lecturas del chat = decisión. |
+| AI-002 | Corregido | Escrituras y lecturas del chat respetan el interruptor de cada módulo. |
 | AI-003 | Corregido | |
 | AI-004 | Corregido | |
 | OPS-001 | **Abierto** (operador) | Restore externo y custodia de claves requieren VPS/operador. |
 | OPS-002 | Corregido | |
-| OPS-003 | **Abierto** (operación) | Alertas independientes: destino y VPS. |
+| OPS-003 | Herramienta entregada | Falta instalar en el VPS con tu destino de alertas y probar. |
 | OPS-004 | Corregido | |
 | OPS-005 | Corregido | |
-| OPS-006 | **Abierto** (política) | Privacidad vs. retención de auditoría. |
-| OPS-007 | Corregido (política: borrar) | Confirmar con el responsable. |
+| OPS-006 | Corregido | La auditoría vence a los 365 días (con holds y registro de expiración). |
+| OPS-007 | Corregido (política confirmada) | Se borra el feedback con la cuenta (decisión del dueño, 2026-10-20). |
 | OPS-008 | Corregido | |
 | UX-001 | Corregido en web | Lector real sin probar. |
 | UX-002 | Corregido | |
 | UX-003 | Corregido | Sin prueba con 301+ filas en navegador. |
-| UX-004 | Parcial | Movimientos y formularios de movimiento. |
-| UX-005 | Parcial | Scout y Avanzado. |
+| UX-004 | Corregido | Reintento en toda la app; sin inyección de fallo en runtime. |
+| UX-005 | Corregido | Scout, tesis, alertas y Avanzado; quedan campos técnicos que son datos. |
 | QAE-001 | Parcial | Smoke corregido; harness admin pendiente. |
 | QAE-002 | Corregido | |
 
 **Dictamen:** se mantiene **NO-GO**. Quedan abiertas las condiciones que requieren evidencia real (restauración desde copia externa, VPS, proveedores en vivo, hardware móvil, revisión jurídica) y decisiones de política (FIN-002, FIN-003, AI-001, AUTH-004, OPS-006). Ninguna de esas se cierra con datos sintéticos.
 
 ### Pendientes técnicos propios de esta implementación
-- Flujos e2e del Agent (`investment-thesis`, `monitoring`, `agent-chat`, `agent-availability`, `advanced`, `opportunity-scout`) siguen rotos por el cambio previo de chips a listas desplegables (anterior a esta remediación). Solo se corrigió el primer paso de `investment-thesis`.
 - Sin ejecutar: suites e2e largas completas, Docker real, Postgres real, lector de pantalla, dispositivo móvil.

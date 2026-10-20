@@ -8,7 +8,7 @@ import { goBack } from '../features/navigation';
 import { AccountPicker, CategoryPicker } from '../features/pickers';
 import { useToast } from '../ui/feedback';
 import { MoneyInput } from '../ui/money';
-import { Banner, Button, Field, Input, Loading, Screen, Segmented, Text } from '../ui/primitives';
+import { Banner, Button, Field, Input, LoadFailed, Loading, Screen, Segmented, Text } from '../ui/primitives';
 
 /**
  * Add a frecuente by hand, or edit one. Editing a detected frecuente saves
@@ -20,7 +20,7 @@ export default function FrequentEdit() {
   const params = useLocalSearchParams<{ id?: string; autoKey?: string; type?: string; name?: string; amount?: string; accountId?: string; categoryId?: string }>();
   const [prefs, save] = useFrequentPrefs(session.workspace.id);
   const existing = params.id ? prefs.custom.find((c) => c.id === params.id) ?? null : null;
-  const { data } = useData(async (s) => {
+  const { data, error: dataError, reload: reloadData } = useData(async (s) => {
     const snapshot = await s.services.finance.snapshot(s.ctx);
     return { accounts: snapshot.accounts.filter((a) => a.archivedAt === null && a.type !== 'BROKERAGE' && a.type !== 'INVESTMENT'), categories: snapshot.categories };
   });
@@ -31,7 +31,7 @@ export default function FrequentEdit() {
   const [categoryId, setCategory] = useState<string | null>(existing?.categoryId ?? params.categoryId ?? null);
   const [error, setError] = useState<string | null>(null);
 
-  if (!data) return <Screen back title="Frecuente"><Loading /></Screen>;
+  if (!data) return <Screen back title="Frecuente">{dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
   const accountId = pickedAccount ?? data.accounts.find((a) => a.includeInLiquidity)?.id ?? data.accounts[0]?.id ?? null;
   const account = data.accounts.find((a) => a.id === accountId);
   const editing = !!existing || !!params.autoKey;

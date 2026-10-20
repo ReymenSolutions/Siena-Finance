@@ -16,7 +16,7 @@ import { pickFile, toBase64 } from '../features/pick-file';
 import { hapticSuccess, Sheet, useToast } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
 import { Amount } from '../ui/money';
-import { Banner, Button, Card, Chip, ChipGroup, Divider, Field, Loading, Row, Screen, SectionTitle, Segmented, Text, Toggle } from '../ui/primitives';
+import { Banner, Button, Card, Chip, ChipGroup, Divider, Field, LoadFailed, Loading, Row, Screen, SectionTitle, Segmented, Text, Toggle } from '../ui/primitives';
 import { radius, space, usePalette } from '../ui/theme';
 
 const SHOWN = 300;
@@ -46,7 +46,7 @@ export default function ImportStatement() {
   const session = useReady();
   const toast = useToast();
   const p = usePalette();
-  const { data } = useData(async (s) => {
+  const { data, error: dataError, reload: reloadData } = useData(async (s) => {
     const snap = await s.services.finance.snapshot(s.ctx);
     return { accounts: snap.accounts.filter((a) => a.purpose === null && a.type !== 'BROKERAGE' && a.type !== 'INVESTMENT'), categories: snap.categories };
   });
@@ -64,7 +64,7 @@ export default function ImportStatement() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (!data) return <Screen back title="Importar estado de cuenta"><Loading /></Screen>;
+  if (!data) return <Screen back title="Importar estado de cuenta">{dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
   const account = data.accounts.find((a) => a.id === accountId) ?? null;
   const isCard = account?.type === 'CREDIT_CARD';
 

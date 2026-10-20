@@ -7,7 +7,7 @@ import type { FeedbackItem } from '../features/feedback';
 import { FEEDBACK_KIND_LABEL } from '../features/feedback';
 import { authCall } from '../features/shortcuts-relay';
 import { ConfirmSheet, Sheet, useToast } from '../ui/feedback';
-import { Banner, Button, Card, Divider, EmptyState, Loading, Row, Screen, Segmented, Text } from '../ui/primitives';
+import { Banner, Button, Card, Divider, EmptyState, LoadFailed, Loading, Row, Screen, Segmented, Text } from '../ui/primitives';
 import { radius, space, usePalette } from '../ui/theme';
 
 /**
@@ -18,14 +18,14 @@ export default function FeedbackInbox() {
   const p = usePalette();
   const toast = useToast();
   const [version, setVersion] = useState(0);
-  const { data, error } = useData(() => authCall<{ items: FeedbackItem[] }>('/feedback').then((r) => r.items), [version]);
+  const { data, error, reload: reloadData } = useData(() => authCall<{ items: FeedbackItem[] }>('/feedback').then((r) => r.items), [version]);
   const [filter, setFilter] = useState<'open' | 'all'>('open');
   const [image, setImage] = useState<{ id: string; uri: string | null } | null>(null);
   const [deleting, setDeleting] = useState<FeedbackItem | null>(null);
   const reload = () => setVersion((v) => v + 1);
 
   if (error) return <Screen back title="Comentarios"><Banner tone="negative">{errorMessage(error)}</Banner></Screen>;
-  if (!data) return <Screen back title="Comentarios"><Loading /></Screen>;
+  if (!data) return <Screen back title="Comentarios">{error ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
 
   const open = data.filter((f) => f.status !== 'DONE');
   const shown = filter === 'open' ? open : data;

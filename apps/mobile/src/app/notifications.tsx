@@ -7,7 +7,7 @@ import { useData, useReady } from '../data/session';
 import { NotificationRow, openNotification } from '../features/notifications';
 import { SavedFiltersBar, useSavedFilters } from '../features/saved-filters';
 import { ConfirmSheet, useToast } from '../ui/feedback';
-import { Button, Card, Chip, ChipGroup, Divider, EmptyState, Loading, Row, Screen, SectionTitle, Text } from '../ui/primitives';
+import { Button, Card, Chip, ChipGroup, Divider, EmptyState, LoadFailed, Loading, Row, Screen, SectionTitle, Text } from '../ui/primitives';
 
 type Kind = 'all' | 'budgets' | 'purchases' | 'payments' | 'security' | 'other';
 const KINDS: { value: Kind; label: string }[] = [
@@ -40,7 +40,7 @@ export default function NotificationsScreen() {
   const saved = useSavedFilters<NotificationsFilter>('notifications', session.workspace.id);
   const current: NotificationsFilter = { onlyUnread, kind };
   const activeSaved = saved.filters.find((f) => f.value.onlyUnread === onlyUnread && f.value.kind === kind) ?? null;
-  const { data } = useData(async (s) => {
+  const { data, error: dataError, reload: reloadData } = useData(async (s) => {
     const [all, unread] = await Promise.all([s.services.notifications.list(s.ctx), s.services.notifications.unreadCount(s.ctx)]);
     return { all, unread };
   });
@@ -67,7 +67,7 @@ export default function NotificationsScreen() {
     done(n === 1 ? '1 notificación eliminada' : `${n} notificaciones eliminadas`);
   };
 
-  if (!data) return <Screen back title="Notificaciones"><Loading /></Screen>;
+  if (!data) return <Screen back title="Notificaciones">{dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
   const readCount = data.all.length - data.unread;
   const right =
     data.all.length > 0 ? (

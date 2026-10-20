@@ -9,7 +9,7 @@ import { isPaired } from '../features/shortcuts-relay';
 import type { SyncResult, VersionMeta } from '../features/sync';
 import { disableSync, downloadVersion, hasSyncKey, remoteVault, setUpSync, syncNow, syncState, vaultHistory } from '../features/sync';
 import { ConfirmSheet, hapticSuccess, useToast } from '../ui/feedback';
-import { Banner, Button, Card, Field, Input, ListItem, Loading, Screen, SectionTitle, Text } from '../ui/primitives';
+import { Banner, Button, Card, Field, Input, ListItem, LoadFailed, Loading, Screen, SectionTitle, Text } from '../ui/primitives';
 
 /**
  * «Sincronización» (Alpha 0.5): the same data on your phone, iPad and web,
@@ -20,7 +20,7 @@ export default function SyncScreen() {
   const toast = useToast();
   const [version, setVersion] = useState(0);
   const shared = session.workspace.kind === 'SHARED';
-  const { data, error: loadError } = useData(async () => {
+  const { data, error: loadError, reload: reloadData } = useData(async () => {
     if (shared) return { paired: true, remote: null, hasKey: false, history: [] as VersionMeta[] };
     const paired = await isPaired();
     if (!paired) return { paired, remote: null, hasKey: false, history: [] as VersionMeta[] };
@@ -44,7 +44,7 @@ export default function SyncScreen() {
       </Screen>
     );
   }
-  if (!data) return <Screen back title="Sincronización"><Loading /></Screen>;
+  if (!data) return <Screen back title="Sincronización">{loadError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
 
   if (shared) {
     return (

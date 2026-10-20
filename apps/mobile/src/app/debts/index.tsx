@@ -9,7 +9,7 @@ import { today } from '../../features/lookups';
 import { initials } from '../../features/obligations';
 import { BarList, categoricalColors, DonutChart } from '../../ui/charts';
 import { Amount } from '../../ui/money';
-import { Button, Card, Divider, EmptyState, ListItem, Loading, ProgressBar, Screen, Segmented, SectionTitle, Text } from '../../ui/primitives';
+import { Button, Card, Divider, EmptyState, ListItem, LoadFailed, Loading, ProgressBar, Screen, SectionTitle, Segmented, Text } from '../../ui/primitives';
 import { space, usePalette } from '../../ui/theme';
 
 type Tab = 'owed' | 'owe' | 'summary';
@@ -56,7 +56,7 @@ export default function Debts() {
   const day = today();
   const params = useLocalSearchParams<{ tab?: string }>();
   const [tab, setTab] = useState<Tab>(params.tab === 'owe' ? 'owe' : params.tab === 'summary' ? 'summary' : 'owed');
-  const { data } = useData(async (s) => {
+  const { data, error: dataError, reload: reloadData } = useData(async (s) => {
     const snap = await s.services.finance.snapshot(s.ctx);
     return {
       receivables: summarizeReceivables(snap.accounts, snap.transactions, snap.fx, day),
@@ -82,7 +82,7 @@ export default function Debts() {
         onChange={setTab}
       />
       {!data ? (
-        <Loading />
+        dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />
       ) : tab === 'owed' ? (
         <Owed items={data.receivables} base={base} day={day} />
       ) : tab === 'owe' ? (

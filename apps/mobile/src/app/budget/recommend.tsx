@@ -10,7 +10,7 @@ import { today } from '../../features/lookups';
 import { DatePicker } from '../../features/pickers';
 import { hapticSuccess, useToast } from '../../ui/feedback';
 import { Amount } from '../../ui/money';
-import { Banner, Button, Card, Chip, ChipGroup, Divider, Input, Loading, Row, Screen, SectionTitle, Segmented, Text, Toggle } from '../../ui/primitives';
+import { Banner, Button, Card, Chip, ChipGroup, Divider, Input, LoadFailed, Loading, Row, Screen, SectionTitle, Segmented, Text, Toggle } from '../../ui/primitives';
 import { space, usePalette } from '../../ui/theme';
 
 const SAVINGS_PRESETS = [0, 5, 10, 15, 20];
@@ -33,7 +33,7 @@ export default function RecommendBudget() {
   const toast = useToast();
   const p = usePalette();
   const day = today();
-  const { data } = useData(async (s) => {
+  const { data, error: dataError, reload: reloadData } = useData(async (s) => {
     const [snapshot, settings] = await Promise.all([s.services.finance.snapshot(s.ctx), s.services.settings.getSettings(s.ctx)]);
     return { snapshot, plan: settings.budgetPlan ?? DEFAULT_BUDGET_PLAN };
   }, []);
@@ -49,7 +49,7 @@ export default function RecommendBudget() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (!data || !plan) return <Screen back title="Recomendar presupuesto"><Loading /></Screen>;
+  if (!data || !plan) return <Screen back title="Recomendar presupuesto">{dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
   const base = session.workspace.baseCurrency;
   const s = data.snapshot;
   const r = recommendBudget({ accounts: s.accounts, transactions: s.transactions, rules: s.rules, categories: s.categories, fx: s.fx, today: day, plan });

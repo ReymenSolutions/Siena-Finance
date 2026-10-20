@@ -160,7 +160,7 @@ describe('retención y limpieza', () => {
     expect(logs.query({ category: 'AUDIT' })).toHaveLength(2);
   });
 
-  it('configurable per category, but the audit trail has no automatic expiry', () => {
+  it('configurable per category, except the audit trail, which is fixed at a year (OPS-006)', () => {
     const { logs, set } = bare();
     seed(logs, set);
     logs.setRetention('SECURITY', 30);
@@ -168,7 +168,29 @@ describe('retención y limpieza', () => {
     expect(() => logs.setRetention('AUDIT', 30)).toThrow(/auditoría/);
     expect(() => logs.setRetention('API', 0)).toThrow();
     expect(logs.runMaintenance({ dryRun: false, trigger: 'MANUAL' }).deleted.SECURITY).toBe(1);
-    expect(logs.retention().AUDIT).toBeNull();
+    expect(logs.retention().AUDIT).toBe(365);
+  });
+
+  it('OPS-006: the automatic maintenance expires audit lines after a year, never held ones, and audits the expiry', () => {
+    const { logs, set } = bare('2025-09-01T00:00:00.000Z');
+    logs.record({ category: 'AUDIT', severity: 'INFO', event: 'audit.old', message: 'viejo' });
+    set('2025-11-01T00:00:00.000Z');
+    logs.record({ category: 'AUDIT', severity: 'INFO', event: 'audit.held', message: 'retenido' });
+    set('2026-02-01T00:00:00.000Z');
+    logs.record({ category: 'AUDIT', severity: 'INFO', event: 'audit.recent', message: 'reciente' });
+    logs.addHold({ category: 'AUDIT', from: '2025-10-31T00:00:00.000Z', to: '2025-11-02T00:00:00.000Z', reason: 'Caso legal 7' });
+    set('2026-09-30T00:00:00.000Z');
+    expect(logs.stats().auditExpiringSoon).toBe(1); // the old one is about to expire (held and recent ones are not)
+    set('2026-11-15T00:00:00.000Z');
+    const dry = logs.runMaintenance({ dryRun: true, trigger: 'MANUAL' });
+    expect(dry.deleted.AUDIT).toBe(1);
+    expect(logs.query({ category: 'AUDIT' }).some((r) => r.event === 'audit.old')).toBe(true);
+    const run = logs.runMaintenance({ dryRun: false, trigger: 'SCHEDULED' });
+    expect(run).toMatchObject({ result: 'OK', deleted: { AUDIT: 1 }, held: 1 });
+    const events = logs.query({ category: 'AUDIT' }).map((r) => r.event);
+    expect(events).not.toContain('audit.old');
+    expect(events).toEqual(expect.arrayContaining(['audit.held', 'audit.recent', 'audit.expired']));
+    expect(logs.runMaintenance({ dryRun: false, trigger: 'SCHEDULED' }).deleted.AUDIT).toBeUndefined();
   });
 
   it('a legal hold keeps what it covers, and releasing it lets the next run remove it', () => {
@@ -305,7 +327,7 @@ describe('el servidor: Request ID, errores, acceso y aislamiento', () => {
     }
     const stats = await t.call('GET', '/api/auth/v1/logs/stats', { cookie: admin });
     expect(stats.status).toBe(200);
-    expect(stats.body.retention).toMatchObject({ APPLICATION: 30, API: 30, AI_AGENT: 60, AUTOMATION: 60, SECURITY: 180, AUDIT: null });
+    expect(stats.body.retention).toMatchObject({ APPLICATION: 30, API: 30, AI_AGENT: 60, AUTOMATION: 60, SECURITY: 180, AUDIT: 365 });
     // The denied attempts are security lines, with a pseudonym and no account id.
     const denied = t.store.logs.query({ category: 'SECURITY' }).filter((r) => r.event === 'http.access_denied');
     expect(denied.length).toBeGreaterThan(0);
