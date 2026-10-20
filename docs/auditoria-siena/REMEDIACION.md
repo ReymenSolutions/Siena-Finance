@@ -17,7 +17,7 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 - **Vigente:** sí (`FIN-T04`/`FIN-T05`): lote de 0.00000001 acciones, reverse 1:1000 → cantidad 0 con costo 100 minor, que después consumía una compra/venta nueva.
 - **Política aplicada (sin inventar eventos):** (1) un split nuevo que dejaría un lote con costo y sin acciones **se rechaza** al registrarlo, con instrucción de registrar antes la venta de la fracción (cash-in-lieu) real del broker; no se crea ningún ingreso ni pérdida; (2) en historiales ya guardados, el costo de esos lotes se separa en `PositionState.residualCostMinor`: queda visible (aviso en la pantalla del activo), **no** se consume en ventas posteriores ni pasa a compras nuevas. `engine.ts`, `service.ts` (`insert`), `asset/[symbol].tsx`. El replay no lanza error con datos heredados (regla de AGENTS.md: no bloquear sync).
 - **Pruebas** (`audit-fin-splits.test.ts`, 3 nuevas): rechazo sin cambios en el historial; reverse sin residuo aceptado conservando costo; historial heredado: costo aparte (100), ganancia de la venta posterior 100 (no 0), costo base 0.
-- **Decisión pendiente (contable/producto):** si el costo residual debe reconocerse automáticamente como pérdida realizada (cash-in-lieu a 0), prorratearse o seguir esperando evidencia del broker. Hoy se conserva sin reconocer. Redondeos Fixed8 que no llegan a cero (p. ej. 3 acciones ÷ 7) mantienen el costo total y solo pierden resolución de cantidad < 1e-8.
+- **Decisión (dueño, 2026-10-20): se confirma la política mínima.** El costo de la fracción se reconoce como pérdida/ganancia **solo cuando se registra la venta real de la fracción (cash-in-lieu)** del broker, antes del split (o borrando el split, registrando la venta y volviéndolo a registrar si el historial ya lo tenía). Nunca se estima ni se reconoce solo. Prueba que lo fija: `audit-fin-splits.test.ts` («política elegida…»: costo 1.00 − cobro 0.40 → −0.60 realizado, sin residuo).
 
 ## AUTH-002 — persistencia personal sin clave en producción (corregido en código; despliegue por verificar)
 
@@ -126,17 +126,19 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 - **Prueba:** `apps/relay/test/watchdog-script.test.ts` (Docker simulado, df/date/stat reales): sin problemas manda latido y no avisa; respaldo viejo avisa una vez y avisa la recuperación; relay no sano + sin respaldos + disco lleno se reportan juntos.
 - **Pendiente (tuyo):** elegir dónde recibir los avisos y ejecutar el instalador en el VPS; probar parando el relay. **No se ejecutó en el VPS.**
 
-## OPS-006 — privacidad contradice la retención de auditoría (sin cerrar: decisión de política/jurídica)
+## OPS-006 — privacidad vs. retención de auditoría (corregido: la auditoría vence a los 365 días)
 
-- **Vigente:** sí. `privacy.tsx` promete «hasta un año»; la tabla `audit` se purga a 365 días pero la categoría AUDIT del timeline (`log_events`) no tiene vencimiento automático.
-- **No se cambió** ni el aviso ni la retención: hay que decidir con el responsable/jurídico entre (A) ajustar el aviso a la retención real, (B) hacer vencer AUDIT a 365 días (con legal holds y copia previa), (C) otra matriz por categoría. Hasta entonces, la purga manual (`audit-purge`) sigue siendo la única forma de cumplir el año.
+- **Decisión (dueño, 2026-10-20):** hacer cierto el aviso («hasta un año») en lugar de cambiarlo.
+- **Corrección:** `logs.ts`: la categoría AUDIT tiene retención fija de 365 días en el mantenimiento automático (no se acorta ni se alarga); respeta las retenciones legales (*legal holds*); cada expiración queda registrada como `audit.expired` (con quién la corrió). `stats()` expone `auditExpiringSoon` (líneas que vencen en 30 días) para exportarlas antes con `GET /logs/export` si se quiere copia. `docs/logging.md` actualizado; el aviso de privacidad ya decía «hasta un año».
+- **Pruebas** (`logs.test.ts`): retención fija de 365; expira lo viejo, no lo retenido ni lo reciente, registra `audit.expired`, es repetible y avisa lo próximo a vencer.
+- **Límite / efecto al desplegar:** la primera corrida del mantenimiento **borrará la auditoría de más de un año** que exista (en el VPS actual, probablemente poca o ninguna). Si necesitas conservar algo, exporta antes (`/logs/export`) o crea una retención legal. Los respaldos antiguos conservan lo que ya contenían. Esto no es asesoría jurídica.
 
 ## AI-002 — apagar un módulo no contenía su acción dentro del chat (corregido para escrituras; lecturas = decisión)
 
 - **Vigente:** sí. Chat ON + Monitoring OFF: `/chat/prepare` → 200 y `/chat/confirm` creaba la regla.
 - **Corrección:** `ChatActions` recibe qué módulos corren (`ChatActionModules`, derivado en `app.ts` de las mismas opciones que protegen las rutas directas). `prepare` **y** `decide` exigen el módulo de la acción (`CREATE_ALERT`/`CREATE_MONITORING_RULE`→monitoring, `CREATE_PROPOSAL`→portfolio, `SAVE_OPPORTUNITY`→scout, `UPDATE_THESIS`→thesis); si está apagado responde `503 agent_module_disabled`. Un preview creado antes de apagar se rechaza al aceptar (no escribe, queda pendiente) y, al reactivar el módulo, puede aceptarse.
 - **Prueba** (`agent-chat.test.ts`, fallaba antes con 200): 503 por HTTP, preview previo rechazado, reactivar conserva.
-- **Decisión pendiente (política):** ¿los flags de módulo solo ocultan endpoints o son kill-switch de todo el dominio? Las **lecturas** de Chat (ChatTools/ChatOrchestrator delegan a otros módulos) no se bloquearon: cambiaría qué responde el chat educativo/local. El chat educativo y las lecturas locales siguen disponibles.
+- **Decisión (dueño, 2026-10-20): los flags son un interruptor de apagado del dominio; también se bloquean las lecturas.** Hecho: `ChatTools` mapea cada herramienta de lectura a su módulo (portafolio, Research, tesis, Scout, alertas); apagado el módulo la herramienta responde «no disponible» sin gastar llamada de herramienta, y las analizar/explicar del chat que delegan en un orquestador apagado no se ejecutan. Prueba (`agent-chat.test.ts`, «AI-002 (reads)», falla sin el cambio). Antes de la decisión se había dejado así: ¿los flags de módulo solo ocultan endpoints o son kill-switch de todo el dominio? Las **lecturas** de Chat (ChatTools/ChatOrchestrator delegan a otros módulos) no se bloquearon: cambiaría qué responde el chat educativo/local. El chat educativo y las lecturas locales siguen disponibles.
 
 ## AI-003 — reevaluación de tesis no reunía confirmaciones múltiples (corregido)
 
@@ -222,7 +224,7 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 |---|---|---|
 | FIN-001 | Mitigado (no se tocó) | Mitigación existente; no es defecto demostrado de la UI. |
 | FIN-002 | Corregido | Marcado derivado «en conflicto»; resolución manual desde Inversiones. |
-| FIN-003 | Corregido (política mínima) | Reconocimiento contable del residuo: decisión pendiente. |
+| FIN-003 | Corregido (política confirmada) | La fracción se reconoce al registrar su venta (cash-in-lieu); no se estima. |
 | FIN-004 | Corregido | SQLite v27 / Postgres 0021; planes viejos sin cambio. |
 | FIN-005 | Corregido | Estado desde el libro. |
 | FIN-006 | Corregido | |
@@ -232,7 +234,7 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 | AUTH-004 | Parcial | Trazabilidad hecha; copy/MFA = decisión. |
 | DEP-001 | Resuelto con excepción vigilada | 3 de 5 corregidos; 2 sin versión parcheada, ignorados por ID y acotados a herramientas de build. |
 | AI-001 | Parcial | Contabilidad corregida; cuota mensual de Agent = decisión. |
-| AI-002 | Corregido (escrituras) | Lecturas del chat = decisión. |
+| AI-002 | Corregido | Escrituras y lecturas del chat respetan el interruptor de cada módulo. |
 | AI-003 | Corregido | |
 | AI-004 | Corregido | |
 | OPS-001 | **Abierto** (operador) | Restore externo y custodia de claves requieren VPS/operador. |
@@ -240,8 +242,8 @@ Línea base (2026-10-19, sobre `2a91915` = auditoría + `cc818b0`): `pnpm typech
 | OPS-003 | Herramienta entregada | Falta instalar en el VPS con tu destino de alertas y probar. |
 | OPS-004 | Corregido | |
 | OPS-005 | Corregido | |
-| OPS-006 | **Abierto** (política) | Privacidad vs. retención de auditoría. |
-| OPS-007 | Corregido (política: borrar) | Confirmar con el responsable. |
+| OPS-006 | Corregido | La auditoría vence a los 365 días (con holds y registro de expiración). |
+| OPS-007 | Corregido (política confirmada) | Se borra el feedback con la cuenta (decisión del dueño, 2026-10-20). |
 | OPS-008 | Corregido | |
 | UX-001 | Corregido en web | Lector real sin probar. |
 | UX-002 | Corregido | |

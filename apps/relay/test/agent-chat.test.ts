@@ -50,13 +50,23 @@ describe('global Investment Chat',()=>{
   expect([refused.status,refused.body.error]).toEqual([503,'agent_module_disabled']);
   expect(s.store.monitoring.rules('alice',s.cipher)).toEqual([]);
   // A preview made while the module was on is refused on accept after it is switched off, and nothing is written.
-  const on=new ChatActions(s.store,'alice',s.cipher,s.options.domain,s.clock),off=new ChatActions(s.store,'alice',s.cipher,s.options.domain,s.clock,{monitoring:false,portfolio:true,scout:true,thesis:true});
+  const on=new ChatActions(s.store,'alice',s.cipher,s.options.domain,s.clock),off=new ChatActions(s.store,'alice',s.cipher,s.options.domain,s.clock,{monitoring:false,portfolio:true,scout:true,thesis:true,research:true});
   const p=on.prepare(c.id,c.version,alert);
   expect(()=>off.prepare(c.id,c.version,alert)).toThrow(AgentModuleDisabledError);
   expect(()=>off.decide(p.id,p.previewHash,'ACCEPTED')).toThrow(AgentModuleDisabledError);
   expect(s.store.monitoring.rules('alice',s.cipher)).toEqual([]);
   expect(on.decide(p.id,p.previewHash,'ACCEPTED').status).toBe('ACCEPTED');
   expect(s.store.monitoring.rules('alice',s.cipher)).toHaveLength(1);
+ });
+ it('AI-002 (reads): with a module off, its chat tools answer «no disponible» and cost no tool call; other tools keep working',async()=>{
+  const s=await fixture(),off=new ChatTools(s.store,'alice',s.cipher,s.context,s.options.domain,s.clock,{monitoring:false,portfolio:false,scout:true,thesis:true,research:true});
+  const blocked=await off.run('getPortfolio');
+  expect(blocked).toMatchObject({name:'getPortfolio',state:'UNAVAILABLE',data:null});
+  expect(blocked.summary).toMatch(/no está habilitado/);
+  expect((await off.run('getMonitoringRules')).state).toBe('UNAVAILABLE');
+  expect(off.calls).toHaveLength(0);
+  const on=new ChatTools(s.store,'alice',s.cipher,s.context,s.options.domain,s.clock);
+  expect((await on.run('getPortfolio')).state).not.toBe('UNAVAILABLE');
  });
  it('changed context, expired and rejected actions do not write',async()=>{const s=await fixture(),c=s.agent.open(s.context);const make=()=>s.actions.prepare(c.id,c.version,{type:'CREATE_ALERT',direction:'PRICE_BELOW',threshold:180,currency:'USD',listing:'NASDAQ'});const rejected=make();expect(s.actions.decide(rejected.id,rejected.previewHash,'REJECTED').status).toBe('REJECTED');const expired=make();s.setAt('2026-10-08T12:16:00.000Z');expect(()=>s.actions.decide(expired.id,expired.previewHash,'ACCEPTED')).toThrow(/vencida/);s.setAt(AT);const changed=make();await s.agent.turn(c.id,c.version,'new-message','¿Qué es RSI?');expect(()=>s.actions.decide(changed.id,changed.previewHash,'ACCEPTED')).toThrow(/cambiaron/);expect(s.store.monitoring.rules('alice',s.cipher)).toEqual([]);});
  it('natural action request prepares a preview without automatic changes',async()=>{const s=await fixture(),c=s.agent.open(s.context);const out=await s.agent.turn(c.id,c.version,'alert','Crea una alerta si NBIS baja de 180');expect(out.pendingActions).toHaveLength(1);expect(out.messages.at(-1)?.response?.suggestedActions.some(a=>a.type==='PENDING_ACTION')).toBe(true);expect(s.store.monitoring.rules('alice',s.cipher)).toEqual([]);expect(s.actions.decide(out.pendingActions[0]!.id,out.pendingActions[0]!.previewHash,'ACCEPTED').status).toBe('ACCEPTED');});

@@ -12,8 +12,12 @@ import { PortfolioOrchestrator } from './portfolio-orchestrator';
 import { ThesisOrchestrator } from './thesis-orchestrator';
 import { MonitoringOrchestrator } from './monitoring-orchestrator';
 import { chatHash } from './chat-store';
+import type { ChatActionModules } from './chat-actions';
+import { ALL_CHAT_ACTION_MODULES } from './chat-actions';
 import { prepareChatActionSchema, pendingChatActionSchema } from './chat-action-schemas';
 
+/** AI-002: the module each read tool belongs to; with that module switched off the tool answers «no disponible». */
+const TOOL_MODULE:Partial<Record<typeof READ_TOOLS[number],keyof ChatActionModules>>={getPortfolio:'portfolio',getPosition:'portfolio',getPortfolioAllocation:'portfolio',getPortfolioRisk:'portfolio',getInvestmentProposals:'portfolio',getAssetResearch:'research',getMarketQuote:'research',getHistoricalPrices:'research',getTechnicalAnalysis:'research',getFundamentals:'research',getRecentResearch:'research',getInvestmentThesis:'thesis',getThesisHistory:'thesis',getOpportunity:'scout',getSavedOpportunities:'scout',getMonitoringEvents:'monitoring',getMonitoringRules:'monitoring'};
 export const toolOutputSchema=z.object({name:z.enum(READ_TOOLS),state:z.enum(['READY','PARTIAL','UNAVAILABLE','ERROR']),handle:z.string().nullable(),data:z.json().nullable(),evidence:z.array(chatEvidenceSchema).max(30),summary:z.string().max(500)}).strict();
 export type ToolResult=z.infer<typeof toolOutputSchema>;
 type Reference={kind:'asset'|'thesis'|'opportunity'|'event'|'portfolio';id:string;runId?:string};
@@ -27,7 +31,7 @@ export class ChatTools {
  private bytes=0;
  private readonly ledgerVersion:number;
  private portfolioValue:Promise<PortfolioReport>|null=null;
- constructor(private readonly store:RelayStore,private readonly owner:string,private readonly cipher:EvidenceCipher,readonly context:ConversationContext,private readonly options:ResearchOptions,private readonly now:()=>Date){
+ constructor(private readonly store:RelayStore,private readonly owner:string,private readonly cipher:EvidenceCipher,readonly context:ConversationContext,private readonly options:ResearchOptions,private readonly now:()=>Date,private readonly modules:ChatActionModules=ALL_CHAT_ACTION_MODULES){
   this.authorize();this.ledgerVersion=store.accountLedgerCursor(owner);
   const e=context.entry;
   if(e.assetId)this.issue({kind:'asset',id:e.assetId});if(e.thesisId)this.issue({kind:'thesis',id:e.thesisId});
@@ -50,6 +54,8 @@ export class ChatTools {
  }
  private async perform(name:typeof READ_TOOLS[number],raw:unknown={},signal?:AbortSignal):Promise<ToolResult>{
   const input=toolInputSchema.parse(raw);this.authorize();if(signal?.aborted)throw new DomainError('CONFLICT','Turno cancelado');
+  const needed=TOOL_MODULE[name];
+  if(needed&&!this.modules[needed])return toolOutputSchema.parse({name,state:'UNAVAILABLE',handle:null,data:null,evidence:[],summary:'Este análisis no está habilitado en este servidor.'});
   const key=chatHash({name,input});if(this.cache.has(key))return this.cache.get(key)!;
   if(this.calls.length>=CHAT_LIMITS.maxToolCalls)throw new DomainError('VALIDATION_FAILED','Límite de tools');
   // Claim before await so parallel requests share the same total limit.

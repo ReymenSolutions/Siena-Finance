@@ -21,11 +21,14 @@ export const CATEGORY_LABELS: Readonly<Record<LogCategory, string>> = {
   AUDIT: 'Auditoría',
 };
 
-/** Days to keep each category; null = never deleted by the automatic maintenance (audit: only an authorized purge). */
+/** Days to keep each category; null = never deleted by the automatic maintenance. */
 export type Retention = Readonly<Record<LogCategory, number | null>>;
-export const DEFAULT_RETENTION: Retention = { APPLICATION: 30, API: 30, AI_AGENT: 60, AUTOMATION: 60, SECURITY: 180, AUDIT: null };
-/** The audit trail is only purged on purpose and never younger than this. */
+/**
+ * OPS-006: the audit trail expires after a year, as the privacy notice says (legal holds keep what must be kept, and
+ * `GET /logs/export` is how an administrator keeps a copy first). It is fixed: it cannot be shortened or lengthened.
+ */
 export const AUDIT_MIN_PURGE_DAYS = 365;
+export const DEFAULT_RETENTION: Retention = { APPLICATION: 30, API: 30, AI_AGENT: 60, AUTOMATION: 60, SECURITY: 180, AUDIT: AUDIT_MIN_PURGE_DAYS };
 
 const SEVERITY_RANK: Record<LogSeverity, number> = { DEBUG: 0, INFO: 1, WARN: 2, ERROR: 3, FATAL: 4 };
 const PROTECTED: readonly LogCategory[] = ['SECURITY', 'AUDIT'];
@@ -388,6 +391,8 @@ export class LogStore {
     holds: { id: number; category: LogCategory | null; from: string; to: string; reason: string }[];
     lastRun: ReturnType<LogStore['runs']>[number] | null;
     nextRunAt: string | null;
+    /** Audit lines that will expire within 30 days and are not held: export them first if you want a copy. */
+    auditExpiringSoon: number;
   } {
     const day = new Date(this.now().getTime() - 86_400_000).toISOString();
     const retention = this.retention();
@@ -406,7 +411,9 @@ export class LogStore {
       databaseBytes = null;
     }
     const holds = (this.db.prepare('SELECT id, category, from_ts, to_ts, reason FROM log_holds WHERE released_at IS NULL ORDER BY id').all() as { id: number; category: LogCategory | null; from_ts: string; to_ts: string; reason: string }[]).map((h) => ({ id: Number(h.id), category: h.category, from: h.from_ts, to: h.to_ts, reason: h.reason }));
-    return { total: categories.reduce((s, c) => s + c.count, 0), waiting: this.pending.length, databaseBytes, categories, retention, holds, lastRun: this.runs(1)[0] ?? null, nextRunAt: this.setting('logs.next_run') };
+    const soonCutoff = new Date(this.now().getTime() - (AUDIT_MIN_PURGE_DAYS - 30) * 86_400_000).toISOString();
+    const auditExpiringSoon = Number((this.db.prepare(`SELECT count(*) AS n FROM log_events WHERE category = 'AUDIT' AND ts < ? AND ${this.heldSql}`).get(soonCutoff) as { n: number }).n);
+    return { auditExpiringSoon, total: categories.reduce((s, c) => s + c.count, 0), waiting: this.pending.length, databaseBytes, categories, retention, holds, lastRun: this.runs(1)[0] ?? null, nextRunAt: this.setting('logs.next_run') };
   }
 
   runs(limit = 20): { id: number; startedAt: string; finishedAt: string | null; trigger: string; dryRun: boolean; result: string; deleted: Record<string, number>; error: string | null }[] {
@@ -432,7 +439,7 @@ export class LogStore {
     } catch {
       saved = {};
     }
-    const out: Record<LogCategory, number | null> = { ...DEFAULT_RETENTION };
+    const out: Record<LogCategory, number | null> = { ...DEFAULT_RETENTION }; // AUDIT stays at its fixed year
     for (const c of LOG_CATEGORIES) {
       const v = saved[c];
       if (c !== 'AUDIT' && typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 3650) out[c] = v;
@@ -442,7 +449,7 @@ export class LogStore {
 
   /** The audit trail has no automatic expiry: only the other categories can be changed. */
   setRetention(category: LogCategory, days: number): void {
-    if (category === 'AUDIT') throw new Error('La auditoría no tiene vencimiento automático');
+    if (category === 'AUDIT') throw new Error('La auditoría vence a los 365 días y no se cambia; para conservar un periodo usa una retención legal');
     if (!Number.isInteger(days) || days < 1 || days > 3650) throw new Error('Los días deben estar entre 1 y 3650');
     this.putSetting('logs.retention', JSON.stringify({ ...this.retention(), [category]: days }));
   }
@@ -544,6 +551,10 @@ export class LogStore {
           if (n < BATCH) break;
         }
         if (total > 0) deleted[category] = total;
+      }
+      if (!options.dryRun && (deleted.AUDIT ?? 0) > 0) {
+        // The expiry of audit lines is itself audited (who ran it: the scheduler or an administrator).
+        this.record({ category: 'AUDIT', severity: 'WARN', event: 'audit.expired', message: `Venció la auditoría de más de ${AUDIT_MIN_PURGE_DAYS} días: ${deleted.AUDIT} registros`, context: { deleted: deleted.AUDIT, trigger: options.trigger, actor: options.actorRef ?? null } });
       }
       if (!options.dryRun) {
         try {
