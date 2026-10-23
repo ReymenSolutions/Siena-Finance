@@ -62,3 +62,5 @@ Si dos dispositivos venden offline más acciones de las que hay, `Inversiones` m
 
 ## Autocompletado de tickers
 `features/ticker-suggestions.tsx` (`TickerSuggestions`): lista visible bajo el campo de ticker en Comprar acción y en Acciones a monitorear. Muestra tus activos primero, luego el buscador de mercado, y siempre un renglón de estado (buscando / N coincidencias / sin resultados / error / sin servidor). No la reemplaces por un `Select` cerrado: el usuario debe ver lo encontrado mientras escribe. En e2e, usa `getByLabel('Ticker', { exact: true })` (la tarjeta de sugerencias también lleva «tickers» en su etiqueta).
+
+En `trade-form.tsx` el selector «Mis activos» cambia su texto de apoyo (`ownedHint`) cuando el ticker escrito no está en el portafolio: «Este activo aún no está en tu portafolio» (compra) o «No tienes este activo en tu portafolio» (venta).

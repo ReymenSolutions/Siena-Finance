@@ -65,6 +65,15 @@ export function TradeForm({ side, initial }: { side: 'BUY' | 'SELL'; initial: Re
     .filter(Boolean)
     .slice(0, 6);
   const suggestions = side === 'SELL' ? heldAssets : [...new Map([...favorites, ...recent].map((a) => [a!.id, a!])).values()];
+  // What the «Mis activos» list says while the typed ticker is not one of the person's assets.
+  const typedTicker = symbol.trim().toUpperCase();
+  const ownedHint = !typedTicker
+    ? 'Elegir de mis activos…'
+    : side === 'SELL'
+      ? (heldAssets.some((a) => a!.symbol === typedTicker) ? 'Elegir de mis activos…' : 'No tienes este activo en tu portafolio')
+      : asset
+        ? 'Elegir de mis activos…'
+        : 'Este activo aún no está en tu portafolio';
   // Under the ticker field: the person's own assets that fit what is typed, then the market's matches (no repeats).
   const typed = symbol.trim().toUpperCase();
   const tickerOptions: TickerOption[] = (() => {
@@ -175,7 +184,7 @@ export function TradeForm({ side, initial }: { side: 'BUY' | 'SELL'; initial: Re
         <Input value={symbol} onChangeText={(t) => (setSymbol(t.toUpperCase()), setAssetName(null))} autoFocus={!symbol} autoCapitalize="characters" autoCorrect={false} placeholder="NBIS" accessibilityLabel="Ticker" />
       </Field>
       {suggestions.length > 0 ? (
-        <Select label="Mis activos" placeholder="Elegir de mis activos…" value={suggestions.some((a) => a!.symbol === symbol) ? symbol : null} onChange={(v) => v && setSymbol(v)} options={suggestions.map((a) => ({ id: a!.symbol, label: `${a!.isFavorite ? '★ ' : ''}${a!.symbol}`, subtitle: a!.name }))} />
+        <Select label="Mis activos" placeholder={ownedHint} value={suggestions.some((a) => a!.symbol === symbol) ? symbol : null} onChange={(v) => v && setSymbol(v)} options={suggestions.map((a) => ({ id: a!.symbol, label: `${a!.isFavorite ? '★ ' : ''}${a!.symbol}`, subtitle: a!.name }))} />
       ) : null}
       {side === 'BUY' && symbol.trim() && !asset && !assetName ? (
         <TickerSuggestions
