@@ -13,7 +13,7 @@ export default async function ({ page, shot, base }) {
   await go('/accounts/new?type=BROKERAGE');
   await page.getByPlaceholder('Interactive Brokers').fill('GBM');
   await page.getByLabel('Monto').first().fill('2000');
-  await click('Guardar', { exact: true });
+  await click('Guardar', { exact: true, wait: 3000 }); // the local copy is saved a moment after; do not reload before
 
   // Not connected yet: Inversiones invites to connect.
   await go('/server');
@@ -26,10 +26,17 @@ export default async function ({ page, shot, base }) {
 
   // Buy form: search by name, use the market price.
   await go('/investment/buy');
-  await page.getByLabel('Ticker').fill('meta');
+  await page.getByLabel('Ticker', { exact: true }).fill('meta');
   await page.waitForTimeout(1500);
+  // The list shows by itself while typing, says how many it found, and says when nothing matched.
+  if (!(await body()).includes('Toca una para elegirla')) throw new Error(`no mostró las coincidencias debajo del ticker: ${(await body()).slice(0, 500)}`);
   await shot('m2-search');
-  await page.getByRole('button', { name: /META · Meta Platforms/ }).first().click();
+  await page.getByLabel('Ticker', { exact: true }).fill('zzzq');
+  await page.waitForTimeout(1500);
+  if (!(await body()).includes('Sin resultados para «ZZZQ»')) throw new Error('no avisó que no hubo resultados');
+  await page.getByLabel('Ticker', { exact: true }).fill('meta');
+  await page.waitForTimeout(1500);
+  await page.getByRole('button', { name: /Elegir META, Meta Platforms/ }).first().click();
   await page.waitForTimeout(1500);
   if (!(await body()).includes('Precio de mercado: $777.29 USD')) throw new Error('no mostró el precio de mercado');
   await click('Usar', { exact: true, wait: 400 });
@@ -45,7 +52,7 @@ export default async function ({ page, shot, base }) {
   if (!t.includes('Precios de mercado') || !t.includes('Meta Platforms Inc')) throw new Error(`inversiones sin precios de mercado: ${t.slice(0, 400)}`);
   await shot('m4-investments');
   await go('/asset/META');
-  if (!(await body()).includes('mercado,')) throw new Error('el activo no indica que el precio viene del mercado');
+  if (!(await body()).includes('· mercado')) throw new Error('el activo no indica que el precio viene del mercado');
   await go('/settings');
   t = await body();
   if (!t.includes('1 USD = 18.4213 MXN') || !t.includes('Automático')) throw new Error('no guardó el tipo de cambio automático');

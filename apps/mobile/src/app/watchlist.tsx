@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { useData, useReady } from '../data/session';
 import { checkWatchlist, watchPrices } from '../features/watchlist';
 import { useTickerLookup } from '../features/market';
+import { TickerSuggestions } from '../features/ticker-suggestions';
 import { HowToChoose } from '../features/stock-study';
 import { Banner, Button, Card, EmptyState, Field, Input, Loading, Row, Screen, Text } from '../ui/primitives';
 import { space } from '../ui/theme';
@@ -50,9 +51,16 @@ export default function Watchlist() {
         <Field label="Agregar una acción" hint={lookup.paired === false ? 'Conecta tu servidor Siena para ver precios y recibir avisos.' : undefined}>
           <Input value={symbol} onChangeText={(t) => setSymbol(t.toUpperCase().replace(/[^A-Z0-9.\-^=]/g, ''))} placeholder="NVDA, VST, WALMEX.MX" autoCapitalize="characters" accessibilityLabel="Símbolo de la acción" />
         </Field>
-        {lookup.matches.slice(0, 4).map((m) => (
-          <Button key={m.symbol} kind="ghost" label={`${m.symbol} · ${m.name ?? ''}`} onPress={() => open(m.symbol)} />
-        ))}
+        {symbol.length > 0 ? (
+          <TickerSuggestions
+            query={symbol}
+            options={lookup.matches.map((m) => ({ symbol: m.symbol, name: m.name ?? m.symbol, detail: [m.exchange, m.type].filter(Boolean).join(' · ') || null, mine: false, match: m }))}
+            searching={lookup.searching}
+            failed={lookup.searchFailed}
+            paired={lookup.paired}
+            onPick={(o) => open(o.symbol)}
+          />
+        ) : null}
         {symbol.length > 0 ? <Button label={`Abrir ${symbol}`} onPress={() => open(symbol)} /> : null}
       </Card>
       {items.length === 0 ? <EmptyState title="Tu lista está vacía." message="Busca una acción arriba para ver su gráfica, su lectura guiada y fijar tus precios de compra y venta." /> : null}

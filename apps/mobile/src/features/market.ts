@@ -167,7 +167,8 @@ export function useMarketRefresh() {
  */
 export function useTickerLookup(symbol: string, { search }: { search: boolean }) {
   const [paired, setPaired] = useState<boolean | null>(null);
-  const [matches, setMatches] = useState<SymbolMatch[]>([]);
+  // The answer remembers which text it is for, so «searching» is simply «no answer for what is typed now».
+  const [found, setFound] = useState<{ query: string; matches: SymbolMatch[]; failed: boolean } | null>(null);
   const [quote, setQuote] = useState<MarketQuote | null>(null);
   useEffect(() => {
     void isPaired().then(setPaired);
@@ -180,8 +181,8 @@ export function useTickerLookup(symbol: string, { search }: { search: boolean })
       if (search) {
         void serverMarket
           .searchSymbol(s)
-          .then((r) => !cancelled && setMatches(r.slice(0, 6)))
-          .catch(() => !cancelled && setMatches([]));
+          .then((r) => !cancelled && setFound({ query: s, matches: r.slice(0, 8), failed: false }))
+          .catch(() => !cancelled && setFound({ query: s, matches: [], failed: true }));
       }
       if (/^[A-Z0-9.\-^=]{1,15}$/.test(s)) {
         void serverMarket
@@ -189,12 +190,21 @@ export function useTickerLookup(symbol: string, { search }: { search: boolean })
           .then((r) => !cancelled && setQuote(r[0] ?? null))
           .catch(() => !cancelled && setQuote(null));
       }
-    }, 450);
+    }, 300);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
   }, [symbol, paired, search]);
   const s = symbol.trim().toUpperCase();
-  return { paired, matches: s ? matches : [], quote: quote && quote.symbol === s ? quote : null };
+  const answered = !!found && found.query === s;
+  return {
+    paired,
+    matches: s && answered ? found.matches : [],
+    /** True while the text typed has no answer yet (the list shows «Buscando…»). */
+    searching: search && !!paired && !!s && !answered,
+    /** The search for the typed text failed (offline, server): the list says so instead of staying silent. */
+    searchFailed: answered && found.failed,
+    quote: quote && quote.symbol === s ? quote : null,
+  };
 }

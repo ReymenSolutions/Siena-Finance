@@ -4,6 +4,11 @@ Cada cambio de producto, servidor o despliegue se anota aquí (más reciente pri
 
 Despliegue (siempre): `cd /opt/siena && ./deploy/siena/update.sh`, y cerrar y volver a abrir la PWA en el iPhone.
 
+## 2026-10-23
+
+### Comprar acción: autocompletado visible del ticker
+- Al escribir un ticker en **Comprar acción** (y al agregar a «Acciones a monitorear») aparece debajo del campo, sin tocar nada, una lista con lo que encontró: primero tus propios activos que encajan («En tus activos») y luego las coincidencias del mercado (símbolo, empresa, bolsa y tipo). Un renglón dice qué pasa: «Buscando…», «N coincidencias para «TE». Toca una para elegirla», «Sin resultados para «TE». Revisa el ticker o prueba con el nombre de la empresa», «No se pudo buscar ahora…» o, sin servidor de precios, cómo conectarlo. Antes era una lista cerrada («Coincidencias») que solo aparecía a veces. Búsqueda con 300 ms de espera (antes 450) y hasta 8 resultados. Componente: `features/ticker-suggestions.tsx`; estado de búsqueda en `useTickerLookup` (`searching`, `searchFailed`). Probado en la PWA con el servidor de pruebas: `e2e/alpha-04.mjs` (lista, sin resultados, elegir) y `e2e/watchlist.mjs`; se corrigieron además en esos flujos un guardado que no esperaba y un texto desactualizado. Sin migraciones. No probado en iPhone real.
+
 ## 2026-10-19
 
 ### Remediación de la auditoría (`docs/auditoria-siena/`, ver `REMEDIACION.md`)

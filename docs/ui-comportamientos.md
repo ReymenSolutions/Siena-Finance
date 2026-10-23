@@ -59,3 +59,6 @@ Categorías muestra la tarjeta «Categorías repetidas» solo si hay copias sin 
 
 ## Inversiones: ventas en conflicto (FIN-002)
 Si dos dispositivos venden offline más acciones de las que hay, `Inversiones` muestra «N venta(s) en conflicto». Esa venta no cuenta en la posición ni en el efectivo del broker hasta que la elimines (si es la misma repetida) o corrijas su cantidad (toca la fila). Se decide por el orden canónico de las operaciones (`packages/domain/src/investments/conflicts.ts`); nada se borra solo.
+
+## Autocompletado de tickers
+`features/ticker-suggestions.tsx` (`TickerSuggestions`): lista visible bajo el campo de ticker en Comprar acción y en Acciones a monitorear. Muestra tus activos primero, luego el buscador de mercado, y siempre un renglón de estado (buscando / N coincidencias / sin resultados / error / sin servidor). No la reemplaces por un `Select` cerrado: el usuario debe ver lo encontrado mientras escribe. En e2e, usa `getByLabel('Ticker', { exact: true })` (la tarjeta de sugerencias también lleva «tickers» en su etiqueta).
