@@ -6,6 +6,9 @@ Despliegue (siempre): `cd /opt/siena && ./deploy/siena/update.sh`, y cerrar y vo
 
 ## 2026-10-23
 
+### Mismo contorno de enfoque en todos los campos y botones (web/PWA)
+Los campos y botones mostraban contornos distintos al enfocarse (blanco, azul del navegador, borde blanco del campo de monto). Ahora hay **uno solo**: 2 px del color de acento del tema (`accentInk`, verde lima), definido en `public/index.html` (`:focus-visible`, inputs y textareas) y alimentado por la variable `--siena-focus` que fija `Gate` en `src/app/_layout.tsx` según el tema claro/oscuro; el campo de monto (`MoneyInput`) usa el mismo color. Prueba: `e2e/focus-outline.mjs` (campos de texto con el mismo contorno, sin el del navegador). Solo web: en iOS/Android nativo no hay contorno de enfoque. La página de inicio de sesión (`deploy/siena/login`) no se tocó. Sin migraciones.
+
 ### Comprar acción: autocompletado visible del ticker
 - Al escribir un ticker en **Comprar acción** (y al agregar a «Acciones a monitorear») aparece debajo del campo, sin tocar nada, una lista con lo que encontró: primero tus propios activos que encajan («En tus activos») y luego las coincidencias del mercado (símbolo, empresa, bolsa y tipo). Un renglón dice qué pasa: «Buscando…», «N coincidencias para «TE». Toca una para elegirla», «Sin resultados para «TE». Revisa el ticker o prueba con el nombre de la empresa», «No se pudo buscar ahora…» o, sin servidor de precios, cómo conectarlo. Antes era una lista cerrada («Coincidencias») que solo aparecía a veces. Búsqueda con 300 ms de espera (antes 450) y hasta 8 resultados. Componente: `features/ticker-suggestions.tsx`; estado de búsqueda en `useTickerLookup` (`searching`, `searchFailed`). Probado en la PWA con el servidor de pruebas: `e2e/alpha-04.mjs` (lista, sin resultados, elegir) y `e2e/watchlist.mjs`; se corrigieron además en esos flujos un guardado que no esperaba y un texto desactualizado. Sin migraciones. No probado en iPhone real.
 

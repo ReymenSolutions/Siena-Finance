@@ -112,7 +112,7 @@ export function MoneyInput({
         minHeight: 72,
         borderRadius: radius.md,
         borderWidth: webFocus ? 2 : 1,
-        borderColor: webFocus ? p.text : p.border,
+        borderColor: webFocus ? p.accentInk : p.border,
         backgroundColor: p.surface,
         paddingHorizontal: webFocus ? space.md - 1 : space.md,
         flexDirection: 'row',

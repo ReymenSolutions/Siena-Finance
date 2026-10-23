@@ -30,6 +30,17 @@
           background-color: #0b0d0e;
         }
       }
+      /* One focus outline for every field and button (instead of the browser's white or blue one); the app sets
+         --siena-focus from its palette, so it follows the light/dark theme. */
+      :focus {
+        outline: none;
+      }
+      :focus-visible,
+      input:focus,
+      textarea:focus {
+        outline: 2px solid var(--siena-focus, #afff2f);
+        outline-offset: 2px;
+      }
       #root {
         display: flex;
         height: 100%;
