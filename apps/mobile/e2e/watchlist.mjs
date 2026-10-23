@@ -25,7 +25,8 @@ export default async function ({ page, shot, base }) {
   await page.goto(`${base}/stock/VST`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(800);
   await page.getByLabel('País', { exact: true }).fill('EE. UU.');
-  await click('Mediana');
+  await page.getByLabel(/^Capitalización:/).first().click(); await page.waitForTimeout(500);
+  await page.getByRole('radio', { name: /Mediana/ }).first().click(); await page.waitForTimeout(700);
   await click('Guardar estudio');
   await page.waitForTimeout(800);
   await shot('02b-estudio');

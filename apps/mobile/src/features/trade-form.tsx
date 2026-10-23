@@ -14,6 +14,8 @@ import { Banner, Button, Card, Chip, Field, Input, LoadFailed, Loading, Row, Scr
 import { space } from '../ui/theme';
 import { today } from './lookups';
 import { useTickerLookup } from './market';
+import type { TickerOption } from './ticker-suggestions';
+import { TickerSuggestions } from './ticker-suggestions';
 import { AccountPicker, DatePicker } from './pickers';
 
 /**
@@ -63,6 +65,20 @@ export function TradeForm({ side, initial }: { side: 'BUY' | 'SELL'; initial: Re
     .filter(Boolean)
     .slice(0, 6);
   const suggestions = side === 'SELL' ? heldAssets : [...new Map([...favorites, ...recent].map((a) => [a!.id, a!])).values()];
+  // Under the ticker field: the person's own assets that fit what is typed, then the market's matches (no repeats).
+  const typed = symbol.trim().toUpperCase();
+  const tickerOptions: TickerOption[] = (() => {
+    if (!typed) return [];
+    const mine = data.assets
+      .filter((a) => a.deletedAt === null && a.symbol !== typed && (a.symbol.startsWith(typed) || a.name.toUpperCase().includes(typed)))
+      .slice(0, 3)
+      .map((a) => ({ symbol: a.symbol, name: a.name, detail: null, mine: true, match: null }));
+    const seen = new Set(mine.map((o) => o.symbol));
+    const market = lookup.matches
+      .filter((m) => !seen.has(m.symbol) && !(m.symbol === typed && assetName))
+      .map((m) => ({ symbol: m.symbol, name: m.name, detail: [m.exchange, m.type].filter(Boolean).join(' · ') || null, mine: false, match: m }));
+    return [...mine, ...market];
+  })();
 
   let gross: bigint | null = null;
   let qty: bigint | null = null;
@@ -161,23 +177,19 @@ export function TradeForm({ side, initial }: { side: 'BUY' | 'SELL'; initial: Re
       {suggestions.length > 0 ? (
         <Select label="Mis activos" placeholder="Elegir de mis activos…" value={suggestions.some((a) => a!.symbol === symbol) ? symbol : null} onChange={(v) => v && setSymbol(v)} options={suggestions.map((a) => ({ id: a!.symbol, label: `${a!.isFavorite ? '★ ' : ''}${a!.symbol}`, subtitle: a!.name }))} />
       ) : null}
-      {side === 'BUY' && symbol && !asset && lookup.matches.length > 0 ? (
-        <View style={{ gap: 4 }}>
-          <Text variant="caption" tone="muted">Coincidencias</Text>
-          <Select
-            label="Coincidencias"
-            placeholder="Elegir una coincidencia…"
-            value={null}
-            onChange={(v) => {
-              const m = lookup.matches.find((x) => x.symbol === v);
-              if (!m) return;
-              setSymbol(m.symbol);
-              setAssetName(m.name);
-              if (m.type && /ETF|ETP/i.test(m.type)) setAssetType('ETF');
-            }}
-            options={lookup.matches.filter((m) => m.symbol !== symbol.trim().toUpperCase() || !assetName).map((m) => ({ id: m.symbol, label: m.symbol, subtitle: m.name }))}
-          />
-        </View>
+      {side === 'BUY' && symbol.trim() && !asset && !assetName ? (
+        <TickerSuggestions
+          query={symbol.trim().toUpperCase()}
+          options={tickerOptions}
+          searching={lookup.searching}
+          failed={lookup.searchFailed}
+          paired={lookup.paired}
+          onPick={(o) => {
+            setSymbol(o.symbol);
+            setAssetName(o.name);
+            if (o.match?.type && /ETF|ETP/i.test(o.match.type)) setAssetType('ETF');
+          }}
+        />
       ) : null}
       {assetName && !asset ? <Text variant="caption" tone="muted">{assetName}</Text> : null}
       {lookup.quote && lookup.quote.currency === currency ? (

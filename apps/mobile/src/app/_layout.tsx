@@ -3,6 +3,7 @@ import "../polyfills";
 import { Redirect, router, usePathname } from "expo-router";
 import { Stack } from "expo-router/js-stack";
 import { StatusBar } from "expo-status-bar";
+import { useEffect } from "react";
 import { Platform, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { SessionProvider, useSession } from "../data/session";
@@ -36,6 +37,10 @@ function Gate() {
   const session = useSession();
   const p = usePalette();
   const path = usePathname();
+  // The one outline color of fields and buttons on the web (see public/index.html).
+  useEffect(() => {
+    if (Platform.OS === "web") document.documentElement.style.setProperty("--siena-focus", p.accentInk);
+  }, [p.accentInk]);
   if (session.status === "loading") {
     return <SienaLoader />;
   }
