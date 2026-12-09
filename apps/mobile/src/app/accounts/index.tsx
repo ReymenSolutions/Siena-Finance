@@ -12,6 +12,9 @@ import { Button, Card, Divider, EmptyState, ListItem, LoadFailed, Loading, Row, 
 
 const ORDER: NetWorthGroup[] = ['LIQUIDITY', 'SAVINGS', 'INVESTMENTS', 'RECEIVABLES', 'OTHER', 'DEBT'];
 
+/** A person who paid everything back (or a loan paid off) stays in «Deudas → Saldados», not in the account list. */
+const isSettled = (v: AccountValuation) => (v.account.purpose === 'RECEIVABLE' || v.account.purpose === 'LOAN') && v.totalMinor === 0n;
+
 const PURPOSE_LABEL = { RECEIVABLE: 'Me debe', LOAN: 'Deuda', GOAL: 'Meta' } as const;
 
 type View_ = 'type' | 'currency';
@@ -47,7 +50,7 @@ export default function Accounts() {
   };
   if (!data) return <Screen back title="Cuentas">{dataError ? <LoadFailed onRetry={reloadData} /> : <Loading />}</Screen>;
   const base = data.baseCurrency;
-  const all: (AccountValuation & { group: NetWorthGroup })[] = [...data.netWorth.accounts, ...data.netWorth.unconverted.map((v) => ({ ...v, group: groupFor(v) }))];
+  const all: (AccountValuation & { group: NetWorthGroup })[] = [...data.netWorth.accounts, ...data.netWorth.unconverted.map((v) => ({ ...v, group: groupFor(v) }))].filter((v) => !isSettled(v));
   const currencies = [...new Set(all.map((v) => v.account.currency))].sort((a, b) => (a === base ? -1 : b === base ? 1 : a.localeCompare(b)));
   const multi = currencies.length > 1;
   const byCurrency = multi && view === 'currency';
@@ -123,7 +126,7 @@ export default function Accounts() {
           })
         : null}
       {byCurrency ? null : ORDER.map((group) => {
-        const rows = data.netWorth.accounts.filter((a) => a.group === group);
+        const rows = data.netWorth.accounts.filter((a) => a.group === group && !isSettled(a));
         if (rows.length === 0) return null;
         return (
           <View key={group} style={{ gap: 8 }}>

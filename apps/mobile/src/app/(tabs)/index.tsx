@@ -339,12 +339,12 @@ export default function Home() {
                 />
               </>
             ) : null}
-            {data.receivables.length > 0 ? (
+            {data.receivables.some((r) => !r.settled) ? (
               <>
                 <Divider />
                 <ListItem
                   title="Me deben"
-                  subtitle={`${data.receivables.length} ${data.receivables.length === 1 ? 'persona' : 'personas'}${data.receivables.some((r) => r.overdue) ? ' · con fecha vencida' : ''}`}
+                  subtitle={`${data.receivables.filter((r) => !r.settled).length} ${data.receivables.filter((r) => !r.settled).length === 1 ? 'persona' : 'personas'}${data.receivables.some((r) => r.overdue) ? ' · con fecha vencida' : ''}`}
                   onPress={() => router.push('/debts')}
                   right={<Amount minor={data.receivables.reduce((sum, r) => sum + (r.baseOwedMinor ?? 0n), 0n)} currency={base} variant="label" tone="positive" />}
                 />
