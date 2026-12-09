@@ -126,4 +126,19 @@ describe('Calendario', () => {
     expect(again.filter((ev) => ev.kind === 'LOAN_PAYMENT')).toHaveLength(0);
     expect(again.filter((ev) => ev.title === 'Pago auto')).toHaveLength(1);
   });
+
+  it('a linked account that was archived since does not block switching another one', async () => {
+    const e = await env();
+    const s = e.services;
+    const nu = await s.accounts.createAccount(e.ctx, { name: 'Nu', type: 'SAVINGS', currency: 'MXN' });
+    const open = await s.accounts.createAccount(e.ctx, { name: 'OpenBank', type: 'SAVINGS', currency: 'MXN' });
+    const fund = await s.accounts.createAccount(e.ctx, { name: 'Fondo', type: 'SAVINGS', currency: 'MXN', purpose: 'GOAL', target: '1000' });
+    await s.accounts.updateAccount(e.ctx, fund.id, { goalAccountIds: [nu.id] });
+    await s.accounts.setArchived(e.ctx, nu.id, true);
+    const updated = await s.accounts.updateAccount(e.ctx, fund.id, { goalAccountIds: [nu.id, open.id] });
+    expect(updated.goalAccountIds).toEqual([open.id]);
+    // A new one that cannot count is still refused.
+    const card = await s.accounts.createAccount(e.ctx, { name: 'Tarjeta', type: 'CREDIT_CARD', currency: 'MXN' });
+    await expect(s.accounts.updateAccount(e.ctx, fund.id, { goalAccountIds: [open.id, card.id] })).rejects.toThrow('tarjeta');
+  });
 });

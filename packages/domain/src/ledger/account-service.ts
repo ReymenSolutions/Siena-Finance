@@ -251,8 +251,12 @@ export class AccountService {
   private async goalAccounts(repos: WorkspaceRepositories, goal: Account, ids: readonly string[]): Promise<AccountId[]> {
     const unique = [...new Set(ids)];
     const out: AccountId[] = [];
+    const already = new Set<string>(goal.goalAccountIds ?? []);
     for (const id of unique) {
       const a = await repos.accounts.get(id as AccountId);
+      const usable = a && a.deletedAt === null && a.archivedAt === null && a.id !== goal.id && a.purpose === null;
+      // An account that already counted and was since deleted, archived or turned into a debt drops out quietly: it must not block every other switch.
+      if (!usable && already.has(id)) continue;
       if (!a || a.deletedAt !== null || a.id === goal.id || a.purpose !== null) throw new DomainError('VALIDATION_FAILED', 'Esa cuenta no puede contar para la meta');
       if (a.type === 'CREDIT_CARD') throw new DomainError('VALIDATION_FAILED', 'Una tarjeta de crédito no puede contar para una meta de ahorro');
       if (a.currency !== goal.currency) throw new DomainError('VALIDATION_FAILED', `${a.name} es en ${a.currency} y la meta en ${goal.currency}`);

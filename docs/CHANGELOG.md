@@ -4,6 +4,12 @@ Cada cambio de producto, servidor o despliegue se anota aquí (más reciente pri
 
 Despliegue (siempre): `cd /opt/siena && ./deploy/siena/update.sh`, y cerrar y volver a abrir la PWA en el iPhone.
 
+## 2026-12-09
+
+### Fondo de emergencia: «Esa cuenta no puede contar para la meta» y saldados en Cuentas
+- **Metas, «Cuentas que suman»:** al encender una cuenta se reenvía la lista completa. Si una cuenta que ya contaba se archivó, borró o pasó a ser deuda, esa lista llevaba un id inválido y **cada** interruptor fallaba con «Esa cuenta no puede contar para la meta» (no se podía agregar OpenBank). Ahora `AccountService.goalAccounts` descarta en silencio las cuentas que ya contaban y dejaron de ser válidas; una cuenta nueva inválida (tarjeta, otra moneda, la propia meta) se sigue rechazando. Prueba en `packages/domain/test/obligations.test.ts`. La causa exacta en tu cuenta es una hipótesis (no pude ver tus datos); si el error persiste, copia el resumen de Administración → Registros.
+- **Me deben / Debo en Cuentas:** quien ya pagó todo (saldo $0) deja de aparecer en la lista de Cuentas y en el conteo «N personas» de Inicio; sigue en Deudas → «Saldados». Solo afecta la vista. Sin migraciones. Probado con lint, tipos y la prueba de dominio; sin e2e de navegador.
+
 ## 2026-10-23
 
 ### Mismo contorno de enfoque en todos los campos y botones (web/PWA)
